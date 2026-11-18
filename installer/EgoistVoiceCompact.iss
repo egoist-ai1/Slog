@@ -439,14 +439,12 @@ end;
 // Просим Слог завершиться штатно (--shutdown). Если на exe стоит «запуск от имени администратора»,
 // приложение работает с повышением, обычный установщик его не закроет: тогда запрос идёт через оболочку
 // Windows, и система сама спросит подтверждение. Диалогов «файл занят» после этого не будет.
-function StopRunningApp: Boolean;
+function StopRunningApp(AppPath: String): Boolean;
 var
   Code, Attempt: Integer;
-  AppPath: String;
 begin
   Result := True;
   if not IsAppRunning then Exit;
-  AppPath := ExpandConstant('{app}\{#AppExe}');
   if not FileExists(AppPath) then Exit;
   Log('App is running, requesting shutdown');
   Exec(AppPath, '--shutdown', '', SW_HIDE, ewWaitUntilTerminated, Code);
@@ -467,8 +465,16 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  if not StopRunningApp then
+  if not StopRunningApp(ExpandConstant('{app}\{#AppExe}')) then
     Result := 'Не удалось закрыть Слог. Закройте его в области уведомлений и запустите установку снова.';
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  // Запущенный из трея ASR держит apphost и нативные DLL открытыми.
+  Result := StopRunningApp(AddBackslash(ExtractFileDir(ExpandConstant('{uninstallexe}'))) + '{#AppExe}');
+  if not Result then
+    SuppressibleMsgBox('Закройте Слог в области уведомлений и повторите удаление.', mbError, MB_OK, IDOK);
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
