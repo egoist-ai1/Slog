@@ -287,16 +287,17 @@ public sealed class AudioCaptureService : IAudioCaptureService
     /// </summary>
     public void Start(long pressTimestamp) => StartCore(pressTimestamp);
 
-    internal float[]? ReadLiveWindow(long pressTimestamp, ref long previousOffset)
+    internal float[]? ReadLiveWindow(long pressTimestamp, ref long previousOffset, out long windowStart)
     {
         WaveFormat format;
         byte[] raw;
         int length;
+        windowStart = 0;
         lock (_sync)
         {
             if (_disposed || _stopRequested || _sessionPressTimestamp != pressTimestamp ||
                 _captureFormat is not { } currentFormat || _buffer is not { } buffer ||
-                buffer.RentLiveWindow(ref previousOffset, out length) is not { } rented)
+                buffer.RentLiveWindow(ref previousOffset, out length, out windowStart) is not { } rented)
                 return null;
             format = currentFormat;
             raw = rented;
@@ -1373,19 +1374,23 @@ internal sealed class CaptureSessionBuffer
     internal bool IsSessionActive => _session is not null || _converter is not null;
     internal long RetainedSampleBytes => _converter?.RetainedSampleBytes ?? _session?.Length ?? 0;
 
-    internal byte[]? RentLiveWindow(ref long previousOffset, out int length)
+    internal byte[]? RentLiveWindow(ref long previousOffset, out int length) =>
+        RentLiveWindow(ref previousOffset, out length, out _);
+
+    internal byte[]? RentLiveWindow(ref long previousOffset, out int length, out long windowStart)
     {
         length = 0;
+        windowStart = 0;
         if (_converter is null || _capReached ||
             _sessionEnd - Math.Max(_sessionStart, previousOffset) < _bytesPerSecond / 5)
             return null;
         var maximum = (long)_bytesPerSecond * 5 / 4;
         maximum -= maximum % _blockAlign;
-        var start = Math.Max(Math.Max(_sessionStart, _preRoll.OldestOffset), _sessionEnd - maximum);
-        length = (int)(_sessionEnd - start);
+        windowStart = Math.Max(Math.Max(_sessionStart, _preRoll.OldestOffset), _sessionEnd - maximum);
+        length = (int)(_sessionEnd - windowStart);
         if (length == 0) return null;
         var result = ArrayPool<byte>.Shared.Rent(length);
-        _preRoll.CopyFrom(start, result.AsSpan(0, length));
+        _preRoll.CopyFrom(windowStart, result.AsSpan(0, length));
         previousOffset = _sessionEnd;
         return result;
     }

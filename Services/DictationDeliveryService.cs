@@ -112,13 +112,31 @@ public sealed class DictationDeliveryService(
         }
     }
 
+    internal async Task<DictationDeliveryResult> CopyAfterLiveConflictAsync(
+        string text, nint targetWindow, CancellationToken cancellationToken)
+    {
+        if (PasteTargetPolicy.ResolveForWindow(targetWindow).IsSensitive ||
+            NativeLiveEditTarget.IsPasswordField(targetWindow))
+            return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
+        try
+        {
+            await clipboard.CopyAsync(text, cancellationToken).ConfigureAwait(false);
+            return new(DictationDeliveryStatus.ClipboardFallback);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AppLog.Write("Could not copy final dictation after the live field changed");
+            return new(DictationDeliveryStatus.ClipboardFailed);
+        }
+    }
+
     public async Task<DictationDeliveryResult> DeliverAsync(
         string text,
         nint targetWindow,
         CancellationToken cancellationToken)
     {
         var target = PasteTargetPolicy.ResolveForWindow(targetWindow);
-        if (target.IsSensitive)
+        if (target.IsSensitive || NativeLiveEditTarget.IsPasswordField(targetWindow))
         {
             // Not even copied: the point is that this transcript should not travel anywhere near a
             // credential field, and the clipboard is the widest travel route there is.

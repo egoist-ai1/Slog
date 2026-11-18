@@ -8,6 +8,140 @@ public sealed class RussianSpeechQualityTests
     private static float[] Samples() => Enumerable.Range(0, 16_000).Select(i => .1f * MathF.Sin(i * .08f)).ToArray();
 
     [Fact]
+    public async Task Preview_uses_ready_pair_for_audio_punctuation_without_reloading_models()
+    {
+        var samples = Samples();
+        var primary = new FakeEngine("мой друг как дела");
+        var formatter = new FakeEngine("Мой друг, как дела?");
+        using var service = new RussianSpeechQualityService(primary, formatter);
+        await service.WarmUpAsync(null, CancellationToken.None);
+
+        var preview = await service.TryPreviewAsync(samples, CancellationToken.None);
+
+        Assert.Equal("Мой друг, как дела?", preview);
+        Assert.Equal(samples, primary.LastSamples);
+        Assert.Equal(primary.LastSamples, formatter.LastSamples);
+        Assert.Equal(1, primary.DecodeCalls);
+        Assert.Equal(1, formatter.DecodeCalls);
+        Assert.Equal(1, primary.WarmupCalls);
+        Assert.Equal(1, formatter.WarmupCalls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Preview_capitalizes_plain_words_when_formatting_is_disabled_or_unavailable(bool enabled)
+    {
+        var primary = new FakeEngine("проверь сообщение");
+        var formatter = new FakeEngine("Проверь сообщение.")
+        {
+            WarmupFailure = new InvalidOperationException("synthetic unavailable formatter")
+        };
+        using var service = new RussianSpeechQualityService(primary, formatter) { FormatSpeechPunctuation = enabled };
+        await service.WarmUpAsync(null, CancellationToken.None);
+        var warmupCalls = formatter.WarmupCalls;
+
+        var preview = await service.TryPreviewAsync(Samples(), CancellationToken.None);
+
+        Assert.Equal("Проверь сообщение", preview);
+        Assert.Equal(1, primary.DecodeCalls);
+        Assert.Equal(0, formatter.DecodeCalls);
+        Assert.Equal(1, primary.WarmupCalls);
+        Assert.Equal(warmupCalls, formatter.WarmupCalls);
+    }
+
+    [Fact]
+    public async Task Cold_preview_does_not_load_or_decode_any_model()
+    {
+        var primary = new FakeEngine("слова");
+        var formatter = new FakeEngine("Слова.");
+        using var service = new RussianSpeechQualityService(primary, formatter);
+
+        Assert.Null(await service.TryPreviewAsync(Samples(), CancellationToken.None));
+        Assert.Equal(0, primary.WarmupCalls);
+        Assert.Equal(0, formatter.WarmupCalls);
+        Assert.Equal(0, primary.DecodeCalls);
+        Assert.Equal(0, formatter.DecodeCalls);
+    }
+
+    [Fact]
+    public async Task Silent_preview_does_not_decode_ready_models()
+    {
+        var primary = new FakeEngine("слова");
+        var formatter = new FakeEngine("Слова.");
+        using var service = new RussianSpeechQualityService(primary, formatter);
+        await service.WarmUpAsync(null, CancellationToken.None);
+
+        Assert.Null(await service.TryPreviewAsync(new float[16_000], CancellationToken.None));
+        Assert.Equal(0, primary.DecodeCalls);
+        Assert.Equal(0, formatter.DecodeCalls);
+    }
+
+    [Fact]
+    public async Task Preview_skips_busy_final_decode_without_queuing_another_request()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var primary = new FakeEngine("моя фраза")
+        {
+            BeforeDecode = async _ => { entered.SetResult(); await release.Task; }
+        };
+        var formatter = new FakeEngine("Моя фраза.");
+        using var service = new RussianSpeechQualityService(primary, formatter);
+        await service.WarmUpAsync(null, CancellationToken.None);
+        var final = service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Null(await service.TryPreviewAsync(Samples(), CancellationToken.None)
+                .WaitAsync(TimeSpan.FromSeconds(1)));
+            Assert.Equal(1, primary.DecodeCalls);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await final.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        Assert.Equal(1, primary.DecodeCalls);
+        Assert.Equal(1, formatter.DecodeCalls);
+    }
+
+    [Fact]
+    public async Task Preview_formatter_failure_preserves_ready_state_and_next_final_audio_punctuation()
+    {
+        var primary = new FakeEngine("проверь сообщение");
+        var formatter = new FakeEngine("Проверь сообщение.")
+        {
+            DecodeFailure = new InvalidOperationException("synthetic preview failure")
+        };
+        using var service = new RussianSpeechQualityService(primary, formatter, () => 0);
+        await service.WarmUpAsync(null, CancellationToken.None);
+
+        Assert.Equal("Проверь сообщение", await service.TryPreviewAsync(Samples(), CancellationToken.None));
+        Assert.True(service.FormattingAvailable);
+        formatter.DecodeFailure = null;
+        var final = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
+
+        Assert.Equal("Проверь сообщение.", final.Text);
+        Assert.Equal(AudioFormattingStatus.Completed, final.AudioFormatting);
+        Assert.Equal(2, formatter.DecodeCalls);
+        Assert.Equal(1, formatter.WarmupCalls);
+    }
+
+    [Fact]
+    public async Task Preview_rechecks_cancellation_after_audio_punctuation()
+    {
+        using var cancel = new CancellationTokenSource();
+        var primary = new FakeEngine("слова");
+        var formatter = new FakeEngine("Слова.") { AfterDecode = cancel.Cancel };
+        using var service = new RussianSpeechQualityService(primary, formatter);
+        await service.WarmUpAsync(null, CancellationToken.None);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.TryPreviewAsync(Samples(), cancel.Token));
+        Assert.True(service.FormattingAvailable);
+    }
+
+    [Fact]
     public async Task Same_pcm_reaches_both_engines_and_only_audio_punctuation_is_borrowed()
     {
         var pcm = Samples(); var original = pcm.ToArray();

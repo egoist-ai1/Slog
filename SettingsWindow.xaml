@@ -697,7 +697,9 @@
                                 <StackPanel>
                                     <TextBlock Text="Распознавание и вставка" Style="{StaticResource SectionTitle}" />
                                     <CheckBox x:Name="SpeechPunctuationCheck" Content="Пунктуация по речи" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
-                                    <CheckBox x:Name="LiveDraftCheck" Content="Показывать слова в капсуле во время речи" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
+                                    <CheckBox x:Name="LiveDraftCheck" Content="Показывать слова во время диктовки" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
+                                    <TextBlock Text="В совместимом поле дословный текст появляется сразу. В остальных приложениях черновик виден в капсуле."
+                                               Style="{StaticResource Hint}" Margin="24,-2,0,4" TextWrapping="Wrap" />
                                     <CheckBox x:Name="NumbersCheck" Content="Преобразовывать числа в цифры" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
                                     <TextBlock Text="«двадцать пять» превращается в 25" Style="{StaticResource Hint}" Margin="24,-2,0,4" />
                                     <CheckBox x:Name="VoiceCommandsCheck" Content="Выполнять голосовые команды" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />

@@ -64,6 +64,10 @@ internal sealed class TakeContext
 
     internal Task? PreviewTask { get; set; }
 
+    internal NativeLiveEditTarget? LiveTarget { get; set; }
+    internal LiveEditSession? LiveEdit { get; set; }
+    internal Task? LiveRollbackTask { get; set; }
+
     /// <summary>Место этой записи в очереди доставки; задаётся при отпускании.</summary>
     internal TakeTurn? Turn { get; set; }
 

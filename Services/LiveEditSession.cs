@@ -1,0 +1,229 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace Egoist.Voice.Services;
+
+internal readonly record struct LiveEditState(string Text, int Start, int End);
+
+internal interface ILiveEditTarget
+{
+    LiveEditState? Read();
+    bool Replace(LiveEditState expected, int start, int end, string text);
+    bool Select(LiveEditState expected, int start, int end);
+}
+
+/// <summary>Заменяет только диапазон текущей диктовки в исходном поле.</summary>
+internal sealed class LiveEditSession
+{
+    internal const int MaximumFieldLength = 8192;
+    private readonly ILiveEditTarget _target;
+    private readonly LiveEditState _original;
+    private LiveEditState _expected;
+    private string _draft = string.Empty;
+    private bool _lost;
+
+    internal bool HasEdited { get; private set; }
+    internal bool IsCommitted { get; private set; }
+
+    internal LiveEditSession(ILiveEditTarget target, LiveEditState original)
+    {
+        _target = target;
+        _original = original;
+        _expected = original;
+    }
+
+    internal bool Update(string text, bool final = false)
+    {
+        if (_lost || IsCommitted || text.AsSpan().Contains('\0')) return false;
+        if (HasEdited && text == _draft)
+        {
+            if (!final) return true;
+            if (_target.Read() != _expected)
+            {
+                _lost = true;
+                return false;
+            }
+            IsCommitted = final;
+            return true;
+        }
+        var end = HasEdited ? _original.Start + _draft.Length : _original.End;
+        var common = 0;
+        while (common < Math.Min(_draft.Length, text.Length) && _draft[common] == text[common])
+            common++;
+        if (common < _draft.Length && char.IsLowSurrogate(_draft[common])) common--;
+        if (_expected.Text.Length - (end - _original.Start) + text.Length > MaximumFieldLength)
+            return false;
+
+        var start = _original.Start + common;
+        var updated = new LiveEditState(
+            string.Concat(_original.Text.AsSpan(0, _original.Start), text.AsSpan(), _original.Text.AsSpan(_original.End)),
+            _original.Start + text.Length, _original.Start + text.Length);
+        // В случае тайм-аута обработчик чужого поля может завершить вставку позже.
+        // Поэтому даже не подтверждённую попытку нельзя дублировать через обычную вставку.
+        HasEdited = true;
+        if (!_target.Replace(_expected, start, end, text[common..]) || _target.Read() != updated)
+        {
+            _lost = true;
+            return false;
+        }
+        _expected = updated;
+        _draft = text;
+        IsCommitted = final;
+        return true;
+    }
+
+    internal void RollBack()
+    {
+        if (_lost || IsCommitted || !HasEdited) return;
+        var selected = _original.Text[_original.Start.._original.End];
+        if (_target.Replace(_expected, _original.Start, _original.Start + _draft.Length, selected))
+        {
+            _target.Select(new LiveEditState(_original.Text, _original.End, _original.End),
+                _original.Start, _original.End);
+        }
+        _lost = true;
+    }
+}
+
+/// <summary>Штатное Unicode-поле Win32 с операциями выбора и замены диапазона.</summary>
+internal sealed class NativeLiveEditTarget(nint window, nint control, uint thread, uint process, bool richEdit) : ILiveEditTarget
+{
+    private const int WmGetText = 0x000D;
+    private const int WmGetTextLength = 0x000E;
+    private const int EmGetSel = 0x00B0;
+    private const int EmSetSel = 0x00B1;
+    private const int EmReplaceSel = 0x00C2;
+    private const uint AbortIfHung = 0x0002;
+    private const uint TimeoutMs = 40;
+    private const int PasswordStyle = 0x0020;
+    private const int UnsafeStyles = PasswordStyle | 0x0800; // ES_PASSWORD, ES_READONLY
+    private const int WsChild = 0x40000000;
+
+    internal static NativeLiveEditTarget? Find(nint window)
+    {
+        if (window == 0 || window != NativeMethods.GetForegroundWindow()) return null;
+        var thread = GameForegroundPolicy.GetWindowThreadProcessId(window, out var process);
+        var focus = FocusForThread(thread);
+        if (focus == 0 || !IsWindowUnicode(focus) || !IsWindowEnabled(focus)) return null;
+        var name = new StringBuilder(32);
+        if (GetClassName(focus, name, name.Capacity) == 0 ||
+            !CanWrite(focus) || GameForegroundPolicy.GetWindowThreadProcessId(focus, out var owner) != thread ||
+            owner != process)
+            return null;
+        var kind = name.ToString().ToUpperInvariant();
+        return kind switch
+        {
+            "EDIT" => new(window, focus, thread, process, richEdit: false),
+            "RICHEDIT50W" or "RICHEDITD2DPT" or "RICHEDIT20W" => new(window, focus, thread, process, richEdit: true),
+            _ => null
+        };
+    }
+
+    internal static bool IsPasswordField(nint window)
+    {
+        if (window == 0 || NativeMethods.GetForegroundWindow() != window) return false;
+        var thread = GameForegroundPolicy.GetWindowThreadProcessId(window, out _);
+        var focus = FocusForThread(thread);
+        if (focus == 0 || (GetWindowLong(focus, -16) & PasswordStyle) == 0) return false;
+        var name = new StringBuilder(16);
+        return GetClassName(focus, name, name.Capacity) != 0 &&
+            string.Equals(name.ToString(), "Edit", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal LiveEditSession? Open()
+    {
+        var policy = PasteTargetPolicy.ResolveForWindow(window);
+        return !policy.IsSensitive && policy.Method == PasteMethod.ControlV && Read() is { } state
+            ? new LiveEditSession(this, state)
+            : null;
+    }
+
+    public LiveEditState? Read()
+    {
+        if (!IsCurrent() || !Send(WmGetTextLength, 0, 0, out var rawLength) ||
+            rawLength.ToInt64() is < 0 or > LiveEditSession.MaximumFieldLength)
+            return null;
+        var length = rawLength.ToInt32();
+        var buffer = new StringBuilder(length + 1);
+        if (SendTextBuffer(control, WmGetText, length + 1, buffer, AbortIfHung, TimeoutMs, out var copied) == 0 ||
+            copied.ToInt64() != length || !Send(EmGetSel, 0, 0, out var selection) || !IsCurrent())
+            return null;
+        var text = buffer.ToString();
+        if (richEdit && text.AsSpan().IndexOfAny('\r', '\n') >= 0) return null;
+        var packed = selection.ToInt64();
+        var start = (int)(packed & 0xffff);
+        var end = (int)((packed >> 16) & 0xffff);
+        return start <= end && end <= length ? new LiveEditState(text, start, end) : null;
+    }
+
+    public bool Select(LiveEditState expected, int start, int end) =>
+        Read() == expected && IsCurrent() && Send(EmSetSel, start, end, out _);
+
+    public bool Replace(LiveEditState expected, int start, int end, string text)
+    {
+        if (richEdit && text.AsSpan().IndexOfAny('\r', '\n') >= 0) return false;
+        if (Read() != expected) return false;
+        if ((start != expected.Start || end != expected.End) &&
+            (!Send(EmSetSel, start, end, out _) || !Send(EmGetSel, 0, 0, out var actual) ||
+             actual.ToInt64() != ((end << 16) | start)))
+            return false;
+        return IsCurrent() && SendText(control, EmReplaceSel, 1, text, AbortIfHung, TimeoutMs, out _) != 0;
+    }
+
+    private bool IsCurrent() =>
+        NativeMethods.GetForegroundWindow() == window && FocusForThread(thread) == control &&
+        GameForegroundPolicy.GetWindowThreadProcessId(control, out var owner) == thread &&
+        owner == process && IsWindowEnabled(control) && CanWrite(control);
+
+    private bool Send(int message, nint first, nint second, out nint result) =>
+        SendMessageTimeout(control, message, first, second, AbortIfHung, TimeoutMs, out result) != 0;
+
+    private static bool CanWrite(nint handle) =>
+        (GetWindowLong(handle, -16) & (UnsafeStyles | WsChild)) == WsChild;
+
+    private static nint FocusForThread(uint id)
+    {
+        if (id == 0) return 0;
+        var state = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        return GetGUIThreadInfo(id, ref state) ? state.Focus : 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        internal int Size;
+        internal uint Flags;
+        internal nint Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        internal int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetGUIThreadInfo(uint id, ref GuiThreadInfo info);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowUnicode(nint handle);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowEnabled(nint handle);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(nint handle, int index);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(nint handle, StringBuilder name, int capacity);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    private static extern nint SendMessageTimeout(nint window, int message, nint wParam, nint lParam,
+        uint flags, uint timeout, out nint result);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")]
+    private static extern nint SendText(nint window, int message, nint wParam, string text,
+        uint flags, uint timeout, out nint result);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")]
+    private static extern nint SendTextBuffer(nint window, int message, nint wParam, StringBuilder text,
+        uint flags, uint timeout, out nint result);
+}

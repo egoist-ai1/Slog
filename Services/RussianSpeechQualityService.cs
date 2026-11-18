@@ -34,9 +34,10 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
             if (_disposed) return null;
             var speech = AudioCaptureService.Analyze(samples, preRollSamples: 0);
             if (!speech.HasSpeech) return null;
-            var result = await ((ISampleTranscriptionService)_primary).TranscribeSamplesAsync(
-                QuietSpeechNormalizer.Apply(samples), RussianAsrProfile.SampleRate, cancellationToken).ConfigureAwait(false);
-            return result.Text;
+            var text = await DecodeChunkAsync(QuietSpeechNormalizer.Apply(samples),
+                FormatSpeechPunctuation, cancellationToken, isPreview: true).ConfigureAwait(false);
+            var preview = text.Trim();
+            return preview.Length == 0 ? preview : char.ToUpperInvariant(preview[0]) + preview[1..];
         }
         finally
         {
@@ -228,7 +229,8 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
     }
 
     private async Task<string> DecodeChunkAsync(
-        float[] samples, bool format, CancellationToken cancellationToken, DecodeTimings? timings = null)
+        float[] samples, bool format, CancellationToken cancellationToken, DecodeTimings? timings = null,
+        bool isPreview = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var chunkStart = Stopwatch.GetTimestamp();
@@ -270,9 +272,13 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
         }
         catch (Exception exception) when (exception is not OperationCanceledException && !_disposed)
         {
-            _formattingReady = false;
-            Volatile.Write(ref _retryFormattingAfter, _ticks() + FormattingRetryDelayMs);
-            AppLog.Write("Audio punctuation failed; preserving the primary transcript", exception);
+            // Ошибка короткого окна не должна отключать оформление итоговой записи.
+            if (!isPreview)
+            {
+                _formattingReady = false;
+                Volatile.Write(ref _retryFormattingAfter, _ticks() + FormattingRetryDelayMs);
+                AppLog.Write("Audio punctuation failed; preserving the primary transcript", exception);
+            }
             return primary.Text;
         }
     }

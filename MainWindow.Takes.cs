@@ -59,6 +59,11 @@ public partial class MainWindow
         {
             StartedUtc = DateTime.UtcNow
         };
+        if (_activeTakes.Count == 0 && _currentTextSettings.ShowLiveDraft && _currentTextSettings.PreserveSpokenWords &&
+            _audioCapture is AudioCaptureService && _transcription is RussianSpeechQualityService)
+        {
+            take.LiveTarget = NativeLiveEditTarget.Find(take.TargetWindow);
+        }
         _activeTakes.Add(take);
         _latestTake = take;
         return take.StartTask = StartTakeAsync(take);
@@ -323,7 +328,7 @@ public partial class MainWindow
             cancellationToken.ThrowIfCancellationRequested();
             // Доставка строго по порядку отпускания: ждём все более ранние записи.
             await take.Turn!.WaitForTurnAsync(cancellationToken);
-            var deliveryResult = await _delivery.DeliverAsync(text, take.TargetWindow, cancellationToken);
+            var deliveryResult = await FinishLiveDeliveryAsync(take, text, cancellationToken);
             trace.Mark(DictationStage.Delivered);
             LastOperationSummary = $"От отпускания до результата: {trace.ElapsedFrom(releaseTimestamp).TotalSeconds:0.00} с" +
                 (textSettings.PreserveSpokenWords ? " · дословно" :
@@ -371,6 +376,7 @@ public partial class MainWindow
         }
         finally
         {
+            await DiscardLiveEditAsync(take);
             take.Turn?.Complete();
             EndProcessing(take);
             if (!_isRecording && !_isStartingCapture) _interactionHooks.DisarmCancel();
@@ -425,10 +431,14 @@ public partial class MainWindow
         take.Dispose();
     }
 
-    private void CancelTake(TakeContext take)
+    private async Task CancelTakeAsync(TakeContext take)
     {
         take.Cancel();
-        if (take.StopTask is null && take.StartTask is { IsCompleted: true }) FinalizeTake(take);
+        if (take.StopTask is null && take.StartTask is { IsCompleted: true })
+        {
+            await DiscardLiveEditAsync(take);
+            FinalizeTake(take);
+        }
     }
 
     /// <summary>
@@ -506,7 +516,11 @@ public partial class MainWindow
             foreach (var target in targets)
             {
                 if (target.StopTask is { } stopping) await stopping;
-                else FinalizeTake(target);
+                else
+                {
+                    await DiscardLiveEditAsync(target);
+                    FinalizeTake(target);
+                }
             }
         }
         finally { _isCancellingCapture = false; }
