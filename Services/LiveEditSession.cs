@@ -8,7 +8,8 @@ internal readonly record struct LiveEditState(string Text, int Start, int End);
 internal interface ILiveEditTarget
 {
     LiveEditState? Read();
-    bool Replace(LiveEditState expected, int start, int end, string text, CancellationToken cancellationToken, bool restoring = false);
+    bool Replace(LiveEditState expected, int start, int end, string text, CancellationToken cancellationToken,
+        Func<bool> tryBeginWrite, bool restoring = false);
     bool Select(LiveEditState expected, int start, int end, CancellationToken cancellationToken);
 }
 
@@ -18,12 +19,15 @@ internal sealed class LiveEditSession
     internal const int MaximumFieldLength = 8192;
     private readonly ILiveEditTarget _target;
     private readonly LiveEditState _original;
+    private readonly object _writeGate = new();
     private LiveEditState _expected;
     private LiveEditState? _unconfirmed;
     private string _draft = string.Empty;
     private bool _lost;
+    private volatile bool _hasEdited;
+    private volatile bool _editingClosed;
 
-    internal bool HasEdited { get; private set; }
+    internal bool HasEdited => _hasEdited;
     internal bool IsCommitted { get; private set; }
 
     internal LiveEditSession(ILiveEditTarget target, LiveEditState original)
@@ -35,7 +39,8 @@ internal sealed class LiveEditSession
 
     internal bool Update(string text, bool final = false, CancellationToken cancellationToken = default)
     {
-        if (cancellationToken.IsCancellationRequested || _lost || IsCommitted || text.AsSpan().Contains('\0')) return false;
+        if (cancellationToken.IsCancellationRequested || _editingClosed || _lost || IsCommitted ||
+            text.AsSpan().Contains('\0')) return false;
         if (HasEdited && text == _draft)
         {
             if (!final) return true;
@@ -59,11 +64,8 @@ internal sealed class LiveEditSession
         var updated = new LiveEditState(
             string.Concat(_original.Text.AsSpan(0, _original.Start), text.AsSpan(), _original.Text.AsSpan(_original.End)),
             _original.Start + text.Length, _original.Start + text.Length);
-        // В случае тайм-аута обработчик чужого поля может завершить вставку позже.
-        // Поэтому даже не подтверждённую попытку нельзя дублировать через обычную вставку.
-        HasEdited = true;
-        _unconfirmed = updated;
-        if (!_target.Replace(_expected, start, end, text[common..], cancellationToken) || _target.Read() != updated)
+        if (!_target.Replace(_expected, start, end, text[common..], cancellationToken, TryBeginWrite) ||
+            _target.Read() != updated)
         {
             _lost = true;
             return false;
@@ -73,6 +75,29 @@ internal sealed class LiveEditSession
         _draft = text;
         IsCommitted = final;
         return true;
+
+        bool TryBeginWrite()
+        {
+            lock (_writeGate)
+            {
+                if (_editingClosed || cancellationToken.IsCancellationRequested) return false;
+                // Тайм-аут после отправки не гарантирует, что поле осталось прежним.
+                _unconfirmed = updated;
+                _hasEdited = true;
+                return true;
+            }
+        }
+    }
+
+    // Останавливает даже запоздавший предпросмотр, который ещё проверяет поле.
+    internal bool CloseIfUnwritten()
+    {
+        lock (_writeGate)
+        {
+            if (HasEdited) return false;
+            _editingClosed = true;
+            return true;
+        }
     }
 
     internal void RollBack(CancellationToken cancellationToken = default)
@@ -83,7 +108,8 @@ internal sealed class LiveEditSession
         // содержит ожидаемый результат нашего последнего сообщения.
         if (observed != _unconfirmed && (observed != _expected || _draft.Length == 0)) return;
         var selected = _original.Text[_original.Start.._original.End];
-        if (_target.Replace(observed, _original.Start, observed.End, selected, cancellationToken, restoring: true))
+        if (_target.Replace(observed, _original.Start, observed.End, selected, cancellationToken,
+            () => !cancellationToken.IsCancellationRequested, restoring: true))
         {
             _target.Select(new LiveEditState(_original.Text, _original.End, _original.End),
                 _original.Start, _original.End, cancellationToken);
@@ -166,7 +192,8 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
     public bool Select(LiveEditState expected, int start, int end, CancellationToken cancellationToken) =>
         Read() == expected && !cancellationToken.IsCancellationRequested && IsCurrent() && Send(EmSetSel, start, end, out _);
 
-    public bool Replace(LiveEditState expected, int start, int end, string text, CancellationToken cancellationToken, bool restoring = false)
+    public bool Replace(LiveEditState expected, int start, int end, string text, CancellationToken cancellationToken,
+        Func<bool> tryBeginWrite, bool restoring = false)
     {
         if (richEdit && text.AsSpan().IndexOfAny('\r', '\n') >= 0) return false;
         if (Read() != expected || cancellationToken.IsCancellationRequested) return false;
@@ -174,14 +201,16 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
             (!Send(EmSetSel, start, end, out _) || !Send(EmGetSel, 0, 0, out var actual) ||
              actual.ToInt64() != ((end << 16) | start)))
             return false;
-        return !cancellationToken.IsCancellationRequested && IsCurrent() &&
+        return !cancellationToken.IsCancellationRequested && IsCurrent() && tryBeginWrite() &&
             SendText(control, EmReplaceSel, 1, text, AbortIfHung, TimeoutMs, out _) != 0;
     }
 
-    private bool IsCurrent() =>
+    internal bool HasFocus() =>
         NativeMethods.GetForegroundWindow() == window && FocusForThread(thread) == control &&
         GameForegroundPolicy.GetWindowThreadProcessId(control, out var owner) == thread &&
-        owner == process && IsWindowEnabled(control) && CanWrite(control);
+        owner == process;
+
+    private bool IsCurrent() => HasFocus() && IsWindowEnabled(control) && CanWrite(control);
 
     private bool Send(int message, nint first, nint second, out nint result) =>
         SendMessageTimeout(control, message, first, second, AbortIfHung, TimeoutMs, out result) != 0;

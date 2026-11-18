@@ -40,7 +40,8 @@ public sealed class TextInsertionService : ITextInsertionService
 
     private static bool IsHeld(ushort key) => (GetAsyncKeyState(key) & 0x8000) != 0;
 
-    internal static bool TrySendLiveText(string text, nint originalWindow, CancellationToken cancellationToken)
+    internal static bool TrySendLiveText(string text, nint originalWindow, CancellationToken cancellationToken,
+        Func<bool> tryBeginWrite)
     {
         const ushort vkBackspace = 0x08;
         if (cancellationToken.IsCancellationRequested || text.Length > 8192 || text.Any(char.IsControl))
@@ -69,7 +70,7 @@ public sealed class TextInsertionService : ITextInsertionService
         }
 
         return !cancellationToken.IsCancellationRequested && NativeMethods.GetForegroundWindow() == originalWindow &&
-            CanSendLiveText && SendInput((uint)inputs.Length, inputs, NativeInputSize) == inputs.Length;
+            CanSendLiveText && tryBeginWrite() && SendInput((uint)inputs.Length, inputs, NativeInputSize) == inputs.Length;
     }
 
     public async Task InsertAsync(string text, nint targetWindow, CancellationToken cancellationToken)

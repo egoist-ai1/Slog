@@ -186,6 +186,63 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         public Task CopyAsync(string text, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
+    private sealed class LiveFieldFixture : ILiveEditTarget
+    {
+        public LiveEditState State { get; private set; } = new("", 0, 0);
+        public bool CanWrite { get; set; }
+
+        public LiveEditState? Read() => State;
+
+        public bool Replace(LiveEditState expected, int start, int end, string text, CancellationToken cancellationToken,
+            Func<bool> tryBeginWrite, bool restoring = false)
+        {
+            if (!CanWrite || expected != State || !tryBeginWrite()) return false;
+            State = new(State.Text[..start] + text + State.Text[end..], start + text.Length, start + text.Length);
+            return true;
+        }
+
+        public bool Select(LiveEditState expected, int start, int end, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData(false, false, false, false, DictationDeliveryStatus.Inserted)]
+    [InlineData(true, false, false, false, DictationDeliveryStatus.Inserted)]
+    [InlineData(true, true, false, false, DictationDeliveryStatus.ClipboardFallback)]
+    [InlineData(false, false, true, false, DictationDeliveryStatus.ClipboardFallback)]
+    [InlineData(false, false, false, true, DictationDeliveryStatus.SuppressedForSensitiveTarget)]
+    public Task Final_delivery_checks_the_target_and_avoids_duplicate_writes(bool attempted, bool wroteLive,
+        bool changedWindow, bool sensitive, DictationDeliveryStatus expected) =>
+        dispatcher.RunAsync(async () =>
+        {
+            var insertion = new RecordingInsertion();
+            await using var f = new WindowFixture(delivery: new(new NullClipboard(), insertion));
+            await f.ReadyAsync();
+            var field = new LiveFieldFixture { CanWrite = wroteLive };
+            var edit = new LiveEditSession(field, field.State);
+            if (attempted) Assert.Equal(wroteLive, edit.Update("Привет"));
+            field.CanWrite = false;
+            var take = new TakeContext(900, System.Diagnostics.Stopwatch.GetTimestamp(), f.Foreground, CancellationToken.None)
+            {
+                LiveFieldProbeTask = Task.FromResult(new LiveFieldProbe(edit, sensitive))
+            };
+            try
+            {
+                if (changedWindow) f.Foreground++;
+                var result = await (Task<DictationDeliveryResult>)typeof(MainWindow)
+                    .GetMethod("FinishLiveDeliveryAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(f.Window, [take, "Привет, мир!", take.Token])!;
+
+                Assert.Equal(expected, result.Status);
+                Assert.Equal(wroteLive ? "Привет" : string.Empty, field.State.Text);
+                if (expected == DictationDeliveryStatus.Inserted)
+                    Assert.Equal(("Привет, мир!", f.Foreground), Assert.Single(insertion.Inserted));
+                else
+                    Assert.Empty(insertion.Inserted);
+            }
+            finally { take.Dispose(); }
+        });
+
     [Fact]
     public Task New_recording_starts_while_previous_is_recognizing_and_inserts_in_order_to_own_windows() =>
         dispatcher.RunAsync(async () =>

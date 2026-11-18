@@ -6,16 +6,25 @@ namespace Egoist.Voice.Services;
 internal readonly record struct LiveFieldProbe(LiveEditSession? Session, bool IsSensitive,
     LiveFieldIdentity? Identity = null);
 
+internal enum LiveFieldFocus { Unknown, Same, Changed, Sensitive }
+
 internal sealed class LiveFieldIdentity(nint window, int processId, int[] runtimeId)
 {
-    internal bool IsCurrent()
+    internal LiveFieldFocus CheckFocus()
     {
-        if (NativeMethods.GetForegroundWindow() != window) return false;
+        if (NativeMethods.GetForegroundWindow() != window) return LiveFieldFocus.Changed;
         var current = AutomationElement.FocusedElement;
-        return current is not null && current.Current.ProcessId == processId &&
-            current.GetRuntimeId().AsSpan().SequenceEqual(runtimeId) &&
-            current.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true) is false;
+        if (current is null) return LiveFieldFocus.Unknown;
+        var password = current.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true);
+        if (password is true) return LiveFieldFocus.Sensitive;
+        var focusedId = current.GetRuntimeId();
+        if (focusedId is not { Length: > 0 }) return LiveFieldFocus.Unknown;
+        if (current.Current.ProcessId != processId || !focusedId.AsSpan().SequenceEqual(runtimeId))
+            return LiveFieldFocus.Changed;
+        return password is false ? LiveFieldFocus.Same : LiveFieldFocus.Unknown;
     }
+
+    internal bool IsCurrent() => CheckFocus() == LiveFieldFocus.Same;
 }
 
 /// <summary>Текстовый провайдер Windows с доступом к положению каретки и точному диапазону.</summary>
@@ -110,7 +119,8 @@ internal sealed class AutomationLiveEditTarget(nint window, LiveFieldIdentity id
         return Confirm(expected with { Start = start, End = end }, cancellationToken);
     }
 
-    public bool Replace(LiveEditState expected, int start, int end, string text, CancellationToken cancellationToken, bool restoring = false)
+    public bool Replace(LiveEditState expected, int start, int end, string text, CancellationToken cancellationToken,
+        Func<bool> tryBeginWrite, bool restoring = false)
     {
         if (!CanEdit(cancellationToken, restoring) || !TextInsertionService.CanSendLiveText || text.Any(char.IsControl))
             return false;
@@ -120,7 +130,7 @@ internal sealed class AutomationLiveEditTarget(nint window, LiveFieldIdentity id
         Thread.Sleep(20);
         if (!SelectCore(expected, start, end, cancellationToken, restoring) || !IsCurrent() ||
             !CanEdit(cancellationToken, restoring) ||
-            !TextInsertionService.TrySendLiveText(text, window, cancellationToken))
+            !TextInsertionService.TrySendLiveText(text, window, cancellationToken, tryBeginWrite))
             return false;
         var caret = start + text.Length;
         var updated = string.Concat(expected.Text.AsSpan(0, start), text.AsSpan(), expected.Text.AsSpan(end));

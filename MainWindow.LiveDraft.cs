@@ -61,25 +61,34 @@ public partial class MainWindow
     {
         if (take.PreviewTask is { } preview)
             await preview.WaitAsync(token);
-        if (take.LiveFieldProbeTask is { } pending)
-        {
-            var probe = await pending.WaitAsync(token);
-            if (probe.IsSensitive) return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
-            take.LiveEdit ??= probe.Session;
-            if (take.LiveEdit is null &&
-                (NativeMethods.GetForegroundWindow() != take.TargetWindow ||
-                 (probe.Identity is { } field && !await RunAutomationAsync(_ => field.IsCurrent(), token))))
-            {
-                return await _delivery.CopyAfterLiveConflictAsync(text, take.TargetWindow, token);
-            }
-        }
-        if (take.LiveEdit is not { } edit)
-            return await _delivery.DeliverAsync(text, take.TargetWindow, token);
+        var pending = take.LiveFieldProbeTask;
+        var probe = pending is not null ? await pending.WaitAsync(token) : default;
+        if (probe.IsSensitive) return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
+        take.LiveEdit ??= probe.Session;
         token.ThrowIfCancellationRequested();
-        if (await RunLiveEditAsync(take, operationToken => edit.Update(text, final: true, operationToken), token))
-            return new(DictationDeliveryStatus.Inserted);
-        // Старый вариант вставки мог бы вернуть фокус и повторить запись целиком.
-        return await _delivery.CopyAfterLiveConflictAsync(text, take.TargetWindow, token);
+
+        if (take.LiveEdit is { } edit && !edit.CloseIfUnwritten())
+        {
+            if (await RunLiveEditAsync(take, operationToken => edit.Update(text, final: true, operationToken), token))
+                return new(DictationDeliveryStatus.Inserted);
+            if (probe.Identity is { } writtenField &&
+                await RunAutomationAsync(_ => writtenField.CheckFocus(), token) == LiveFieldFocus.Sensitive)
+                return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
+            return await _delivery.CopyAfterLiveConflictAsync(text, take.TargetWindow, token);
+        }
+
+        if (pending is not null)
+        {
+            var focus = probe.Identity is { } field
+                ? await RunAutomationAsync(_ => field.CheckFocus(), token)
+                : LiveFieldFocus.Unknown;
+            if (focus == LiveFieldFocus.Sensitive) return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
+            if (focus == LiveFieldFocus.Changed || take.LiveTarget?.HasFocus() == false ||
+                _interactionHooks.CaptureForegroundTarget() != take.TargetWindow)
+                return await _delivery.CopyAfterLiveConflictAsync(text, take.TargetWindow, token);
+        }
+        // Без отправленного черновика штатная вставка работает и без текстового провайдера.
+        return await _delivery.DeliverAsync(text, take.TargetWindow, token);
     }
 
     private static Task DiscardLiveEditAsync(TakeContext take) =>
