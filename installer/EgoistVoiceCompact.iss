@@ -557,11 +557,7 @@ end;
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Log('Next on page ' + IntToStr(CurPageID));
-  if CurPageID = wpWelcome then
-  begin
-    StateLabel.Caption := 'Закрываю Слог';
-    StopRunningApp;
-  end;
+  // PrepareToInstall закрывает запущенную копию после инициализации каталога {app}.
   // Понятная кнопка «Закрыть и продолжить» разрешает Restart Manager закрыть только файлы этого пакета.
   if (CurPageID = wpPreparing) and IsBusyPage then
     WizardForm.PreparingYesRadio.Checked := True;
