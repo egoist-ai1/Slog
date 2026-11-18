@@ -525,7 +525,7 @@
                                 <Border x:Name="ActivationEditor" Visibility="Collapsed"
                                         BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
                                     <StackPanel>
-                                        <TextBlock Text="Выберите привычный способ. Своя клавиша настраивается отдельной кнопкой."
+                                        <TextBlock Text="Запускайте диктовку с клавиатуры или с выбранных кнопок мыши."
                                                    Style="{StaticResource Hint}" Margin="0,0,0,10" />
                                         <Grid>
                                             <Grid.ColumnDefinitions>
@@ -538,6 +538,21 @@
                                                     Click="CustomShortcutButton_OnClick"
                                                     AutomationProperties.Name="Настроить свою клавишу запуска" />
                                         </Grid>
+                                        <StackPanel x:Name="MouseButtonsPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                                            <TextBlock Text="Можно выбрать несколько кнопок. Удерживайте любую из них во время речи."
+                                                       Style="{StaticResource Hint}" Margin="0,0,0,8" />
+                                            <WrapPanel>
+                                                <CheckBox x:Name="MouseMiddleCheck" Content="Mouse 3 · колесо" Margin="0,0,18,8" />
+                                                <CheckBox x:Name="Mouse4Check" Content="Mouse 4" Margin="0,0,18,8" />
+                                                <CheckBox x:Name="Mouse5Check" Content="Mouse 5" Margin="0,0,0,8" />
+                                            </WrapPanel>
+                                            <CheckBox x:Name="KeepKeyboardCheck" Content="Также запускать с клавиатуры" Margin="0,0,0,8" />
+                                            <Button Content="Применить кнопки мыши" Style="{StaticResource CompactButton}"
+                                                    HorizontalAlignment="Left" Click="ApplyMouseButtons_OnClick"
+                                                    AutomationProperties.Name="Применить выбранные кнопки мыши" />
+                                            <TextBlock Text="Для Mouse 6 и выше назначьте в программе мыши F13–F24 или сочетание клавиш, затем выберите «Своя клавиша»."
+                                                       Style="{StaticResource Hint}" Margin="0,9,0,0" />
+                                        </StackPanel>
                                         <TextBlock x:Name="ActivationStatus" Style="{StaticResource Hint}" Margin="0,9,0,0"
                                                    AutomationProperties.LiveSetting="Polite" />
                                     </StackPanel>

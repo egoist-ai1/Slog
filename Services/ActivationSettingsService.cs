@@ -10,13 +10,23 @@ public enum ActivationBinding
     Mouse5,
     Mouse4,
     Keyboard,
-    CustomKeyboard
+    CustomKeyboard,
+    CustomMouse
 }
 
 public enum MouseSideButton
 {
     Mouse4 = 1,
     Mouse5 = 2
+}
+
+[Flags]
+public enum MouseActivationButtons
+{
+    None = 0,
+    Middle = 1,
+    Mouse4 = 2,
+    Mouse5 = 4
 }
 
 [Flags]
@@ -125,7 +135,8 @@ public readonly record struct KeyboardShortcut(HotkeyModifiers Modifiers, int Vi
 
 public sealed record ActivationConfiguration(
     ActivationBinding Binding,
-    KeyboardShortcut? CustomShortcut = null)
+    KeyboardShortcut? CustomShortcut = null,
+    MouseActivationButtons MouseButtons = MouseActivationButtons.None)
 {
     public static ActivationConfiguration Default => new(ActivationBinding.Mouse5AndKeyboard);
 
@@ -135,12 +146,12 @@ public sealed record ActivationConfiguration(
 public static class ActivationBindingInfo
 {
     public static bool UsesKeyboard(ActivationBinding binding) =>
-        binding is ActivationBinding.Keyboard or ActivationBinding.Mouse5AndKeyboard or ActivationBinding.CustomKeyboard;
+        binding is ActivationBinding.Keyboard or ActivationBinding.Mouse5AndKeyboard or ActivationBinding.CustomKeyboard or ActivationBinding.CustomMouse;
 
     public static KeyboardShortcut? Keyboard(ActivationConfiguration configuration) => configuration.Binding switch
     {
         ActivationBinding.Keyboard or ActivationBinding.Mouse5AndKeyboard => KeyboardShortcut.Default,
-        ActivationBinding.CustomKeyboard => configuration.CustomShortcut,
+        ActivationBinding.CustomKeyboard or ActivationBinding.CustomMouse => configuration.CustomShortcut,
         _ => null
     };
 
@@ -151,6 +162,27 @@ public static class ActivationBindingInfo
         _ => null
     };
 
+    public static MouseActivationButtons MouseButtons(ActivationConfiguration configuration) => configuration.Binding switch
+    {
+        ActivationBinding.Mouse5AndKeyboard or ActivationBinding.Mouse5 => MouseActivationButtons.Mouse5,
+        ActivationBinding.Mouse4 => MouseActivationButtons.Mouse4,
+        ActivationBinding.CustomMouse => configuration.MouseButtons,
+        _ => MouseActivationButtons.None
+    };
+
+    public static bool AreMouseButtonsValid(MouseActivationButtons buttons) =>
+        buttons != MouseActivationButtons.None &&
+        (buttons & ~(MouseActivationButtons.Middle | MouseActivationButtons.Mouse4 | MouseActivationButtons.Mouse5)) == 0;
+
+    public static string MouseButtonsName(MouseActivationButtons buttons)
+    {
+        var names = new List<string>(3);
+        if ((buttons & MouseActivationButtons.Middle) != 0) names.Add("Mouse 3");
+        if ((buttons & MouseActivationButtons.Mouse4) != 0) names.Add("Mouse 4");
+        if ((buttons & MouseActivationButtons.Mouse5) != 0) names.Add("Mouse 5");
+        return string.Join(" / ", names);
+    }
+
     public static string DisplayName(ActivationBinding binding) => binding switch
     {
         ActivationBinding.Mouse5AndKeyboard => "Mouse 5 + Ctrl + Alt + Space",
@@ -158,6 +190,7 @@ public static class ActivationBindingInfo
         ActivationBinding.Mouse4 => "Mouse 4",
         ActivationBinding.Keyboard => "Ctrl + Alt + Space",
         ActivationBinding.CustomKeyboard => "Задать свою…",
+        ActivationBinding.CustomMouse => "Кнопки мыши",
         _ => binding.ToString()
     };
 
@@ -171,15 +204,23 @@ public static class ActivationBindingInfo
         return $"{requestedName} не подключилось: {reason}. Пока работает только запасная кнопка.";
     }
 
-    public static string DisplayName(ActivationConfiguration configuration) =>
-        configuration.Binding == ActivationBinding.CustomKeyboard && configuration.CustomShortcut is { IsValid: true } custom
+    public static string DisplayName(ActivationConfiguration configuration)
+    {
+        if (configuration.Binding == ActivationBinding.CustomMouse)
+        {
+            var mouse = MouseButtonsName(configuration.MouseButtons);
+            return configuration.CustomShortcut is { } keyboard ? $"{mouse} / {keyboard.DisplayName}" : mouse;
+        }
+        return configuration.Binding == ActivationBinding.CustomKeyboard && configuration.CustomShortcut is { IsValid: true } custom
             ? custom.DisplayName
             : DisplayName(configuration.Binding);
+    }
 }
 
 internal sealed record ActivationSettings(
     ActivationBinding Binding,
-    KeyboardShortcut? CustomShortcut = null);
+    KeyboardShortcut? CustomShortcut = null,
+    MouseActivationButtons MouseButtons = MouseActivationButtons.None);
 
 internal sealed class ActivationSettingsService
 {
@@ -213,7 +254,15 @@ internal sealed class ActivationSettingsService
                 return ActivationConfiguration.Default;
             }
 
-            return new ActivationConfiguration(settings.Binding, settings.CustomShortcut);
+            if (settings.Binding == ActivationBinding.CustomMouse &&
+                (!ActivationBindingInfo.AreMouseButtonsValid(settings.MouseButtons) ||
+                 settings.CustomShortcut is { IsValid: false }))
+            {
+                AppLog.Write("Invalid custom mouse binding; using the safe default");
+                return ActivationConfiguration.Default;
+            }
+
+            return new ActivationConfiguration(settings.Binding, settings.CustomShortcut, settings.MouseButtons);
         }
         catch (Exception exception)
         {
@@ -228,12 +277,16 @@ internal sealed class ActivationSettingsService
         {
             throw new InvalidDataException("Пользовательская горячая клавиша не задана.");
         }
+        if (configuration.Binding == ActivationBinding.CustomMouse &&
+            (!ActivationBindingInfo.AreMouseButtonsValid(configuration.MouseButtons) ||
+             configuration.CustomShortcut is { IsValid: false }))
+            throw new InvalidDataException("Выберите хотя бы одну кнопку мыши и допустимое сочетание клавиш.");
 
         var directory = Path.GetDirectoryName(_settingsPath)!;
         Directory.CreateDirectory(directory);
         var temporaryPath = _settingsPath + ".tmp";
         File.WriteAllText(temporaryPath, JsonSerializer.Serialize(
-            new ActivationSettings(configuration.Binding, configuration.CustomShortcut)));
+            new ActivationSettings(configuration.Binding, configuration.CustomShortcut, configuration.MouseButtons)));
         File.Move(temporaryPath, _settingsPath, overwrite: true);
     }
 }

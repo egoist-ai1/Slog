@@ -501,6 +501,14 @@ public partial class SettingsWindow : Window
             return;
         }
 
+        if (choice.Binding == ActivationBinding.CustomMouse)
+        {
+            MouseButtonsPanel.Visibility = Visibility.Visible;
+            ActivationStatus.Text = "Отметьте кнопки и примените выбор.";
+            ActivationStatus.Foreground = MutedBrush;
+            return;
+        }
+
         if (_mainWindow.TrySetActivationBinding(choice.Binding, out var error))
         {
             RefreshActivationState();
@@ -541,6 +549,21 @@ public partial class SettingsWindow : Window
 
         ActivationEditor.Visibility = Visibility.Visible;
         ActivationStatus.Text = error ?? "Не удалось назначить сочетание.";
+        ActivationStatus.Foreground = LoudBrush;
+    }
+
+    private void ApplyMouseButtons_OnClick(object sender, RoutedEventArgs e)
+    {
+        var buttons = MouseActivationButtons.None;
+        if (MouseMiddleCheck.IsChecked == true) buttons |= MouseActivationButtons.Middle;
+        if (Mouse4Check.IsChecked == true) buttons |= MouseActivationButtons.Mouse4;
+        if (Mouse5Check.IsChecked == true) buttons |= MouseActivationButtons.Mouse5;
+        if (_mainWindow.TrySetMouseButtons(buttons, KeepKeyboardCheck.IsChecked == true, out var error))
+        {
+            RefreshActivationState();
+            return;
+        }
+        ActivationStatus.Text = error ?? "Не удалось назначить кнопки мыши.";
         ActivationStatus.Foreground = LoudBrush;
     }
 
@@ -929,6 +952,13 @@ public partial class SettingsWindow : Window
         {
             ActivationCombo.SelectedItem = ActivationChoices.First(choice =>
                 choice.Binding == _mainWindow.CurrentActivationBinding);
+            var mouse = _mainWindow.CurrentMouseButtons;
+            MouseMiddleCheck.IsChecked = (mouse & MouseActivationButtons.Middle) != 0;
+            Mouse4Check.IsChecked = (mouse & MouseActivationButtons.Mouse4) != 0;
+            Mouse5Check.IsChecked = (mouse & MouseActivationButtons.Mouse5) != 0;
+            KeepKeyboardCheck.IsChecked = _mainWindow.HasKeyboardActivation;
+            MouseButtonsPanel.Visibility = _mainWindow.CurrentActivationBinding == ActivationBinding.CustomMouse
+                ? Visibility.Visible : Visibility.Collapsed;
             if (_mainWindow.ActivationFallbackNotice is { } fallbackNotice)
             {
                 ActivationStatus.Text = $"Сейчас: {_mainWindow.CurrentActivationDisplayName}. {fallbackNotice}";
@@ -1277,7 +1307,8 @@ public partial class SettingsWindow : Window
         new(ActivationBinding.Mouse5, "Mouse 5"),
         new(ActivationBinding.Mouse4, "Mouse 4"),
         new(ActivationBinding.Keyboard, "Ctrl + Alt + Space"),
-        new(ActivationBinding.CustomKeyboard, "Своя клавиша")
+        new(ActivationBinding.CustomKeyboard, "Своя клавиша"),
+        new(ActivationBinding.CustomMouse, "Кнопки мыши…")
     ];
 
     private sealed record ReadinessRow(

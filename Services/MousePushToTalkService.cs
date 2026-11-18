@@ -5,6 +5,22 @@ using System.Windows.Threading;
 
 namespace Egoist.Voice.Services;
 
+internal enum MouseButtonRelease { Ignored, StillHeld, Last }
+
+internal sealed class MouseButtonHoldState
+{
+    private MouseActivationButtons _held;
+    internal bool Any => _held != MouseActivationButtons.None;
+    internal void Press(MouseActivationButtons button) => _held |= button;
+    internal MouseButtonRelease Release(MouseActivationButtons button)
+    {
+        if ((_held & button) == 0) return MouseButtonRelease.Ignored;
+        _held &= ~button;
+        return Any ? MouseButtonRelease.StillHeld : MouseButtonRelease.Last;
+    }
+    internal void Reset() => _held = MouseActivationButtons.None;
+}
+
 /// <summary>
 /// Observes a configured side mouse button globally without consuming the click. The trigger is
 /// disabled while a detected game owns the foreground window, so in-game bindings remain intact.
@@ -22,6 +38,7 @@ public sealed class MousePushToTalkService : IDisposable
     private const int WmLeftButtonDown = 0x0201;
     private const int WmRightButtonDown = 0x0204;
     private const int WmMiddleButtonDown = 0x0207;
+    private const int WmMiddleButtonUp = 0x0208;
     private const int WmXButtonUp = 0x020C;
     private const int WmQuit = 0x0012;
     private const int WmTimer = 0x0113;
@@ -37,7 +54,8 @@ public sealed class MousePushToTalkService : IDisposable
     /// <summary>Windows drops a hook whose callback exceeds LowLevelHooksTimeout (300 ms by default).</summary>
     private const long CallbackBudgetMicroseconds = 1_000;
 
-    private readonly MouseSideButton _button;
+    private readonly MouseActivationButtons _buttons;
+    private readonly MouseButtonHoldState _heldButtons = new();
     private readonly Dispatcher? _dispatcher;
     private readonly ManualResetEventSlim _started = new(false);
     private readonly Thread _thread;
@@ -62,14 +80,19 @@ public sealed class MousePushToTalkService : IDisposable
     private long _worstCallbackMicroseconds;
     private long _worstDeliveryLagMs;
     private Point _lastWatchdogCursor;
-    // True from a swallowed button-down until its matching button-up, so the pair is never split.
-    private bool _swallowUp;
     private volatile bool _ignoredForGame;
     private volatile bool _disposed;
 
     public MousePushToTalkService(MouseSideButton button)
+        : this(button == MouseSideButton.Mouse5 ? MouseActivationButtons.Mouse5 : MouseActivationButtons.Mouse4)
     {
-        _button = button;
+    }
+
+    public MousePushToTalkService(MouseActivationButtons buttons)
+    {
+        if (!ActivationBindingInfo.AreMouseButtonsValid(buttons))
+            throw new ArgumentOutOfRangeException(nameof(buttons));
+        _buttons = buttons;
         _dispatcher = Dispatcher.FromThread(Thread.CurrentThread);
         _thread = new Thread(RunHookLoop)
         {
@@ -335,7 +358,7 @@ public sealed class MousePushToTalkService : IDisposable
             CancelReleaseTimer();
             if (_debounce.ForceRelease(Stopwatch.GetTimestamp(), out var args))
             {
-                _swallowUp = false;
+                _heldButtons.Reset();
                 FinishRelease(args);
             }
         }
@@ -465,16 +488,16 @@ public sealed class MousePushToTalkService : IDisposable
     {
         // Written for every event, including mouse moves: this is what the watchdog observes.
         Volatile.Write(ref _lastHookTick, Environment.TickCount64);
-        if (code >= 0 && !_disposed && message is WmLeftButtonDown or WmRightButtonDown or WmMiddleButtonDown)
-            CancelKeyWatcher.NoteLiveInput();
-
         var swallow = false;
-        if (code >= 0 && !_disposed && (message == WmXButtonDown || message == WmXButtonUp))
+        if (code >= 0 && !_disposed &&
+            message is WmLeftButtonDown or WmRightButtonDown or WmMiddleButtonDown or WmMiddleButtonUp or WmXButtonDown or WmXButtonUp)
         {
             try
             {
                 var input = Marshal.PtrToStructure<MsllHookStruct>(data);
-                if (MatchesButton(input.MouseData, _button))
+                var button = DecodeButton(message, input.MouseData);
+                var down = message is WmMiddleButtonDown or WmXButtonDown;
+                if ((_buttons & button) != 0)
                 {
                     // Отметка берётся первым делом: потребителю нужен момент нажатия, а не момент,
                     // когда UI дошёл до обработчика.
@@ -482,10 +505,26 @@ public sealed class MousePushToTalkService : IDisposable
                     // Задержка доставки: сколько событие ждало в очереди системы до нашего колбэка.
                     RecordMax(ref _worstDeliveryLagMs, unchecked((uint)Environment.TickCount - input.Time));
                     var injected = (input.Flags & LlmhfInjected) != 0;
-                    swallow = message == WmXButtonDown
-                        ? HandleDown(timestamp, injected)
-                        : HandleUp(timestamp, injected);
+                    if (down)
+                    {
+                        if (_heldButtons.Any || HandleDown(timestamp, injected))
+                        {
+                            _heldButtons.Press(button);
+                            swallow = true;
+                        }
+                    }
+                    else
+                    {
+                        var release = _heldButtons.Release(button);
+                        if (release != MouseButtonRelease.Ignored)
+                        {
+                            if (release == MouseButtonRelease.Last) HandleUp(timestamp, injected);
+                            swallow = true;
+                        }
+                    }
                 }
+                else if (message is WmLeftButtonDown or WmRightButtonDown or WmMiddleButtonDown or WmXButtonDown)
+                    CancelKeyWatcher.NoteLiveInput();
             }
             catch
             {
@@ -525,7 +564,6 @@ public sealed class MousePushToTalkService : IDisposable
         {
             case DebounceDownResult.Press:
                 _trace.Add(timestamp, injected ? 'd' : 'D');
-                _swallowUp = true;
                 Raise(Pressed, new PushToTalkEventArgs(timestamp, 0));
                 return true;
             case DebounceDownResult.Bounce:
@@ -533,28 +571,20 @@ public sealed class MousePushToTalkService : IDisposable
                 CancelReleaseTimer();
                 _trace.Add(timestamp, 'B');
                 _traceRequested = true;
-                _swallowUp = true;
                 return true;
             default:
                 _trace.Add(timestamp, 'R');
-                return _swallowUp; // auto-repeat while held
+                return _heldButtons.Any;
         }
     }
 
-    private bool HandleUp(long timestamp, bool injected)
+    private void HandleUp(long timestamp, bool injected)
     {
         if (_debounce.OnUp(timestamp))
         {
             _trace.Add(timestamp, injected ? 'u' : 'U');
             ArmReleaseTimer();
         }
-
-        if (_swallowUp)
-        {
-            _swallowUp = false;
-            return true;
-        }
-        return false;
     }
 
     /// <summary>
@@ -581,7 +611,19 @@ public sealed class MousePushToTalkService : IDisposable
     internal static bool MatchesButton(uint mouseData, MouseSideButton button) =>
         HighWord(mouseData) == (ushort)button;
 
-    private string ButtonName => _button == MouseSideButton.Mouse5 ? "Mouse 5" : "Mouse 4";
+    internal static MouseActivationButtons DecodeButton(nint message, uint mouseData) => message switch
+    {
+        WmMiddleButtonDown or WmMiddleButtonUp => MouseActivationButtons.Middle,
+        WmXButtonDown or WmXButtonUp => HighWord(mouseData) switch
+        {
+            1 => MouseActivationButtons.Mouse4,
+            2 => MouseActivationButtons.Mouse5,
+            _ => MouseActivationButtons.None
+        },
+        _ => MouseActivationButtons.None
+    };
+
+    private string ButtonName => ActivationBindingInfo.MouseButtonsName(_buttons);
 
     public void Dispose()
     {

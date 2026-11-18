@@ -74,7 +74,7 @@ public partial class MainWindow : Window, IDisposable
     private GlobalHotkeyService? _hotkey;
     private KeyboardShortcut? _keyboardShortcut;
     private MousePushToTalkService? _mouseHotkey;
-    private MouseSideButton? _mouseButton;
+    private MouseActivationButtons _mouseButtons;
     private ActivationConfiguration _activationConfiguration = ActivationConfiguration.Default;
     private DateTime _recordingStartedUtc;
     private double _wavePhase;
@@ -209,6 +209,8 @@ public partial class MainWindow : Window, IDisposable
     public ActivationBinding CurrentActivationBinding => _activationConfiguration.Binding;
 
     public KeyboardShortcut? CurrentCustomShortcut => _activationConfiguration.CustomShortcut;
+    public MouseActivationButtons CurrentMouseButtons => ActivationBindingInfo.MouseButtons(_activationConfiguration);
+    public bool HasKeyboardActivation => ActivationBindingInfo.Keyboard(_activationConfiguration) is not null;
 
     public string CurrentActivationDisplayName => ActivationBindingInfo.DisplayName(_activationConfiguration);
 
@@ -395,18 +397,25 @@ public partial class MainWindow : Window, IDisposable
         TryApplyActivationBinding(
             _activationConfiguration with
             {
-                Binding = ActivationBinding.CustomKeyboard,
+                Binding = _activationConfiguration.Binding == ActivationBinding.CustomMouse
+                    ? ActivationBinding.CustomMouse : ActivationBinding.CustomKeyboard,
                 CustomShortcut = shortcut
             },
             persist: true,
             out error);
+
+    public bool TrySetMouseButtons(MouseActivationButtons buttons, bool keepKeyboard, out string? error) =>
+        TryApplyActivationBinding(new ActivationConfiguration(ActivationBinding.CustomMouse,
+            keepKeyboard ? ActivationBindingInfo.Keyboard(_activationConfiguration) ??
+                _activationConfiguration.CustomShortcut ?? KeyboardShortcut.Default : null,
+            buttons), persist: true, out error);
 
     private bool TryApplyActivationBinding(ActivationConfiguration configuration, bool persist, out string? error)
     {
         var previousConfiguration = _activationConfiguration;
         var settingsChanged = false;
         var desiredKeyboard = ActivationBindingInfo.Keyboard(configuration);
-        var desiredMouse = ActivationBindingInfo.MouseButton(configuration.Binding);
+        var desiredMouse = ActivationBindingInfo.MouseButtons(configuration);
         GlobalHotkeyService? createdKeyboard = null;
         MousePushToTalkService? createdMouse = null;
         try
@@ -415,6 +424,9 @@ public partial class MainWindow : Window, IDisposable
             {
                 throw new InvalidDataException("Сначала задайте пользовательскую горячую клавишу.");
             }
+            if (configuration.Binding == ActivationBinding.CustomMouse &&
+                (!ActivationBindingInfo.AreMouseButtonsValid(desiredMouse) || desiredKeyboard is { IsValid: false }))
+                throw new InvalidDataException("Выберите хотя бы одну кнопку мыши.");
 
             if (desiredKeyboard is not null && (_hotkey is null || _keyboardShortcut != desiredKeyboard))
             {
@@ -424,9 +436,9 @@ public partial class MainWindow : Window, IDisposable
                 createdKeyboard.Released += OnHotkeyReleased;
             }
 
-            if (desiredMouse is not null && (_mouseHotkey is null || _mouseButton != desiredMouse))
+            if (desiredMouse != MouseActivationButtons.None && (_mouseHotkey is null || _mouseButtons != desiredMouse))
             {
-                createdMouse = new MousePushToTalkService(desiredMouse.Value);
+                createdMouse = new MousePushToTalkService(desiredMouse);
                 createdMouse.Pressed += OnMouseHotkeyPressed;
                 createdMouse.Released += OnMouseHotkeyReleased;
             }
@@ -450,7 +462,7 @@ public partial class MainWindow : Window, IDisposable
             if (createdMouse is not null)
             {
                 _mouseHotkey = createdMouse;
-                _mouseButton = desiredMouse;
+                _mouseButtons = desiredMouse;
                 createdMouse = null;
             }
 
@@ -468,15 +480,15 @@ public partial class MainWindow : Window, IDisposable
                 oldKeyboard.Released -= OnHotkeyReleased;
                 oldKeyboard.Dispose();
             }
-            if (desiredMouse is null && oldMouse is not null)
+            if (desiredMouse == MouseActivationButtons.None && oldMouse is not null)
             {
                 oldMouse.Pressed -= OnMouseHotkeyPressed;
                 oldMouse.Released -= OnMouseHotkeyReleased;
                 oldMouse.Dispose();
                 _mouseHotkey = null;
-                _mouseButton = null;
+                _mouseButtons = MouseActivationButtons.None;
             }
-            else if (desiredMouse is not null && oldMouse is not null && !ReferenceEquals(oldMouse, _mouseHotkey))
+            else if (desiredMouse != MouseActivationButtons.None && oldMouse is not null && !ReferenceEquals(oldMouse, _mouseHotkey))
             {
                 oldMouse.Pressed -= OnMouseHotkeyPressed;
                 oldMouse.Released -= OnMouseHotkeyReleased;
