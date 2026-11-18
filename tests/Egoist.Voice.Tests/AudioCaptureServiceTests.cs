@@ -64,6 +64,36 @@ public sealed class AudioCaptureServiceTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Live_window_arrives_before_final_resampler_block_and_keeps_final_audio_intact()
+    {
+        var format = NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(48_000, 2);
+        var audio = CreateDeviceAudio(format, 48_000);
+        var buffer = new CaptureSessionBuffer(audio.Length * 2, format.BlockAlign, format);
+        buffer.Begin(4096);
+        var boundary = 48_000 * format.BlockAlign / 4;
+        buffer.Append(audio.AsSpan(0, boundary));
+        Assert.Equal(0, buffer.RetainedSampleBytes);
+
+        long offset = 0;
+        var window = Assert.IsType<byte[]>(buffer.RentLiveWindow(ref offset, out var length));
+        try
+        {
+            Assert.Equal(boundary, length);
+            Assert.True(window.AsSpan(0, length).SequenceEqual(audio.AsSpan(0, boundary)));
+            Assert.Null(buffer.RentLiveWindow(ref offset, out _));
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(window, clearArray: true);
+        }
+
+        buffer.Append(audio.AsSpan(boundary));
+        using var completed = buffer.Complete();
+        Assert.Equal(AudioCaptureService.ConvertToMono16Khz(audio, format), completed.Convert(format));
+        Assert.Null(buffer.RentLiveWindow(ref offset, out _));
+    }
+
+    [Fact]
     public async Task Streaming_capture_ownership_survives_cancellation_clear_and_restart()
     {
         var format = NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(48_000, 2);

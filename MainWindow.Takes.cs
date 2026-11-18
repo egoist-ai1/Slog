@@ -38,7 +38,7 @@ public partial class MainWindow
     internal double CapsuleWidthTarget => _capsuleWidthTarget;
 
     private IEnumerable<Task?> PendingTakeTasks() =>
-        _activeTakes.SelectMany(take => new[] { take.StartTask, take.StopTask });
+        _activeTakes.SelectMany(take => new[] { take.StartTask, take.StopTask, take.PreviewTask });
 
     /// <summary>Капсулу показывает только самая новая активная запись.</summary>
     private bool OwnsCapsule(TakeContext take) =>
@@ -128,6 +128,12 @@ public partial class MainWindow
         SetListeningState();
         PlayReadyToSpeakAnimation();
         RefreshCapsuleAnimationEligibility();
+        if (_currentTextSettings.ShowLiveDraft &&
+            _audioCapture is AudioCaptureService capture &&
+            _transcription is RussianSpeechQualityService recognition)
+        {
+            take.PreviewTask = ShowLiveDraftAsync(take, capture, recognition);
+        }
         // Звук старта — только если пользователь ждал («Подключаю») и ещё не говорит. При быстром
         // старте он говорит сразу, и сигнал попал бы в начало записи.
         if (take.ConnectingShown) PlayFeedback(FeedbackSound.RecordingStarted);
@@ -201,6 +207,7 @@ public partial class MainWindow
         string? audioPath = null;
         AudioCaptureResult? completedCapture = null;
         var recordingStatus = RecentRecordingStatus.ProcessingFailed;
+        var sensitiveTarget = false;
 
         try
         {
@@ -318,7 +325,7 @@ public partial class MainWindow
             await take.Turn!.WaitForTurnAsync(cancellationToken);
             var deliveryResult = await _delivery.DeliverAsync(text, take.TargetWindow, cancellationToken);
             trace.Mark(DictationStage.Delivered);
-            LastOperationSummary = $"От отпускания до результата: {trace.Total.TotalSeconds:0.00} с" +
+            LastOperationSummary = $"От отпускания до результата: {trace.ElapsedFrom(releaseTimestamp).TotalSeconds:0.00} с" +
                 (textSettings.PreserveSpokenWords ? " · дословно" :
                     formattingMessage is null ? " · быстрое оформление" : " · " + formattingMessage);
             if (audioFormattingUnavailable)
@@ -341,6 +348,7 @@ public partial class MainWindow
                 // показов не вызывался, а значит не вызывался и ScheduleHide. Пользователь при
                 // этом вообще не узнавал, почему текст не появился.
                 case DictationDeliveryStatus.SuppressedForSensitiveTarget:
+                    sensitiveTarget = true;
                     if (owns) ShowError("Не вставляю в пароли");
                     break;
 
@@ -370,7 +378,7 @@ public partial class MainWindow
             // Persistence is deliberately queued only after capture has completed and speech has
             // been accepted. Escape/pause cancellation never reaches this branch, and Media
             // Foundation work runs on the bounded history worker rather than the UI/WASAPI thread.
-            if (RecentRecordingPersistencePolicy.ShouldQueue(
+            if (!sensitiveTarget && RecentRecordingPersistencePolicy.ShouldQueue(
                     completedCapture,
                     cancellationToken.IsCancellationRequested,
                     _saveRecentRecordings) &&
@@ -408,6 +416,7 @@ public partial class MainWindow
     private void FinalizeTake(TakeContext take)
     {
         if (take.Phase == TakePhase.Done) return;
+        take.Cancel();
         take.Phase = TakePhase.Done;
         take.CaptureReleased.TrySetResult();
         EndProcessing(take);

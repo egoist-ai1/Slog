@@ -433,6 +433,8 @@ public partial class MainWindow
     {
         if (_lastVisualLayout == state) return;
         _lastVisualLayout = state;
+        LiveDraftText.Text = string.Empty;
+        LiveDraftText.Visibility = Visibility.Collapsed;
         var stateChanged = _lastVisualStateKind != state.Kind;
         _lastVisualStateKind = state.Kind;
         MicIcon.Visibility = state.Kind is CapsuleVisualStateKind.Ready or CapsuleVisualStateKind.Arming or CapsuleVisualStateKind.Listening or CapsuleVisualStateKind.Recognizing

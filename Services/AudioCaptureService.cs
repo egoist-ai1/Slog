@@ -45,6 +45,7 @@ public sealed class AudioCaptureService : IAudioCaptureService
     [ThreadStatic] private static List<AudioCaptureService>? _callbackOwners;
     private long _lifecycleGeneration;
     private long _sessionGeneration;
+    private long _sessionPressTimestamp;
     private bool _catalogDisposalStarted;
     private readonly VoiceSpectrumAnalyzer _spectrum = new();
     private readonly bool _persistCompletedTake;
@@ -286,6 +287,31 @@ public sealed class AudioCaptureService : IAudioCaptureService
     /// </summary>
     public void Start(long pressTimestamp) => StartCore(pressTimestamp);
 
+    internal float[]? ReadLiveWindow(long pressTimestamp, ref long previousOffset)
+    {
+        WaveFormat format;
+        byte[] raw;
+        int length;
+        lock (_sync)
+        {
+            if (_disposed || _stopRequested || _sessionPressTimestamp != pressTimestamp ||
+                _captureFormat is not { } currentFormat || _buffer is not { } buffer ||
+                buffer.RentLiveWindow(ref previousOffset, out length) is not { } rented)
+                return null;
+            format = currentFormat;
+            raw = rented;
+        }
+        try
+        {
+            return ConvertToMono16Khz(raw.AsMemory(0, length), format);
+        }
+        finally
+        {
+            Array.Clear(raw, 0, length);
+            ArrayPool<byte>.Shared.Return(raw);
+        }
+    }
+
     /// <summary>
     /// Нажатие следующей записи во время хвоста предыдущей: хвост обрезается по моменту нажатия.
     /// Вызывается сразу, минуя очередь операций, потому что очередь ждёт конца самого хвоста.
@@ -314,6 +340,9 @@ public sealed class AudioCaptureService : IAudioCaptureService
         {
             lock (_lifecycleSync)
             {
+                // Перечисление COM-устройств может задержаться. В это время callback
+                // продолжает писать pre-roll в кольцо под своим замком.
+                var devices = GetDevicesSafe();
                 lock (_sync)
                 {
                     ObjectDisposedException.ThrowIf(_disposed, this);
@@ -323,7 +352,6 @@ public sealed class AudioCaptureService : IAudioCaptureService
                         throw new InvalidOperationException("Запись приостановлена.");
                     // Windows notifications can be delayed/coalesced. Resolve the default anew
                     // before every take; a warm endpoint is not proof that it is still selected.
-                    var devices = GetDevicesSafe();
                     if (!MicrophoneSelectionPolicy.IsAvailable(_selectedDeviceId, devices))
                     {
                         unavailable = new MicrophoneUnavailableException(_selectedDeviceId is null
@@ -397,6 +425,7 @@ public sealed class AudioCaptureService : IAudioCaptureService
                     if (_pendingTailCap is { } pendingCap && pendingCap > press) _buffer.CapTail(pendingCap);
                     _pendingTailCap = null;
                     ++_sessionGeneration;
+                    _sessionPressTimestamp = press;
                     _stopRequested = false;
                     _smoothedLevel = 0;
                     if (successfulChange is { } kind)
@@ -1325,6 +1354,7 @@ internal sealed class CaptureSessionBuffer
     private long _lastSessionEnd;
     // Конец данных, реально записанных в текущую сессию (абсолютная позиция кольца).
     private long _sessionEnd;
+    private long _sessionStart;
     // Момент нажатия следующей записи: байты после него в эту сессию не пишутся.
     private long? _tailCap;
     private bool _capReached;
@@ -1342,6 +1372,23 @@ internal sealed class CaptureSessionBuffer
 
     internal bool IsSessionActive => _session is not null || _converter is not null;
     internal long RetainedSampleBytes => _converter?.RetainedSampleBytes ?? _session?.Length ?? 0;
+
+    internal byte[]? RentLiveWindow(ref long previousOffset, out int length)
+    {
+        length = 0;
+        if (_converter is null || _capReached ||
+            _sessionEnd - Math.Max(_sessionStart, previousOffset) < _bytesPerSecond / 5)
+            return null;
+        var maximum = (long)_bytesPerSecond * 5 / 4;
+        maximum -= maximum % _blockAlign;
+        var start = Math.Max(Math.Max(_sessionStart, _preRoll.OldestOffset), _sessionEnd - maximum);
+        length = (int)(_sessionEnd - start);
+        if (length == 0) return null;
+        var result = ArrayPool<byte>.Shared.Rent(length);
+        _preRoll.CopyFrom(start, result.AsSpan(0, length));
+        previousOffset = _sessionEnd;
+        return result;
+    }
 
     internal void Begin(int initialCapacity)
     {
@@ -1425,6 +1472,7 @@ internal sealed class CaptureSessionBuffer
             }
             _sessionPreRollBytes = prefix.Length;
             _sessionEnd = _preRoll.TotalWritten;
+            _sessionStart = _sessionEnd - prefix.Length;
             _capReached = false;
         }
         finally
@@ -1737,15 +1785,17 @@ internal sealed class PcmByteRingBuffer
         skip -= skip % _blockAlign;
         var length = _count - skip;
         var result = new byte[length];
-        if (length == 0)
-        {
-            return result;
-        }
-        var start = (_writeOffset - length + _buffer.Length) % _buffer.Length;
-        var first = Math.Min(length, _buffer.Length - start);
-        _buffer.AsSpan(start, first).CopyTo(result);
-        _buffer.AsSpan(0, length - first).CopyTo(result.AsSpan(first));
+        CopyFrom(OldestOffset + skip, result);
         return result;
+    }
+
+    internal void CopyFrom(long offset, Span<byte> destination)
+    {
+        var back = checked((int)(_totalWritten - offset));
+        var start = (_writeOffset - back + _buffer.Length) % _buffer.Length;
+        var first = Math.Min(destination.Length, _buffer.Length - start);
+        _buffer.AsSpan(start, first).CopyTo(destination);
+        _buffer.AsSpan(0, destination.Length - first).CopyTo(destination[first..]);
     }
 
     internal void Clear()

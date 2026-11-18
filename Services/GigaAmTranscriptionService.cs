@@ -396,6 +396,12 @@ public sealed class GigaAmTranscriptionService : ITranscriptionEngine, ISampleTr
         _ => "Загружаю GigaAM…"
     };
 
+    /// <summary>Вызывается владельцем после ожидания общей очереди операций.</summary>
+    internal void ReleaseUnusedRecognizer()
+    {
+        Interlocked.Exchange(ref _recognizer, null)?.Dispose();
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -416,8 +422,7 @@ public sealed class GigaAmTranscriptionService : ITranscriptionEngine, ISampleTr
 
         try
         {
-            _recognizer?.Dispose();
-            _recognizer = null;
+            ReleaseUnusedRecognizer();
         }
         finally
         {

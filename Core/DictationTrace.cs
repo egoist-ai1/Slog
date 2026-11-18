@@ -46,6 +46,10 @@ public sealed class DictationTrace
         }
     }
 
+    public TimeSpan ElapsedFrom(long timestamp) => _marks.Count == 0
+        ? TimeSpan.Zero
+        : Stopwatch.GetElapsedTime(timestamp, _marks[^1].Timestamp);
+
     public IReadOnlyList<StageTiming> Segments()
     {
         var timings = new List<StageTiming>(_marks.Count);

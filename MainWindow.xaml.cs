@@ -229,8 +229,9 @@ public partial class MainWindow : Window, IDisposable
 
     public bool IsProcessing => _isProcessing;
 
-    public bool AreRecognitionModelsReady => _transcription is RussianSpeechQualityService quality &&
-        quality.PrimaryAvailable && !quality.FormatSpeechPunctuation || _modelManager.AreAllModelsReady;
+    public bool AreRecognitionModelsReady => _transcription is RussianSpeechQualityService quality
+        ? quality.PrimaryAvailable && (!quality.FormatSpeechPunctuation || quality.FormattingAvailable)
+        : _modelManager.AreAllModelsReady;
     public bool IsSpeechFormattingUnavailable => _transcription is RussianSpeechQualityService quality &&
         quality.PrimaryAvailable && quality.FormatSpeechPunctuation && !quality.FormattingAvailable;
 
@@ -1006,9 +1007,11 @@ public partial class MainWindow : Window, IDisposable
             _recentRecordings.CancelPending();
         }
 
-        if (_transcription is RussianSpeechQualityService russianQuality)
+        if (_transcription is RussianSpeechQualityService russianQuality &&
+            russianQuality.FormatSpeechPunctuation != settings.FormatSpeechPunctuation)
         {
             russianQuality.FormatSpeechPunctuation = settings.FormatSpeechPunctuation;
+            BeginWarmUp(showProgress: false, announceModelDownloads: _announceModelDownloads);
         }
 
     }

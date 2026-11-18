@@ -62,6 +62,8 @@ internal sealed class TakeContext
 
     internal Task? StopTask { get; set; }
 
+    internal Task? PreviewTask { get; set; }
+
     /// <summary>Место этой записи в очереди доставки; задаётся при отпускании.</summary>
     internal TakeTurn? Turn { get; set; }
 

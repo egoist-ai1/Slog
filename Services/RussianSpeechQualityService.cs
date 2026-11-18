@@ -14,11 +14,35 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
     private volatile bool _formattingReady;
     private volatile bool _primaryReady;
     private volatile bool _disposed;
+    private volatile bool _formatSpeechPunctuation = true;
     private const long FormattingRetryDelayMs = 30_000;
 
-    public bool FormatSpeechPunctuation { get; set; } = true;
+    public bool FormatSpeechPunctuation
+    {
+        get => _formatSpeechPunctuation;
+        set => _formatSpeechPunctuation = value;
+    }
     public bool FormattingAvailable => !_disposed && _formattingReady;
     public bool PrimaryAvailable => !_disposed && _primaryReady;
+
+    internal async Task<string?> TryPreviewAsync(float[] samples, CancellationToken cancellationToken)
+    {
+        if (!PrimaryAvailable || !await _operation.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+            return null;
+        try
+        {
+            if (_disposed) return null;
+            var speech = AudioCaptureService.Analyze(samples, preRollSamples: 0);
+            if (!speech.HasSpeech) return null;
+            var result = await ((ISampleTranscriptionService)_primary).TranscribeSamplesAsync(
+                QuietSpeechNormalizer.Apply(samples), RussianAsrProfile.SampleRate, cancellationToken).ConfigureAwait(false);
+            return result.Text;
+        }
+        finally
+        {
+            _operation.Release();
+        }
+    }
 
     public RussianSpeechQualityService(IModelManager manager)
         : this(new GigaAmTranscriptionService(manager, inferenceThreads: 4),
@@ -70,6 +94,11 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
             throw;
         }
         await formatterWarmup.ConfigureAwait(false);
+        if (!FormatSpeechPunctuation && _formattingReady && _formatter is GigaAmTranscriptionService formatter)
+        {
+            _formattingReady = false;
+            await Task.Run(formatter.ReleaseUnusedRecognizer).ConfigureAwait(false);
+        }
         cancellationToken.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposed, this);
     }

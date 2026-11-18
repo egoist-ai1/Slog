@@ -10,6 +10,7 @@ param(
     [Parameter(Mandatory)][string]$ReceiptDirectory,
     [Parameter(ParameterSetName='Upgrade')][switch]$PlanOnly,
     [Parameter(ParameterSetName='Upgrade')][Parameter(ParameterSetName='RollbackCheck')][switch]$UseWindowsDefaultMicrophone,
+    [Parameter(ParameterSetName='Upgrade')][Parameter(ParameterSetName='RollbackCheck')][switch]$PreserveSettings,
     [Parameter(Mandatory, ParameterSetName='RollbackCheck')][switch]$VerifyRollback,
     [Parameter(ParameterSetName='RollbackCheck')][ValidateSet('2.3.0','2.4.0','2.4.1')][string]$RollbackFixtureVersion = '2.4.0',
     [Parameter(ParameterSetName='RollbackCheck')][ValidateSet('Missing','Disabled','Enabled')][string]$RollbackSpeechPunctuation = 'Missing',
@@ -19,6 +20,9 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $utf8 = [Text.UTF8Encoding]::new($false)
+if ($PreserveSettings -and $UseWindowsDefaultMicrophone) {
+    throw 'PreserveSettings cannot be combined with a microphone settings migration.'
+}
 function Get-FullPath([string]$Path) {
     if (!$Path -or ![IO.Path]::IsPathFullyQualified($Path)) { throw 'An absolute literal path is required.' }
     $resolved = [IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
@@ -283,23 +287,26 @@ function Invoke-UpgradeTransaction([string]$Stage, [object]$Catalog, [string]$Ro
             Copy-Item -LiteralPath (Get-PayloadPath $Stage $file.path) -Destination $target -Force
             if ((Get-Hash $target) -ne $file.sha256) { throw 'Installed payload verification failed.' }
         }
-        foreach ($setting in @{preserveSpokenWords=$true;formatWithQwen=$false;startLocalQwen=$false;mixedLanguageMode=$false;directGigaamFastMode=$true}.GetEnumerator()) {
-            $settings | Add-Member -MemberType NoteProperty -Name $setting.Key -Value $setting.Value -Force
+        if (!$PreserveSettings) {
+            foreach ($setting in @{preserveSpokenWords=$true;formatWithQwen=$false;startLocalQwen=$false;mixedLanguageMode=$false;directGigaamFastMode=$true}.GetEnumerator()) {
+                $settings | Add-Member -MemberType NoteProperty -Name $setting.Key -Value $setting.Value -Force
+            }
+            $settings | Add-Member -MemberType NoteProperty -Name formatSpeechPunctuation -Value $speechPunctuationEnabled -Force
+            if ($FollowWindowsDefault) {
+                $settings | Add-Member -MemberType NoteProperty -Name captureDeviceId -Value $null -Force
+            }
+            New-Item -ItemType Directory -Path (Split-Path -Parent $settingsPath) -Force | Out-Null
+            $newSettings = Join-Path $transaction 'settings.new.json'
+            Write-Json $newSettings $settings
+            if ($settingsExisted) { [IO.File]::Replace($newSettings, $settingsPath, (Join-Path $transaction 'settings.replaced.json')) }
+            else { [IO.File]::Move($newSettings, $settingsPath) }
         }
-        $settings | Add-Member -MemberType NoteProperty -Name formatSpeechPunctuation -Value $speechPunctuationEnabled -Force
-        if ($FollowWindowsDefault) {
-            # Explicit owner-requested migration only; null resolves the fresh Windows default.
-            # The original settings were snapshotted above and are restored on any failure.
-            $settings | Add-Member -MemberType NoteProperty -Name captureDeviceId -Value $null -Force
+        if ($PreserveSettings -and $settingsExisted -and (Get-Hash $settingsPath) -ne $journal.previousSettingsSha256) {
+            throw 'Preserved settings differ from the pre-update snapshot.'
         }
-        New-Item -ItemType Directory -Path (Split-Path -Parent $settingsPath) -Force | Out-Null
-        $newSettings = Join-Path $transaction 'settings.new.json'
-        Write-Json $newSettings $settings
-        if ($settingsExisted) { [IO.File]::Replace($newSettings, $settingsPath, (Join-Path $transaction 'settings.replaced.json')) }
-        else { [IO.File]::Move($newSettings, $settingsPath) }
         if ($Fixture) {
             $observedSettings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
-            $fixtureProfileApplied = $observedSettings.preserveSpokenWords -and !$observedSettings.formatWithQwen -and
+            $fixtureProfileApplied = !$PreserveSettings -and $observedSettings.preserveSpokenWords -and !$observedSettings.formatWithQwen -and
                 !$observedSettings.startLocalQwen -and !$observedSettings.mixedLanguageMode -and $observedSettings.directGigaamFastMode -and $observedSettings.formatSpeechPunctuation -eq $speechPunctuationEnabled
             $originalSettings = if ($settingsExisted) {
                 Get-Content -LiteralPath (Join-Path $transaction 'settings.previous.json') -Raw | ConvertFrom-Json
@@ -320,7 +327,8 @@ function Invoke-UpgradeTransaction([string]$Stage, [object]$Catalog, [string]$Ro
                 $null -ne $observedDevice -and (ConvertTo-Json -InputObject $originalDevice.Value -Depth 12 -Compress) -ceq
                     (ConvertTo-Json -InputObject $observedDevice.Value -Depth 12 -Compress)
             } else { $null -eq $observedDevice }
-            $fixtureSpeechPreferencePreserved = $observedSettings.formatSpeechPunctuation -eq $speechPunctuationEnabled
+            $fixtureSpeechPreferencePreserved = if ($PreserveSettings) { (Get-Hash $settingsPath) -eq $journal.previousSettingsSha256 }
+                else { $observedSettings.formatSpeechPunctuation -eq $speechPunctuationEnabled }
             throw 'Injected failure after all real payload and settings replacements.'
         }
         if ($journal.wasRunning) {
@@ -446,7 +454,7 @@ if (Test-Path -LiteralPath $work) {
         }
     }
 }
-if ($PlanOnly -or !$PSCmdlet.ShouldProcess($install, ('Upgrade exact Compact payload to ' + $catalog.version + ' and select literal Russian RNNT'))) {
+if ($PlanOnly -or !$PSCmdlet.ShouldProcess($install, ('Upgrade verified Compact payload to ' + $catalog.version))) {
     [ordered]@{passed=$true;planOnly=$true;version=$catalog.version;fileCount=$catalog.fileCount;modelAssetCount=$catalog.modelAssetCount;manifestSha256=$ManifestSha256.ToLowerInvariant();useWindowsDefaultMicrophone=[bool]$UseWindowsDefaultMicrophone;captureDeviceIdAction=$(if($UseWindowsDefaultMicrophone){'set-null'}else{'preserve-existing'});unknownFilesPreserved=$true;userChoicesPreserved=$true;installerExecuted=$false} | ConvertTo-Json
     return
 }

@@ -421,6 +421,10 @@
                                                       VerticalAlignment="Center" HorizontalAlignment="Stretch"
                                                       Margin="0"
                                                       AutomationProperties.Name="Индикатор уровня звука" />
+                            <TextBlock x:Name="LiveDraftText" Visibility="Collapsed" IsHitTestVisible="False"
+                                       VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold"
+                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="34"
+                                       Foreground="{DynamicResource AppTextPrimaryBrush}" />
 
                             <!-- Active Thinking / Recognition with cascading micro-dots -->
                             <Grid x:Name="ProcessingDots" Visibility="Collapsed"
