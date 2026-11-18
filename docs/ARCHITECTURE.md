@@ -6,6 +6,14 @@
 
 ## Verified boundaries
 
+### Локальные изменения 3.4.0
+
+- `CaptureSessionBuffer` позволяет черновику прочитать короткое PCM-окно из кольца. Пересчёт окна в mono 16 кГц выполняется вне замка. Финальный накопитель сэмплов использует прежний размер блока и выдаёт тот же PCM.
+- `MainWindow.LiveDraft` владеет предпросмотром в границах `TakeContext`. Предпросмотр пропускает кадр, когда движок занят финальным распознаванием. Содержимое гипотез не попадает в диагностический журнал.
+- Сессия GigaAM E2E освобождается при выключении аудиопунктуации через общую очередь ASR. При активной пунктуации обе модели постоянно готовы. Для автоматической выгрузки применяется порог допуска 1 000 мс от следующего нажатия.
+
+### Исторические границы 2.4.x
+
 - WPF app owns tray/settings, recording capsule, global input hooks and safe text delivery.
 - Shared-mode WASAPI remains warm with a bounded 320 ms idle pre-roll. Release
   keeps a 350 ms tail. Capture downmixes/resamples incrementally to 16 kHz mono in memory;

@@ -1,5 +1,11 @@
 # Egoist Voice — application map
 
+## Локальный Compact 3.4.0
+
+- Капсула при удержании кнопки показывает предварительный текст из короткого окна кольцевого буфера. Окно ограничено текущей записью и 1,25 с PCM, проверка цели идёт через Windows UI Automation. Готовый результат после отпускания проходит через обычный полный аудиопуть.
+- Настройки распознавания управляют черновиком и пунктуацией независимо. Готовность моделей отображается по состоянию загруженных движков. При выключении аудиопунктуации освобождается её нативная сессия, а модель слов остаётся готовой.
+- Для локального обновления с сохранением выбора пользователя используется `Update-CompactInstallation.ps1 -PreserveSettings`. Этот режим оставляет файл настроек побайтово прежним.
+
 ## Russian Compact 2.4.2 quality profile
 
 Warm WASAPI ring (2 s, timestamped) → take starts at press − 500 ms → complete session + adaptive release tail (min 250 ms, until 200 ms of silence, max 900 ms) → 16 kHz mono PCM → quiet-session acceptance without cropping → plain GigaAM v3 RNNT INT8 words → GigaAM v3 E2E RNNT INT8 on the same PCM → bounded punctuation/case projection → audio-confirmed known names → literal text rules → safe delivery. Both native engines use four CPU threads and greedy decoding; one user-facing profile. Disabling audio formatting retains the exact primary result. Capsule cadence remains 60 Hz (10 Hz reduced motion).
