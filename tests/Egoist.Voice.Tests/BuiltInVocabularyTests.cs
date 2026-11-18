@@ -304,4 +304,18 @@ public sealed class BuiltInVocabularyTests
             Assert.Contains(expected2, result, StringComparison.Ordinal);
         }
     }
+
+    [Theory]
+    [InlineData("открой антигравити и подключи эм си пи", "Antigravity", "MCP")]
+    [InlineData("передай в эгоист гейт через мсипи", "Egoist Gate", "MCP")]
+    [InlineData("запусти анти гравити", "Antigravity", "")]
+    public void Egoist_workspace_tools_and_protocols_are_canonicalized(string spoken, string expected1, string expected2)
+    {
+        var result = UserDictionary.BuiltIn.Apply(spoken);
+        Assert.Contains(expected1, result, StringComparison.Ordinal);
+        if (!string.IsNullOrEmpty(expected2))
+        {
+            Assert.Contains(expected2, result, StringComparison.Ordinal);
+        }
+    }
 }

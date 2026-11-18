@@ -183,6 +183,20 @@ public sealed class DictationSettingsTests : IDisposable
         Assert.False(document.RootElement.TryGetProperty("FormatSpeechPunctuation", out _));
     }
 
+    [Fact]
+    public void Unload_formatter_on_idle_round_trips_with_exact_json_key()
+    {
+        var service = Service;
+        Assert.False(service.Load().UnloadFormatterOnIdle);
+
+        service.Save(DictationSettings.Default with { UnloadFormatterOnIdle = true });
+
+        Assert.True(service.Load().UnloadFormatterOnIdle);
+        using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(service.SettingsPath));
+        Assert.True(document.RootElement.GetProperty("unloadFormatterOnIdle").GetBoolean());
+        Assert.False(document.RootElement.TryGetProperty("UnloadFormatterOnIdle", out _));
+    }
+
     public void Dispose()
     {
         try

@@ -120,6 +120,8 @@ public static partial class TranscriptNormalizer
             PreserveCase(match.Value, "прецедент" + match.Groups[1].Value), RegexOptions.IgnoreCase);
         text = Regex.Replace(text, @"\b(?:скрин\s+шот|скриптшот)\b", match =>
             PreserveCase(match.Value, "скриншот"), RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\bтрансгриб(атор(?:а|у|ом|е|ы|ов|ам|ами|ах)?|ац(?:ия|ии|ию|ией|ие|иям|иями|иях))\b", match =>
+            PreserveCase(match.Value, "транскриб" + match.Groups[1].Value), RegexOptions.IgnoreCase);
 
         return text;
     }

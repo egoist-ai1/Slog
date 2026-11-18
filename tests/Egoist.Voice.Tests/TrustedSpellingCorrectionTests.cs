@@ -56,4 +56,12 @@ public sealed class TrustedSpellingCorrectionTests
 
         Assert.Equal(input, LiteralProcessor.Process(input));
     }
+
+    [Theory]
+    [InlineData("для трансгрибации речи", "для транскрибации речи")]
+    [InlineData("Трансгрибатор работает быстро", "Транскрибатор работает быстро")]
+    [InlineData("через мсипи к сервису", "через MCP к сервису")]
+    [InlineData("через эмсипи сервер", "через MCP сервер")]
+    public void Literal_mode_fixes_verified_asr_typos_without_paraphrasing(string input, string expected) =>
+        Assert.Equal(expected, LiteralProcessor.Process(input));
 }

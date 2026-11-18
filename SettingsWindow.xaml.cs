@@ -25,7 +25,7 @@ public partial class SettingsWindow : Window
     private readonly RecentRecordingHistoryService _recentRecordings;
     private readonly Action? _quit;
     private readonly DispatcherTimer _levelTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
-    private readonly DispatcherTimer _stateTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly DispatcherTimer _stateTimer = new() { Interval = TimeSpan.FromMilliseconds(1000) };
     private readonly DispatcherTimer _volumeSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private bool _loading;
     private bool _allowClose;
@@ -341,6 +341,8 @@ public partial class SettingsWindow : Window
             var settings = _settingsService.Load();
             LoadTextSettings(settings);
             SpeechPunctuationCheck.IsChecked = settings.FormatSpeechPunctuation;
+            UnloadIdleFormatterCheck.IsChecked = settings.UnloadFormatterOnIdle;
+            UnloadIdleFormatterCheck.IsEnabled = settings.FormatSpeechPunctuation;
             NumbersCheck.IsEnabled = VoiceCommandsCheck.IsEnabled =
                 !settings.PreserveSpokenWords;
             NumbersCheck.IsChecked = settings.ApplyNumberNormalization;
@@ -658,10 +660,13 @@ public partial class SettingsWindow : Window
         {
             return;
         }
+        var punctuationEnabled = SpeechPunctuationCheck.IsChecked == true;
+        UnloadIdleFormatterCheck.IsEnabled = punctuationEnabled;
         var current = _settingsService.Load();
         _settingsService.Save(current with
         {
-            FormatSpeechPunctuation = SpeechPunctuationCheck.IsChecked == true,
+            FormatSpeechPunctuation = punctuationEnabled,
+            UnloadFormatterOnIdle = UnloadIdleFormatterCheck.IsChecked == true,
             ApplyNumberNormalization = NumbersCheck.IsChecked == true,
             ApplyVoiceCommands = VoiceCommandsCheck.IsChecked == true,
             RestoreClipboard = RestoreClipboardCheck.IsChecked == true,
@@ -1016,7 +1021,7 @@ public partial class SettingsWindow : Window
             statusBrush = LoudBrush;
             pillText = "Запасная кнопка";
         }
-        else if (!_mainWindow.AreRecognitionModelsReady)
+        else if (!_mainWindow.IsRecognitionReadyForDisplay)
         {
             title = "Модели распознавания не готовы";
             detail = "Подробности в разделе «Распознавание».";
@@ -1050,11 +1055,12 @@ public partial class SettingsWindow : Window
             state.IsUserPaused ? "Возобновить микрофон" : "Приостановить микрофон");
 
         UpdateReadiness();
+        UpdateMemoryUsageText();
 
         if (!_recognitionModelPreviewActive)
         {
             UpdateRecognitionModelState(
-                _mainWindow.AreRecognitionModelsReady,
+                _mainWindow.IsRecognitionReadyForDisplay,
                 _mainWindow.RecognitionModelProgress);
         }
     }
@@ -1064,6 +1070,8 @@ public partial class SettingsWindow : Window
         var text = presentation.StatusText;
         if (VoiceRuntimeProfile.IsPortable && allModelsReady)
             text = "GigaAM v3 · русский · словарь · готово без сети";
+        if (allModelsReady && _mainWindow.IsFormattingParked)
+            text = "GigaAM v3 · речь в памяти · пунктуация выгружена до следующей диктовки";
         if (VoiceRuntimeProfile.IsPortable && _mainWindow.IsSpeechFormattingUnavailable)
             text = "Речь готова · оформление недоступно";
         return text;
@@ -1084,7 +1092,7 @@ public partial class SettingsWindow : Window
         else
             rows.Add(new("mic", "Микрофон", capture.DeviceName, false, false, null));
 
-        var modelsReady = _mainWindow.AreRecognitionModelsReady;
+        var modelsReady = _mainWindow.IsRecognitionReadyForDisplay;
         var presentation = ModelProgressFormatter.ControlCenter(modelsReady, _mainWindow.RecognitionModelProgress);
         var formattingDown = _mainWindow.IsSpeechFormattingUnavailable;
         var modelsProblem = !modelsReady || presentation.IsFailure || formattingDown;
@@ -1144,11 +1152,7 @@ public partial class SettingsWindow : Window
         ModelTransferProgress? progress)
     {
         var presentation = ModelProgressFormatter.ControlCenter(allModelsReady, progress);
-        RecognitionModelStatusText.Text = presentation.StatusText;
-        if (VoiceRuntimeProfile.IsPortable && allModelsReady)
-            RecognitionModelStatusText.Text = "GigaAM v3 · русский · словарь · готово без сети";
-        if (VoiceRuntimeProfile.IsPortable && _mainWindow.IsSpeechFormattingUnavailable)
-            RecognitionModelStatusText.Text = "Речь готова · оформление недоступно";
+        RecognitionModelStatusText.Text = RecognitionStatusLine(presentation, allModelsReady);
         RecognitionModelStatusText.Foreground = presentation.IsFailure ? LoudBrush : MutedBrush;
         ShowModelDownloadsButton.Visibility = presentation.ShowProgress
             ? Visibility.Visible
@@ -1156,6 +1160,32 @@ public partial class SettingsWindow : Window
         RetryModelDownloadsButton.Visibility = presentation.CanRetry
             ? Visibility.Visible
             : Visibility.Collapsed;
+    }
+
+    private void UpdateMemoryUsageText()
+    {
+        var ramMb = Math.Round(Environment.WorkingSet / (1024d * 1024d));
+        var primaryState = _mainWindow.IsPrimaryEngineLoaded ? "в памяти" : "выгружена";
+        var formatterState = _mainWindow.IsFormattingEngineLoaded
+            ? "в памяти"
+            : _mainWindow.IsFormattingParked
+                ? "выгружена на простое"
+                : "не загружена";
+        MemoryUsageText.Text = $"Память процесса: ~{ramMb:0} МБ · речь: {primaryState} · пунктуация: {formatterState}";
+    }
+
+    private async void OptimizeMemoryButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        OptimizeMemoryButton.IsEnabled = false;
+        try
+        {
+            await _mainWindow.OptimizeMemoryAsync();
+            UpdateControlCenterState();
+        }
+        finally
+        {
+            OptimizeMemoryButton.IsEnabled = true;
+        }
     }
 
     private void UpdateTranslationEngineState(TranslationEngineHealth health)

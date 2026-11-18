@@ -72,6 +72,7 @@ public partial class MainWindow
         _recentRecordings.StopPlayback();
         _forceHideAfterCancellation = false;
         _hideTimer.Stop();
+        _idleMemoryTimer.Stop();
         _recordingStartedUtc = take.StartedUtc;
         _isRecording = true;
         _interactionHooks.ArmCancel();
@@ -397,6 +398,10 @@ public partial class MainWindow
             {
                 TryDelete(audioPath);
             }
+            if (completedCapture is { Samples.Length: >= 240_000 } && !_disposed)
+            {
+                _ = Task.Run(RussianSpeechQualityService.CompactLargeObjectHeap);
+            }
             FinalizeTake(take);
         }
     }
@@ -419,6 +424,7 @@ public partial class MainWindow
         _activeTakes.Remove(take);
         take.Turn?.Complete();
         take.Dispose();
+        if (_activeTakes.Count == 0) RefreshIdleMemoryTimer();
     }
 
     private void CancelTake(TakeContext take)

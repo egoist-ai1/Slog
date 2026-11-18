@@ -89,6 +89,7 @@ public static class BuiltInVocabulary
                 "egoist codex", "egoistcodex", "эгоист кодекс", "эгоисткодекс", "эгист кодекс"
             ],
             "Egoist Codex"),
+        new(["эгоист гейт", "egoist gate"], "Egoist Gate"),
 
         // Complete place name and the exact mistaken output confirmed by the user.
         // Valid English "Rostov-on-Don" and other cities named Rostov remain unchanged.
@@ -129,6 +130,8 @@ public static class BuiltInVocabulary
         new(["перплексити", "пер плексити", "perplexity"], "Perplexity"),
         new(["миджорни", "мид джорни", "midjourney"], "Midjourney"),
         new(["хаггинг фейс", "хагин фейс", "hugging face"], "Hugging Face"),
+        new(["антигравити", "анти гравити", "antigravity"], "Antigravity"),
+        new(["мсипи", "эмсипи", "эм си пи"], "MCP"),
         new(["гигачат", "гига чат", "gigachat"], "GigaChat"),
         new(["гига ам", "гигаам", "gigaam", "гига эм", "гигаэм", "гига-эм", "gigi m", "gigi em", "gigi-m", "gigim", "giga m", "giga em", "иссаги гм", "иссаги джи эм"], "GigaAM"),
         new(["виспер", "уиспер", "вишпер"], "Whisper"),

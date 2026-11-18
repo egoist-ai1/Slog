@@ -381,7 +381,7 @@ public sealed class TrayService : IDisposable
 
     private void RefreshMicrophoneMenu()
     {
-        _microphoneMenu.DropDownItems.Clear();
+        ClearAndDisposeItems(_microphoneMenu.DropDownItems);
         try
         {
             var state = _window.CurrentAudioCaptureState;
@@ -469,7 +469,7 @@ public sealed class TrayService : IDisposable
 
     private void RefreshHistoryMenu()
     {
-        _historyMenu.DropDownItems.Clear();
+        ClearAndDisposeItems(_historyMenu.DropDownItems);
         var items = _window.RecentRecordings.GetItems();
         _historyMenu.Text = items.Count == 0 ? "Последние записи" : $"Последние записи · {items.Count}";
         if (items.Count == 0)
@@ -689,18 +689,30 @@ public sealed class TrayService : IDisposable
         return dropDown;
     }
 
+    private static readonly Font MenuFont = CreateMenuFont();
+
     internal static void ConfigureDropDown(Forms.ToolStripDropDown dropDown, Forms.ToolStripRenderer renderer)
     {
         dropDown.RenderMode = Forms.ToolStripRenderMode.ManagerRenderMode;
         dropDown.Renderer = renderer;
         dropDown.BackColor = EgoistTrayPalette.Background;
         dropDown.ForeColor = EgoistTrayPalette.Primary;
-        dropDown.Font = CreateMenuFont();
+        dropDown.Font = MenuFont;
         dropDown.Padding = new Forms.Padding(5);
         if (dropDown is Forms.ToolStripDropDownMenu menu)
         {
             menu.ShowImageMargin = false;
             menu.ShowCheckMargin = true;
+        }
+    }
+
+    private static void ClearAndDisposeItems(Forms.ToolStripItemCollection items)
+    {
+        for (var i = items.Count - 1; i >= 0; i--)
+        {
+            var item = items[i];
+            items.RemoveAt(i);
+            item.Dispose();
         }
     }
 

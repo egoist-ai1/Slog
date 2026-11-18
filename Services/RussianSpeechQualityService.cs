@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Runtime;
 using Egoist.Voice.Core;
 
 namespace Egoist.Voice.Services;
@@ -12,6 +13,7 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
     private readonly Func<long> _ticks;
     private long _retryFormattingAfter;
     private volatile bool _formattingReady;
+    private volatile bool _formattingParked;
     private volatile bool _primaryReady;
     private volatile bool _disposed;
     private volatile bool _formatSpeechPunctuation = true;
@@ -23,6 +25,7 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
         set => _formatSpeechPunctuation = value;
     }
     public bool FormattingAvailable => !_disposed && _formattingReady;
+    public bool FormattingParked => !_disposed && _formattingParked && FormatSpeechPunctuation && !_formattingReady;
     public bool PrimaryAvailable => !_disposed && _primaryReady;
 
     internal async Task<string?> TryPreviewAsync(float[] samples, CancellationToken cancellationToken)
@@ -95,13 +98,53 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
             throw;
         }
         await formatterWarmup.ConfigureAwait(false);
-        if (!FormatSpeechPunctuation && _formattingReady && _formatter is GigaAmTranscriptionService formatter)
+        if (!FormatSpeechPunctuation && _formattingReady && _formatter is IReleasableTranscriptionEngine formatter)
         {
             _formattingReady = false;
-            await Task.Run(formatter.ReleaseUnusedRecognizer).ConfigureAwait(false);
+            _formattingParked = false;
+            await Task.Run(() =>
+            {
+                formatter.ReleaseUnusedRecognizer();
+                CompactLargeObjectHeap();
+            }).ConfigureAwait(false);
         }
         cancellationToken.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposed, this);
+    }
+
+    public async Task<bool> UnloadFormatterIfIdleAsync(CancellationToken cancellationToken = default)
+    {
+        if (_disposed || !_formattingReady || _formatter is not IReleasableTranscriptionEngine formatter)
+        {
+            return false;
+        }
+        if (!await _operation.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+        try
+        {
+            if (_disposed || !_formattingReady)
+            {
+                return false;
+            }
+            _formattingReady = false;
+            _formattingParked = true;
+            await Task.Run(formatter.ReleaseUnusedRecognizer).ConfigureAwait(false);
+            CompactLargeObjectHeap();
+            AppLog.Write("Russian formatter unloaded on idle to save memory");
+            return true;
+        }
+        finally
+        {
+            _operation.Release();
+        }
+    }
+
+    internal static void CompactLargeObjectHeap()
+    {
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: true);
     }
 
     private async Task EnsureFormattingAsync(IProgress<ModelProgress>? progress, CancellationToken cancellationToken)
@@ -114,10 +157,12 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
             await _formatter.WarmUpAsync(null, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             _formattingReady = true;
+            _formattingParked = false;
         }
         catch (Exception exception) when (exception is not OperationCanceledException && !_disposed)
         {
             _formattingReady = false;
+            _formattingParked = false;
             Volatile.Write(ref _retryFormattingAfter, _ticks() + FormattingRetryDelayMs);
             AppLog.Write("Audio punctuation unavailable; preserving the primary transcript", exception);
         }
@@ -276,6 +321,7 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
             if (!isPreview)
             {
                 _formattingReady = false;
+                _formattingParked = false;
                 Volatile.Write(ref _retryFormattingAfter, _ticks() + FormattingRetryDelayMs);
                 AppLog.Write("Audio punctuation failed; preserving the primary transcript", exception);
             }

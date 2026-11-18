@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 
 namespace Egoist.Voice.Core;
@@ -39,12 +40,14 @@ public static class AudioTranscriptComposer
 
         var mapping = Align(words, formattedWords);
         var result = new StringBuilder(primary.Length);
+        var joinWithHyphen = false;
         for (var index = 0; index < words.Count; index++)
         {
-            if (index > 0)
+            if (index > 0 && !joinWithHyphen)
             {
                 result.Append(' ');
             }
+            joinWithHyphen = false;
 
             var word = words[index];
             var otherIndex = mapping[index];
@@ -69,7 +72,54 @@ public static class AudioTranscriptComposer
                 for (var offset = other.Start + other.Length; offset < afterEnd; offset++)
                 {
                     var character = secondaryAudioTranscript[offset];
-                    if (character is ',' or '.' or '!' or '?' or ';' or ':' or '—' or '–' or '-')
+                    if (character == '-')
+                    {
+                        var isIntraWordHyphen = offset == other.Start + other.Length &&
+                            afterEnd == offset + 1 &&
+                            otherIndex + 1 < formattedWords.Count &&
+                            index + 1 < words.Count &&
+                            mapping[index + 1] == otherIndex + 1;
+                        if (isIntraWordHyphen)
+                        {
+                            result.Append('-');
+                            joinWithHyphen = true;
+                        }
+                        else if (offset > other.Start + other.Length &&
+                            char.IsWhiteSpace(secondaryAudioTranscript[offset - 1]))
+                        {
+                            if (result.Length > 0 && result[^1] != ' ')
+                            {
+                                result.Append(' ');
+                            }
+                            result.Append('—');
+                        }
+                    }
+                    else if (character is '—' or '–')
+                    {
+                        var isIntraWordDash = offset == other.Start + other.Length &&
+                            afterEnd == offset + 1 &&
+                            otherIndex + 1 < formattedWords.Count &&
+                            index + 1 < words.Count &&
+                            mapping[index + 1] == otherIndex + 1;
+                        if (isIntraWordDash)
+                        {
+                            result.Append(character);
+                            joinWithHyphen = true;
+                        }
+                        else
+                        {
+                            var hadLeadingSpace = offset > other.Start + other.Length &&
+                                char.IsWhiteSpace(secondaryAudioTranscript[offset - 1]);
+                            var hasTrailingSpace = offset + 1 < afterEnd &&
+                                char.IsWhiteSpace(secondaryAudioTranscript[offset + 1]);
+                            if ((hadLeadingSpace || hasTrailingSpace) && result.Length > 0 && result[^1] != ' ')
+                            {
+                                result.Append(' ');
+                            }
+                            result.Append(character);
+                        }
+                    }
+                    else if (character is ',' or '.' or '!' or '?' or ';' or ':')
                     {
                         result.Append(character);
                     }
@@ -166,54 +216,62 @@ public static class AudioTranscriptComposer
     private static int[] Align(IReadOnlyList<Token> primary, IReadOnlyList<Token> secondary)
     {
         var width = secondary.Count + 1;
-        var distance = new int[(primary.Count + 1) * width];
-        for (var row = 0; row <= primary.Count; row++)
+        var totalCells = (primary.Count + 1) * width;
+        var distance = ArrayPool<int>.Shared.Rent(totalCells);
+        try
         {
-            distance[row * width] = row;
-        }
-        for (var column = 0; column < width; column++)
-        {
-            distance[column] = column;
-        }
-        for (var row = 1; row <= primary.Count; row++)
-        {
-            for (var column = 1; column < width; column++)
+            for (var row = 0; row <= primary.Count; row++)
             {
-                var substitution = primary[row - 1].Key == secondary[column - 1].Key ? 0 : 1;
-                distance[row * width + column] = Math.Min(
-                    Math.Min(distance[(row - 1) * width + column] + 1,
-                        distance[row * width + column - 1] + 1),
-                    distance[(row - 1) * width + column - 1] + substitution);
+                distance[row * width] = row;
             }
-        }
+            for (var column = 0; column < width; column++)
+            {
+                distance[column] = column;
+            }
+            for (var row = 1; row <= primary.Count; row++)
+            {
+                for (var column = 1; column < width; column++)
+                {
+                    var substitution = primary[row - 1].Key == secondary[column - 1].Key ? 0 : 1;
+                    distance[row * width + column] = Math.Min(
+                        Math.Min(distance[(row - 1) * width + column] + 1,
+                            distance[row * width + column - 1] + 1),
+                        distance[(row - 1) * width + column - 1] + substitution);
+                }
+            }
 
-        var mapping = new int[primary.Count];
-        Array.Fill(mapping, -1);
-        var x = primary.Count;
-        var y = secondary.Count;
-        while (x > 0 || y > 0)
-        {
-            var substitution = x > 0 && y > 0 && primary[x - 1].Key == secondary[y - 1].Key ? 0 : 1;
-            // The prototype's deterministic tie order is diagonal, primary deletion, insertion.
-            // Even a substituted anchor may supply punctuation, but never its secondary word.
-            if (x > 0 && y > 0 &&
-                distance[x * width + y] == distance[(x - 1) * width + y - 1] + substitution)
+            var mapping = new int[primary.Count];
+            Array.Fill(mapping, -1);
+            var x = primary.Count;
+            var y = secondary.Count;
+            while (x > 0 || y > 0)
             {
-                mapping[x - 1] = y - 1;
-                x--;
-                y--;
+                var substitution = x > 0 && y > 0 && primary[x - 1].Key == secondary[y - 1].Key ? 0 : 1;
+                // The prototype's deterministic tie order is diagonal, primary deletion, insertion.
+                // Even a substituted anchor may supply punctuation, but never its secondary word.
+                if (x > 0 && y > 0 &&
+                    distance[x * width + y] == distance[(x - 1) * width + y - 1] + substitution)
+                {
+                    mapping[x - 1] = y - 1;
+                    x--;
+                    y--;
+                }
+                else if (x > 0 && distance[x * width + y] == distance[(x - 1) * width + y] + 1)
+                {
+                    x--;
+                }
+                else
+                {
+                    y--;
+                }
             }
-            else if (x > 0 && distance[x * width + y] == distance[(x - 1) * width + y] + 1)
-            {
-                x--;
-            }
-            else
-            {
-                y--;
-            }
-        }
 
-        return mapping;
+            return mapping;
+        }
+        finally
+        {
+            ArrayPool<int>.Shared.Return(distance);
+        }
     }
 
     private readonly record struct Token(int Start, int Length, string Key);

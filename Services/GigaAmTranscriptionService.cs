@@ -8,7 +8,12 @@ using SherpaOnnx;
 
 namespace Egoist.Voice.Services;
 
-public sealed class GigaAmTranscriptionService : ITranscriptionEngine, ISampleTranscriptionService
+internal interface IReleasableTranscriptionEngine
+{
+    void ReleaseUnusedRecognizer();
+}
+
+public sealed class GigaAmTranscriptionService : ITranscriptionEngine, ISampleTranscriptionService, IReleasableTranscriptionEngine
 {
     private const int SampleRate = RussianAsrProfile.SampleRate;
     internal static int BenchmarkSampleRate => SampleRate;
@@ -366,10 +371,11 @@ public sealed class GigaAmTranscriptionService : ITranscriptionEngine, ISampleTr
     {
         // Verify two native encoder/decoder passes before reporting readiness. Silence is enough
         // to warm graph/arena setup without capturing or logging user audio.
+        var silence = new float[SampleRate / 10];
         for (var pass = 0; pass < 2; pass++)
         {
             using var stream = recognizer.CreateStream();
-            stream.AcceptWaveform(SampleRate, new float[SampleRate / 10]);
+            stream.AcceptWaveform(SampleRate, silence);
             recognizer.Decode(stream);
             _ = stream.Result.Text;
         }
@@ -397,7 +403,7 @@ public sealed class GigaAmTranscriptionService : ITranscriptionEngine, ISampleTr
     };
 
     /// <summary>Вызывается владельцем после ожидания общей очереди операций.</summary>
-    internal void ReleaseUnusedRecognizer()
+    public void ReleaseUnusedRecognizer()
     {
         Interlocked.Exchange(ref _recognizer, null)?.Dispose();
     }
@@ -632,17 +638,24 @@ internal static class GigaAmAudioChunker
             return 0;
         }
 
-        var energies = new double[windowCount];
-        for (var index = 0; index < windowCount; index++)
+        var energies = ArrayPool<double>.Shared.Rent(windowCount);
+        try
         {
-            energies[index] = WindowRms(samples, index * window, window);
-        }
+            for (var index = 0; index < windowCount; index++)
+            {
+                energies[index] = WindowRms(samples, index * window, window);
+            }
 
-        Array.Sort(energies);
-        var floor = energies[(int)(windowCount * NoiseFloorPercentile)];
-        var activeLevel = energies[(int)(windowCount * (1 - NoiseFloorPercentile))];
-        var noiseThreshold = Math.Clamp(floor * NoiseFloorHeadroom, DefaultSilenceRms, MaximumSilenceRms);
-        return Math.Min(noiseThreshold, activeLevel / NoiseFloorHeadroom);
+            Array.Sort(energies, 0, windowCount);
+            var floor = energies[(int)(windowCount * NoiseFloorPercentile)];
+            var activeLevel = energies[(int)(windowCount * (1 - NoiseFloorPercentile))];
+            var noiseThreshold = Math.Clamp(floor * NoiseFloorHeadroom, DefaultSilenceRms, MaximumSilenceRms);
+            return Math.Min(noiseThreshold, activeLevel / NoiseFloorHeadroom);
+        }
+        finally
+        {
+            ArrayPool<double>.Shared.Return(energies);
+        }
     }
 
     private static double WindowRms(float[] samples, int offset, int window)

@@ -465,11 +465,43 @@ public sealed class RussianSpeechQualityTests
         }
     }
 
-    private sealed class FakeEngine(string text) : ITranscriptionEngine, ISampleTranscriptionService
+    [Fact]
+    public async Task Idle_unload_releases_formatter_and_reloads_on_next_warmup()
+    {
+        var primary = new FakeEngine("привет мир");
+        var formatter = new FakeEngine("Привет, мир.");
+        using var service = new RussianSpeechQualityService(primary, formatter);
+
+        await service.WarmUpAsync(null, CancellationToken.None);
+        Assert.True(service.FormattingAvailable);
+        Assert.False(service.FormattingParked);
+
+        var unloaded = await service.UnloadFormatterIfIdleAsync();
+        Assert.True(unloaded);
+        Assert.Equal(1, formatter.ReleaseCalls);
+        Assert.False(service.FormattingAvailable);
+        Assert.True(service.FormattingParked);
+
+        // Повторная выгрузка уже освобождённой модели ничего не делает.
+        Assert.False(await service.UnloadFormatterIfIdleAsync());
+        Assert.Equal(1, formatter.ReleaseCalls);
+
+        // На следующей диктовке прогрев возвращает модель пунктуации в работу.
+        await service.WarmUpAsync(null, CancellationToken.None);
+        Assert.True(service.FormattingAvailable);
+        Assert.False(service.FormattingParked);
+        Assert.Equal(2, formatter.WarmupCalls);
+
+        var transcribed = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
+        Assert.Equal("Привет, мир.", transcribed.Text);
+    }
+
+    private sealed class FakeEngine(string text) : ITranscriptionEngine, ISampleTranscriptionService, IReleasableTranscriptionEngine
     {
         public string EngineName => "Synthetic test engine";
         public int WarmupCalls;
         public int DecodeCalls;
+        public int ReleaseCalls;
         public float[]? LastSamples;
         public float[]? ReceivedSamples;
         public Exception? WarmupFailure;
@@ -477,6 +509,7 @@ public sealed class RussianSpeechQualityTests
         public Action? AfterDecode;
         public Func<int, Task>? BeforeDecode;
         public Func<int, Task>? BeforeWarmup;
+        public void ReleaseUnusedRecognizer() => Interlocked.Increment(ref ReleaseCalls);
         public async Task WarmUpAsync(IProgress<ModelProgress>? progress, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();

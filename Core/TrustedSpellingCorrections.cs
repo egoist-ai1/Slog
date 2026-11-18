@@ -13,7 +13,20 @@ internal static partial class TrustedSpellingCorrections
         text = EgoistGamesOneAliases().Replace(text, "Egoist Games One");
         text = EgoistShieldAliases().Replace(text, "Egoist Shield");
         text = EgoistVoiceAliases().Replace(text, "Egoist Voice");
+        text = McpAliases().Replace(text, "MCP");
+        text = TranscriptionTypo().Replace(text, match => ReplaceTranscriptionTypo(match));
         return RepositoryTypo().Replace(text, match => InsertMissingLetter(match.Value));
+    }
+
+    private static string ReplaceTranscriptionTypo(Match match)
+    {
+        var source = match.Value;
+        var suffix = match.Groups[1].Value;
+        if (source.All(character => !char.IsLetter(character) || char.IsUpper(character)))
+        {
+            return "ТРАНСКРИБ" + suffix.ToUpperInvariant();
+        }
+        return (char.IsUpper(source[0]) ? "Транскриб" : "транскриб") + suffix.ToLowerInvariant();
     }
 
     private static string InsertMissingLetter(string source)
@@ -49,4 +62,16 @@ internal static partial class TrustedSpellingCorrections
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         50)]
     private static partial Regex RepositoryTypo();
+
+    [GeneratedRegex(
+        @"(?<![\p{L}\p{N}_/\\@])трансгриб(атор(?:а|у|ом|е|ы|ов|ам|ами|ах)?|ац(?:ия|ии|ию|ией|ие|иям|иями|иях))(?![\p{L}\p{N}_/\\@]|\.[\p{L}\p{N}])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        50)]
+    private static partial Regex TranscriptionTypo();
+
+    [GeneratedRegex(
+        @"(?<![\p{L}\p{N}_/\\@])(?:мсипи|эмсипи)(?![\p{L}\p{N}_/\\@]|\.[\p{L}\p{N}])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        50)]
+    private static partial Regex McpAliases();
 }

@@ -19,6 +19,7 @@ public partial class MainWindow
     private CapsuleVisualState? _lastVisualLayout;
     private bool _processingIsIndeterminate;
     private ModelTransferStage? _lastTransferStage;
+    private int _lastDisplayedRecordingSecond = -1;
     private void BuildWaveform()
     {
         Waveform.HighContrast = EffectiveTheme == EffectiveAppTheme.HighContrast;
@@ -104,10 +105,13 @@ public partial class MainWindow
 
     private void OnAudioTimbreChanged(object? sender, VoiceTimbreLevel timbre)
     {
-        lock (_spectrumFrameGate) _spectrumFrame = timbre.Spectrum;
+        if (_isRecording || _isFinishingTail)
+        {
+            lock (_spectrumFrameGate) _spectrumFrame = timbre.Spectrum;
+            _timbreBassTarget = Math.Clamp(timbre.Bass, 0, 1);
+            _timbreTrebleTarget = Math.Clamp(timbre.Treble, 0, 1);
+        }
         _audioLevelTarget = Math.Clamp(timbre.Overall, 0, 1);
-        _timbreBassTarget = Math.Clamp(timbre.Bass, 0, 1);
-        _timbreTrebleTarget = Math.Clamp(timbre.Treble, 0, 1);
     }
 
     private void AnimateWaveformFrame(double deltaSeconds = 1d / 60d)
@@ -128,6 +132,24 @@ public partial class MainWindow
         lock (_spectrumFrameGate) spectrum = _spectrumFrame;
         Waveform.Advance(_audioLevelCurrent, _wavePhase, deltaSeconds, IsReducedMotion,
             _timbreBassCurrent, 0, _timbreTrebleCurrent, spectrum);
+        if (_isRecording && _recordingStartedUtc != default)
+        {
+            var elapsedSeconds = Math.Max(0, (int)(DateTime.UtcNow - _recordingStartedUtc).TotalSeconds);
+            if (elapsedSeconds != _lastDisplayedRecordingSecond)
+            {
+                _lastDisplayedRecordingSecond = elapsedSeconds;
+                if (elapsedSeconds >= 1)
+                {
+                    RecordingTimerText.Text = $"{elapsedSeconds / 60}:{elapsedSeconds % 60:00}";
+                    if (RecordingTimerText.Visibility != Visibility.Visible)
+                        RecordingTimerText.Visibility = Visibility.Visible;
+                }
+                else if (RecordingTimerText.Visibility != Visibility.Collapsed)
+                {
+                    RecordingTimerText.Visibility = Visibility.Collapsed;
+                }
+            }
+        }
         EnforceRecordingDurationLimit();
     }
 
@@ -173,6 +195,9 @@ public partial class MainWindow
 
     private void SetListeningState()
     {
+        _lastDisplayedRecordingSecond = -1;
+        RecordingTimerText.Text = string.Empty;
+        RecordingTimerText.Visibility = Visibility.Collapsed;
         ApplyVisualStateLayout(new CapsuleVisualState(CapsuleVisualStateKind.Listening, CanCancel: true));
         SetStateDisc(ActiveDiscBrush);
         SetStateBorder(ActiveBorderBrush);
@@ -400,12 +425,32 @@ public partial class MainWindow
         DownloadIcon.Visibility = Visibility.Collapsed;
         ErrorIcon.Visibility = state.Kind == CapsuleVisualStateKind.Error
             ? Visibility.Visible : Visibility.Collapsed;
-        ProcessingDots.Visibility = state.Kind == CapsuleVisualStateKind.Recognizing && state.Progress is null
-            ? Visibility.Visible : Visibility.Collapsed;
+        var showDots = state.Kind == CapsuleVisualStateKind.Recognizing && state.Progress is null;
+        var hasCustomRecognizingLabel = state.Kind == CapsuleVisualStateKind.Recognizing &&
+            state.Label is { Length: > 0 } recLabel &&
+            !string.Equals(recLabel, "Распознаю", StringComparison.Ordinal);
+        var labelText = state.Kind switch
+        {
+            CapsuleVisualStateKind.Clipboard when string.Equals(state.Label, "Ctrl+V", StringComparison.Ordinal) => "Скопировано · Ctrl+V",
+            CapsuleVisualStateKind.Ready or CapsuleVisualStateKind.Success or CapsuleVisualStateKind.Clipboard
+                or CapsuleVisualStateKind.Error or CapsuleVisualStateKind.Downloading => state.Label,
+            CapsuleVisualStateKind.Recognizing when hasCustomRecognizingLabel => state.Label,
+            _ => null
+        };
+        var showLabel = !string.IsNullOrWhiteSpace(labelText);
+        StateLabel.Text = labelText ?? string.Empty;
+        StateLabel.Visibility = showLabel ? Visibility.Visible : Visibility.Collapsed;
+        ProcessingDots.Visibility = showDots ? Visibility.Visible : Visibility.Collapsed;
+        ProcessingDots.Margin = showLabel && showDots ? new Thickness(7, 1, 0, 0) : new Thickness(0);
         Waveform.Visibility = state.Kind == CapsuleVisualStateKind.Listening
             ? Visibility.Visible : Visibility.Collapsed;
+        if (state.Kind != CapsuleVisualStateKind.Listening)
+        {
+            RecordingTimerText.Visibility = Visibility.Collapsed;
+        }
         var showProgress = state.Progress is not null && state.Kind is CapsuleVisualStateKind.Recognizing or CapsuleVisualStateKind.Downloading;
         DownloadProgress.Visibility = showProgress ? Visibility.Visible : Visibility.Collapsed;
+        StateLabel.Margin = showProgress ? new Thickness(0, 0, 0, 3) : new Thickness(0);
         if (state.Progress is not null)
         {
             DownloadProgress.Value = state.Progress.Value;
@@ -529,6 +574,8 @@ public partial class MainWindow
             SetStroke(ErrorIcon, System.Windows.SystemColors.HighlightBrush);
             DownloadProgress.Foreground = System.Windows.SystemColors.HighlightBrush;
             DownloadProgress.Background = System.Windows.SystemColors.ControlBrush;
+            StateLabel.Foreground = System.Windows.SystemColors.WindowTextBrush;
+            RecordingTimerText.Foreground = System.Windows.SystemColors.WindowTextBrush;
         }
         else
         {
@@ -549,6 +596,11 @@ public partial class MainWindow
             SetStroke(ErrorIcon, ErrorBrush);
             DownloadProgress.Foreground = AccentBrush;
             DownloadProgress.Background = ProgressTrackBrush;
+            StateLabel.Foreground = _lastVisualStateKind == CapsuleVisualStateKind.Error ||
+                (_lastVisualStateKind == CapsuleVisualStateKind.Downloading && _lastTransferStage == ModelTransferStage.Failed)
+                ? ErrorBrush
+                : PrimaryTextBrush;
+            RecordingTimerText.Foreground = CapsuleMutedBrush;
             RootBorder.PhysicalStroke = _lastVisualStateKind == CapsuleVisualStateKind.Error ||
                 _lastVisualStateKind == CapsuleVisualStateKind.Downloading && _lastTransferStage == ModelTransferStage.Failed ? 1.25 : 0;
 

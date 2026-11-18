@@ -7,7 +7,8 @@ namespace Egoist.Voice;
 
 public partial class MainWindow
 {
-    private readonly LocalTextFormatter _textFormatter = new();
+    private LocalTextFormatter? _textFormatter;
+    private LocalTextFormatter TextFormatter => _textFormatter ??= new();
     private LocalQwenHost? _localQwen;
     private bool _textModelStartupAllowed;
     private bool _previousAutoQwen;
@@ -55,7 +56,7 @@ public partial class MainWindow
     }
 
     public Task<IReadOnlyList<string>> GetTextModelsAsync(string endpoint, CancellationToken cancellationToken) =>
-        _textFormatter.GetModelsAsync(endpoint, cancellationToken);
+        TextFormatter.GetModelsAsync(endpoint, cancellationToken);
 
     public async Task<TranscriptionResult> TranscribeHistoryForEditorAsync(string recordingId,
         IProgress<ModelProgress>? progress, CancellationToken cancellationToken)
@@ -101,7 +102,7 @@ public partial class MainWindow
             var remaining = budget - clock.Elapsed;
             if (remaining < TimeSpan.FromMilliseconds(100))
                 return new(text, TextFormattingStatus.Timeout, clock.Elapsed);
-            var result = await _textFormatter.FormatAsync(text, endpoint, model, remaining,
+            var result = await TextFormatter.FormatAsync(text, endpoint, model, remaining,
                 allowWordCorrection, operation.Token);
             return result with { Elapsed = clock.Elapsed };
         }

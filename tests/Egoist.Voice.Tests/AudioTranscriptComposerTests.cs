@@ -124,6 +124,21 @@ public sealed class AudioTranscriptComposerTests
         Assert.EndsWith("слово299,", first);
     }
 
+    [Theory]
+    [InlineData("тут каких то функций не хватает", "Тут каких-то функций не хватает.", "Тут каких-то функций не хватает.")]
+    [InlineData("что то или кто то знает", "Что-то или кто-то знает?", "Что-то или кто-то знает?")]
+    [InlineData("твоя задача проанализировать это", "Твоя задача— проанализировать это.", "Твоя задача — проанализировать это.")]
+    [InlineData("твоя задача проанализировать это", "Твоя задача — проанализировать это.", "Твоя задача — проанализировать это.")]
+    [InlineData("сделай это прямо сейчас хорошо", "Сделай это прямо сейчас— хорошо.", "Сделай это прямо сейчас — хорошо.")]
+    public void Hyphens_and_em_dashes_keep_natural_russian_spacing(
+        string primary,
+        string secondary,
+        string expected)
+    {
+        var actual = AudioTranscriptComposer.Compose(primary, secondary);
+        Assert.Equal(expected, actual);
+    }
+
     private static string[] LexicalTokens(string value) => Regex.Matches(value, @"[\p{L}\p{N}]+")
         .Select(match => match.Value.ToLowerInvariant().Replace('ё', 'е')).ToArray();
 }

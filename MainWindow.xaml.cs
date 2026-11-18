@@ -66,6 +66,7 @@ public partial class MainWindow : Window, IDisposable
     private readonly TranslatorClient _translator = new();
     private readonly ActivationSettingsService _activationSettings = new();
     private readonly DispatcherTimer _hideTimer = new();
+    private readonly DispatcherTimer _idleMemoryTimer = new() { Interval = TimeSpan.FromMinutes(3) };
     private readonly CancellationTokenSource _lifetimeCancellation = new();
     private Task? _translationWarmupTask;
     private readonly PushToTalkCoordinator _pushToTalk = new();
@@ -170,6 +171,19 @@ public partial class MainWindow : Window, IDisposable
                 HideCapsuleAnimated();
             }
         };
+        _idleMemoryTimer.Tick += async (_, _) =>
+        {
+            _idleMemoryTimer.Stop();
+            if (_disposed || _isRecording || _isProcessing || _activeTakes.Count > 0 ||
+                !_currentTextSettings.UnloadFormatterOnIdle)
+            {
+                return;
+            }
+            if (_transcription is RussianSpeechQualityService quality)
+            {
+                await quality.UnloadFormatterIfIdleAsync(_lifetimeCancellation.Token);
+            }
+        };
 
         SourceInitialized += (_, _) =>
         {
@@ -233,8 +247,32 @@ public partial class MainWindow : Window, IDisposable
     public bool AreRecognitionModelsReady => _transcription is RussianSpeechQualityService quality
         ? quality.PrimaryAvailable && (!quality.FormatSpeechPunctuation || quality.FormattingAvailable)
         : _modelManager.AreAllModelsReady;
+    public bool IsPrimaryEngineLoaded => _transcription is RussianSpeechQualityService quality
+        ? quality.PrimaryAvailable
+        : _modelManager.AreAllModelsReady;
+    public bool IsFormattingEngineLoaded => _transcription is RussianSpeechQualityService quality &&
+        quality.FormattingAvailable;
+    public bool IsFormattingParked => _transcription is RussianSpeechQualityService quality &&
+        quality.FormattingParked;
+    public bool IsRecognitionReadyForDisplay => AreRecognitionModelsReady ||
+        (_transcription is RussianSpeechQualityService quality && quality.PrimaryAvailable && quality.FormattingParked);
     public bool IsSpeechFormattingUnavailable => _transcription is RussianSpeechQualityService quality &&
-        quality.PrimaryAvailable && quality.FormatSpeechPunctuation && !quality.FormattingAvailable;
+        quality.PrimaryAvailable && quality.FormatSpeechPunctuation && !quality.FormattingAvailable && !quality.FormattingParked;
+
+    public async Task<bool> OptimizeMemoryAsync()
+    {
+        if (_disposed || _isRecording || _isProcessing || _activeTakes.Count > 0)
+        {
+            return false;
+        }
+        var unloaded = false;
+        if (_transcription is RussianSpeechQualityService quality)
+        {
+            unloaded = await quality.UnloadFormatterIfIdleAsync(_lifetimeCancellation.Token);
+        }
+        await Task.Run(RussianSpeechQualityService.CompactLargeObjectHeap);
+        return unloaded;
+    }
 
     public ModelTransferProgress? RecognitionModelProgress => _modelManager.CurrentProgress;
 
@@ -827,6 +865,10 @@ public partial class MainWindow : Window, IDisposable
     private void CapsuleContextMenu_OnOpened(object sender, RoutedEventArgs e)
     {
         var settings = _settingsService.Load();
+        MenuSpeechPunctuation.IsChecked = settings.FormatSpeechPunctuation;
+        MenuUnloadIdle.IsChecked = settings.UnloadFormatterOnIdle;
+        MenuUnloadIdle.IsEnabled = settings.FormatSpeechPunctuation;
+        MenuUseDictionary.IsChecked = !settings.PreserveSpokenWords;
         MenuFormatWithQwen.Visibility = VoiceRuntimeProfile.IsPortable ? Visibility.Collapsed : Visibility.Visible;
         MenuFormatWithQwen.IsChecked = settings.FormatWithQwen && !settings.PreserveSpokenWords;
         MenuSoundFeedback.IsChecked = _sounds.Enabled;
@@ -835,6 +877,32 @@ public partial class MainWindow : Window, IDisposable
     private void MenuSettings_OnClick(object sender, RoutedEventArgs e) => RequestOpenSettings?.Invoke();
 
     private void MenuHistory_OnClick(object sender, RoutedEventArgs e) => RequestOpenHistory?.Invoke();
+
+    private void MenuSpeechPunctuation_OnClick(object sender, RoutedEventArgs e)
+    {
+        var current = _settingsService.Load();
+        _settingsService.Save(current with { FormatSpeechPunctuation = MenuSpeechPunctuation.IsChecked });
+        ApplyDictationSettings();
+    }
+
+    private void MenuUnloadIdle_OnClick(object sender, RoutedEventArgs e)
+    {
+        var current = _settingsService.Load();
+        _settingsService.Save(current with { UnloadFormatterOnIdle = MenuUnloadIdle.IsChecked });
+        ApplyDictationSettings();
+    }
+
+    private void MenuUseDictionary_OnClick(object sender, RoutedEventArgs e)
+    {
+        var useDictionary = MenuUseDictionary.IsChecked;
+        var current = _settingsService.Load();
+        _settingsService.Save(current with
+        {
+            PreserveSpokenWords = !useDictionary,
+            FormatWithQwen = useDictionary ? current.FormatWithQwen : false
+        });
+        ApplyDictationSettings();
+    }
 
     private void MenuFormatWithQwen_OnClick(object sender, RoutedEventArgs e)
     {
@@ -1022,6 +1090,18 @@ public partial class MainWindow : Window, IDisposable
             BeginWarmUp(showProgress: false, announceModelDownloads: _announceModelDownloads);
         }
 
+        RefreshIdleMemoryTimer();
+    }
+
+    private void RefreshIdleMemoryTimer()
+    {
+        if (_disposed) return;
+        _idleMemoryTimer.Stop();
+        if (_currentTextSettings.UnloadFormatterOnIdle &&
+            !_isRecording && !_isProcessing && _activeTakes.Count == 0)
+        {
+            _idleMemoryTimer.Start();
+        }
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
@@ -1181,6 +1261,7 @@ public partial class MainWindow : Window, IDisposable
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         if (_cancelKey is not null) _cancelKey.Cancelled -= OnCancelKeyPressed;
         _hideTimer.Stop();
+        _idleMemoryTimer.Stop();
         StopWaveformAnimation();
         if (_positionInitialized) _positionService.Save(Left, Top, Width);
         foreach (var take in _activeTakes.ToArray()) take.Cancel();
