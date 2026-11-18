@@ -11,8 +11,10 @@ namespace Egoist.Voice;
 
 /// <summary>
 /// Лёгкий стенд сравнения конфигураций GigaAM: <c>--asr-eval &lt;каталог корпуса&gt; &lt;out.json&gt;</c>.
-/// Опции читаются из окружения (EGOIST_EVAL_*); без них поведение равно продакшену портативного профиля.
-/// Результат: { id: { h, ms, plain } }. Тексты в AppLog не попадают.
+/// EGOIST_EVAL_POSTPROCESSING выбирает legacy (совместимый словарь), verbatim (настройки продукта
+/// по умолчанию) или dictionary (словарь и команды). EGOIST_EVAL_OUTPUT=aggregate сохраняет только
+/// счётчики качества и задержек. По умолчанию результат совместим с scripts/eval-asr.py:
+/// { id: { h, ms, plain } }. Тексты в AppLog не попадают.
 /// </summary>
 public partial class App
 {
@@ -24,6 +26,9 @@ public partial class App
 
     private async Task RunAsrEvalAsync(string corpusDirectory, string outputPath)
     {
+        var aggregateOnly = string.Equals(
+            Environment.GetEnvironmentVariable("EGOIST_EVAL_OUTPUT")?.Trim(),
+            "aggregate", StringComparison.OrdinalIgnoreCase);
         try
         {
             using var sensitiveLogScope = AppLog.SuppressSensitiveData();
@@ -37,12 +42,16 @@ public partial class App
             var normalizeMaxGainDb = Env("NORMALIZE_MAX_GAIN_DB") is { } ng ? double.Parse(ng, CultureInfo.InvariantCulture) : 30d;
             var normalizeOnlyBelowDb = Env("NORMALIZE_ONLY_BELOW_DB") is { } nb ? double.Parse(nb, CultureInfo.InvariantCulture) : 0d;
             var tailMs =Env("TAIL_MS") is { } tail ? int.Parse(tail, CultureInfo.InvariantCulture) : 0;
-            var threads = Env("THREADS") is { } t ? int.Parse(t, CultureInfo.InvariantCulture) : 4;
+            var threads = Math.Clamp(Env("THREADS") is { } t ? int.Parse(t, CultureInfo.InvariantCulture) : 4, 1, 12);
             var plainOnly = Env("PLAIN_ONLY") is "1" or "true";
             var encoder = (Env("ENCODER") ?? "int8").ToLowerInvariant();
             var decoding = (Env("DECODING") ?? "greedy").ToLowerInvariant();
+            var output = (Env("OUTPUT") ?? "transcripts").ToLowerInvariant();
+            var postProcessing = (Env("POSTPROCESSING") ?? "legacy").ToLowerInvariant();
             if (encoder is not ("int8" or "fp32")) throw new ArgumentException("EGOIST_EVAL_ENCODER: int8|fp32");
             if (decoding is not ("greedy" or "beam4")) throw new ArgumentException("EGOIST_EVAL_DECODING: greedy|beam4");
+            if (output is not ("transcripts" or "aggregate")) throw new ArgumentException("EGOIST_EVAL_OUTPUT: transcripts|aggregate");
+            var postProcessor = CreateAsrEvalPostProcessor(postProcessing);
 
             var modelsRoot = Environment.GetEnvironmentVariable("EGOIST_VOICE_MODELS_ROOT") is { Length: > 0 } fromEnv
                 ? Path.GetFullPath(fromEnv)
@@ -57,7 +66,9 @@ public partial class App
                     ?? throw new FileNotFoundException("fp32 encoder not found.");
             }
 
-            var references = LoadAsrEvalReferences(Path.Combine(corpusDirectory, "reference.jsonl"));
+            var references = LoadAsrEvalReferences(Path.Combine(corpusDirectory, "reference.jsonl"), aggregateOnly);
+            if (aggregateOnly && (references.Count == 0 || references.Any(entry => string.IsNullOrWhiteSpace(entry.Text))))
+                throw new InvalidDataException("Aggregate evaluation requires a non-empty, labeled corpus.");
 
             using var manager = new ModelManager(
                 ModelCatalog.CreateRussianQualityModels(), modelsRoot, allowDownload: false);
@@ -70,13 +81,12 @@ public partial class App
                 primary, GigaAmTranscriptionService.CreateFormattingEngine(manager, 4));
             service.FormatSpeechPunctuation = !plainOnly;
             await service.WarmUpAsync(null, CancellationToken.None);
-            var postProcessor = new TranscriptPostProcessor(UserDictionary.BuiltIn);
-
             var gainFactor = Math.Pow(10, gainDb / 20d);
             var results = new SortedDictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
-            foreach (var (id, audio) in references)
+            var aggregate = new AsrEvalAggregate();
+            foreach (var entry in references)
             {
-                var samples = await Task.Run(() => AudioSampleReader.ReadMono16Khz(Path.Combine(corpusDirectory, audio)));
+                var samples = await Task.Run(() => AudioSampleReader.ReadMono16Khz(Path.Combine(corpusDirectory, entry.Audio)));
                 if (gainDb != 0)
                 {
                     for (var i = 0; i < samples.Length; i++)
@@ -110,6 +120,11 @@ public partial class App
                 var result = await service.TranscribeSamplesAsync(samples, 16_000, CancellationToken.None);
                 var elapsedMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
 
+                var entityProfile = EntityProfilePolicy.Resolve(
+                    result.Text, processName: null, isGame: false, technologyRequested: false);
+                var text = postProcessor.Process(result.Text, entityProfile);
+                var pipelineMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+
                 string plain;
                 if (plainOnly)
                 {
@@ -118,14 +133,20 @@ public partial class App
                 else
                 {
                     // Чистый RNNT без оформления — отдельным вызовом, в ms не входит.
+                    // В агрегатном режиме повторяем усиление производственного конвейера.
+                    var primarySamples = aggregateOnly ? QuietSpeechNormalizer.Apply(samples) : samples;
                     plain = (await ((ISampleTranscriptionService)primary)
-                        .TranscribeSamplesAsync(samples, 16_000, CancellationToken.None)).Text;
+                        .TranscribeSamplesAsync(primarySamples, 16_000, CancellationToken.None)).Text;
                 }
 
-                var entityProfile = EntityProfilePolicy.Resolve(
-                    result.Text, processName: null, isGame: false, technologyRequested: false);
-                var text = postProcessor.Process(result.Text, entityProfile);
-                results[id] = new Dictionary<string, object>
+                if (aggregateOnly)
+                {
+                    aggregate.Add(entry.Text!, plain, result.Text, text, elapsedMs, pipelineMs,
+                        result.AudioFormatting == AudioFormattingStatus.Unavailable);
+                    continue;
+                }
+
+                results[entry.Id] = new Dictionary<string, object>
                 {
                     ["h"] = text,
                     ["ms"] = Math.Round(elapsedMs, 1),
@@ -135,17 +156,45 @@ public partial class App
 
             var directory = Path.GetDirectoryName(Path.GetFullPath(outputPath));
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-            File.WriteAllText(outputPath, JsonSerializer.Serialize(results, AsrEvalJson), new UTF8Encoding(false));
+            var report = aggregateOnly
+                ? JsonSerializer.Serialize(new
+                {
+                    schema = "slog.asr-eval.aggregate/v1",
+                    scorer = "RecognitionScorer/v1",
+                    scoring = ScoringOptions.Default,
+                    settings = new
+                    {
+                        postProcessing,
+                        options = postProcessor.Options,
+                        formatSpeechPunctuation = !plainOnly,
+                        encoder,
+                        decoding,
+                        primaryThreads = threads,
+                        formattingThreads = 4,
+                        gainDb,
+                        normalizeTarget,
+                        normalizeMaxGainDb,
+                        normalizeOnlyBelowDb,
+                        tailMs
+                    },
+                    summary = aggregate.Summary()
+                }, AsrEvalJson)
+                : JsonSerializer.Serialize(results, AsrEvalJson);
+            File.WriteAllText(outputPath, report, new UTF8Encoding(false));
             Environment.ExitCode = 0;
         }
         catch (Exception exception)
         {
             Environment.ExitCode = 1;
-            // Текст исключения не содержит речи; для стенда нужна точная причина.
-            Console.Error.WriteLine($"asr-eval failed: {exception.GetType().Name}: {exception.Message}");
+            // Ошибки парсера/ASR могут содержать путь или входной текст. Агрегатный режим
+            // публикует только класс отказа, включая отдельный файл ошибки.
+            var error = aggregateOnly
+                ? $"asr-eval failed: {exception.GetType().Name}"
+                : $"asr-eval failed: {exception.GetType().Name}: {exception.Message}";
+            Console.Error.WriteLine(error);
             try
             {
-                File.WriteAllText(outputPath + ".error.txt", exception.ToString(), new UTF8Encoding(false));
+                File.WriteAllText(outputPath + ".error.txt", aggregateOnly ? error : exception.ToString(), new UTF8Encoding(false));
             }
             catch
             {
@@ -158,19 +207,80 @@ public partial class App
         }
     }
 
-    private static List<(string Id, string Audio)> LoadAsrEvalReferences(string path)
+    internal static TranscriptPostProcessor CreateAsrEvalPostProcessor(string mode)
     {
-        var list = new List<(string, string)>();
+        var options = mode switch
+        {
+            "legacy" => PostProcessingOptions.Default,
+            "verbatim" => DictationSettings.Default.ToPostProcessingOptions(),
+            "dictionary" => (DictationSettings.Default with { PreserveSpokenWords = false }).ToPostProcessingOptions(),
+            _ => throw new ArgumentException("EGOIST_EVAL_POSTPROCESSING: legacy|verbatim|dictionary")
+        };
+        return new TranscriptPostProcessor(new Lazy<UserDictionary>(() => UserDictionary.BuiltIn), options);
+    }
+
+    private sealed record AsrEvalReference(string Id, string Audio, string? Text);
+
+    private static List<AsrEvalReference> LoadAsrEvalReferences(string path, bool requireLabels)
+    {
+        var list = new List<AsrEvalReference>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var raw in File.ReadLines(path, Encoding.UTF8))
         {
             var line = raw.TrimStart('﻿').Trim();
-            if (!line.StartsWith('{') || !line.Contains("\"id\"", StringComparison.Ordinal)) continue;
+            if (!line.StartsWith('{')) continue;
+            if (!requireLabels && !line.Contains("\"id\"", StringComparison.Ordinal)) continue;
             using var document = JsonDocument.Parse(line);
             var root = document.RootElement;
-            if (!root.TryGetProperty("id", out var id) || !root.TryGetProperty("audio", out var audio)) continue;
-            list.Add((id.GetString()!, audio.GetString()!));
+            if (root.TryGetProperty("kind", out var kind) && kind.GetString() == "corpus-reference") continue;
+            if (!root.TryGetProperty("id", out var id) || !root.TryGetProperty("audio", out var audio))
+            {
+                if (requireLabels) throw new InvalidDataException("Aggregate evaluation requires id, audio and text for every entry.");
+                continue;
+            }
+            var entryId = id.GetString();
+            var entryAudio = audio.GetString();
+            if (string.IsNullOrWhiteSpace(entryId) || string.IsNullOrWhiteSpace(entryAudio) || !ids.Add(entryId))
+                throw new InvalidDataException("Invalid or duplicate evaluation entry.");
+            var text = root.TryGetProperty("text", out var reference) ? reference.GetString() : null;
+            list.Add(new AsrEvalReference(entryId, entryAudio, text));
         }
         return list;
+    }
+
+    internal sealed class AsrEvalAggregate
+    {
+        private RecognitionScore _plain = RecognitionScore.Empty;
+        private RecognitionScore _recognized = RecognitionScore.Empty;
+        private RecognitionScore _final = RecognitionScore.Empty;
+        private readonly List<TimeSpan> _decodeLatencies = [];
+        private readonly List<TimeSpan> _pipelineLatencies = [];
+        private int _formattingUnavailable;
+
+        internal void Add(string reference, string plain, string recognized, string final,
+            double decodeMs, double pipelineMs, bool formattingUnavailable)
+        {
+            _plain = _plain.Add(RecognitionScorer.Score(reference, plain));
+            _recognized = _recognized.Add(RecognitionScorer.Score(reference, recognized));
+            _final = _final.Add(RecognitionScorer.Score(reference, final));
+            _decodeLatencies.Add(TimeSpan.FromMilliseconds(decodeMs));
+            _pipelineLatencies.Add(TimeSpan.FromMilliseconds(pipelineMs));
+            if (formattingUnavailable) _formattingUnavailable++;
+        }
+
+        // В объекте отчёта отсутствуют строки записей, имена файлов и идентификаторы корпуса.
+        internal object Summary() => new
+        {
+            clips = _decodeLatencies.Count,
+            plain = _plain,
+            recognized = _recognized,
+            final = _final,
+            formattingUnavailableClips = _formattingUnavailable,
+            decodeP50Ms = LatencyStatistics.Median(_decodeLatencies).TotalMilliseconds,
+            decodeP95Ms = LatencyStatistics.Percentile(_decodeLatencies, 0.95).TotalMilliseconds,
+            pipelineP50Ms = LatencyStatistics.Median(_pipelineLatencies).TotalMilliseconds,
+            pipelineP95Ms = LatencyStatistics.Percentile(_pipelineLatencies, 0.95).TotalMilliseconds
+        };
     }
 
     private static string? FindUpwards(string relative)

@@ -70,6 +70,29 @@ public sealed class TranscriptNormalizerTests
     }
 
     [Theory]
+    [InlineData("даже если он придёт, мы успеем", "Даже если он придёт, мы успеем")]
+    [InlineData("я приду даже если будет дождь", "Я приду, даже если будет дождь")]
+    [InlineData("я приду, даже если будет дождь", "Я приду, даже если будет дождь")]
+    [InlineData("мы успеем. Даже если он опоздает, мы начнём", "Мы успеем. Даже если он опоздает, мы начнём")]
+    [InlineData("я приду ДАЖЕ ЕСЛИ будет дождь", "Я приду, ДАЖЕ ЕСЛИ будет дождь")]
+    public void Normalize_keeps_even_if_conjunction_together(string input, string expected)
+    {
+        var normalized = TranscriptNormalizer.Normalize(input);
+
+        Assert.Equal(expected, normalized);
+        Assert.Equal(expected, TranscriptNormalizer.Normalize(normalized));
+    }
+
+    [Theory]
+    [InlineData("я приду если успею", "Я приду, если успею")]
+    [InlineData("я приду, если успею", "Я приду, если успею")]
+    [InlineData("он сказал, что, если пойдёт дождь, останется дома.", "Он сказал, что, если пойдёт дождь, останется дома.")]
+    public void Normalize_preserves_conditional_clause_boundaries(string input, string expected)
+    {
+        Assert.Equal(expected, TranscriptNormalizer.Normalize(input));
+    }
+
+    [Theory]
     [InlineData("ты уверен", "Ты уверен?")]
     [InlineData("как дела", "Как дела?")]
     [InlineData("почему это не работает", "Почему это не работает?")]

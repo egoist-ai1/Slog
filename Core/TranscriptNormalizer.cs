@@ -218,7 +218,10 @@ public static partial class TranscriptNormalizer
         text = Regex.Replace(text, @"(?<=[\p{L}\p{N}])\s+то есть\b", ", то есть");
         text = Regex.Replace(text, @"(?<=[\p{L}\p{N}])\s+хотя\b(?!\s+б(?:ы)?\b)", ", хотя");
         text = Regex.Replace(text, @"(?<=[\p{L}\p{N}])\s+чтобы\b", ", чтобы");
-        text = Regex.Replace(text, @"(?<=[\p{L}\p{N}])\s+если\b", ", если");
+        // «Даже если» образует цельный союз: запятая ставится перед ним, а не между словами.
+        text = Regex.Replace(text,
+            @"(?<=[\p{L}\p{N}])(?<!\bдаже)\s+((?:даже\s+)?если)\b", ", $1",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         // 4. Придаточные изъяснительные с союзом «что» после глаголов речи и мысли
         text = Regex.Replace(text,
