@@ -19,6 +19,7 @@ internal sealed class LiveEditSession
     private readonly ILiveEditTarget _target;
     private readonly LiveEditState _original;
     private LiveEditState _expected;
+    private LiveEditState? _unconfirmed;
     private string _draft = string.Empty;
     private bool _lost;
 
@@ -61,12 +62,14 @@ internal sealed class LiveEditSession
         // В случае тайм-аута обработчик чужого поля может завершить вставку позже.
         // Поэтому даже не подтверждённую попытку нельзя дублировать через обычную вставку.
         HasEdited = true;
+        _unconfirmed = updated;
         if (!_target.Replace(_expected, start, end, text[common..]) || _target.Read() != updated)
         {
             _lost = true;
             return false;
         }
         _expected = updated;
+        _unconfirmed = null;
         _draft = text;
         IsCommitted = final;
         return true;
@@ -74,9 +77,12 @@ internal sealed class LiveEditSession
 
     internal void RollBack()
     {
-        if (_lost || IsCommitted || !HasEdited) return;
+        if (IsCommitted || !HasEdited || _target.Read() is not { } observed) return;
+        // После тайм-аута ошибку можно исправить, только если поле в точности
+        // содержит ожидаемый результат нашего последнего сообщения.
+        if (observed != _unconfirmed && (observed != _expected || _draft.Length == 0)) return;
         var selected = _original.Text[_original.Start.._original.End];
-        if (_target.Replace(_expected, _original.Start, _original.Start + _draft.Length, selected))
+        if (_target.Replace(observed, _original.Start, observed.End, selected))
         {
             _target.Select(new LiveEditState(_original.Text, _original.End, _original.End),
                 _original.Start, _original.End);

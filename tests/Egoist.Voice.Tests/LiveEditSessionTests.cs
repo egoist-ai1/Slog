@@ -49,6 +49,21 @@ public sealed class LiveEditSessionTests
     }
 
     [Fact]
+    public void Cancellation_recovers_when_a_write_timed_out_but_its_exact_result_is_visible()
+    {
+        var original = new LiveEditState("До старое после", 3, 9);
+        var edit = new FakeEdit(original) { IgnoreAcknowledgment = true };
+        var session = new LiveEditSession(edit, original);
+
+        Assert.False(session.Update("Новая фраза"));
+        Assert.Equal("До Новая фраза после", edit.State.Text);
+        edit.IgnoreAcknowledgment = false;
+        session.RollBack();
+
+        Assert.Equal(original, edit.State);
+    }
+
+    [Fact]
     public void User_edits_and_failed_delivery_are_never_overwritten_by_a_later_revision()
     {
         var edit = new FakeEdit(new LiveEditState("", 0, 0)) { ReturnFailure = true };
@@ -67,6 +82,7 @@ public sealed class LiveEditSessionTests
         internal LiveEditState State { get; set; } = initial;
         internal (int, int, string)? LastReplace { get; private set; }
         internal bool ReturnFailure { get; init; }
+        internal bool IgnoreAcknowledgment { get; set; }
 
         public LiveEditState? Read() => State;
 
@@ -76,7 +92,7 @@ public sealed class LiveEditSessionTests
             LastReplace = (start, end, text);
             var caret = start + text.Length;
             State = new LiveEditState(State.Text[..start] + text + State.Text[end..], caret, caret);
-            return true;
+            return !IgnoreAcknowledgment;
         }
 
         public bool Select(LiveEditState expected, int start, int end)
