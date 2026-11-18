@@ -19,6 +19,13 @@ public sealed class TextInsertionService : ITextInsertionService
     private const ushort VkRwin = 0x5C;
     private const ushort VkV = 0x56;
     private const ushort VkInsert = 0x2D;
+    private static readonly (ushort Key, HotkeyModifiers Modifier)[] PhysicalModifiers =
+    [
+        (0xA2, HotkeyModifiers.Control), (0xA3, HotkeyModifiers.Control),
+        (0xA0, HotkeyModifiers.Shift), (0xA1, HotkeyModifiers.Shift),
+        (0xA4, HotkeyModifiers.Alt), (0xA5, HotkeyModifiers.Alt),
+        (VkLwin, HotkeyModifiers.Windows), (VkRwin, HotkeyModifiers.Windows)
+    ];
 
     /// <summary>
     /// Stamped into every synthetic event so applications with their own input hooks — and our own
@@ -34,25 +41,56 @@ public sealed class TextInsertionService : ITextInsertionService
     /// <summary>Number of synthetic events a paste method emits. Exposed for tests.</summary>
     internal static int PasteEventCount(PasteMethod method) => BuildPasteInputs(method).Length;
 
-    internal static bool CanSendLiveText =>
-        !IsHeld(VkControl) && !IsHeld(VkShift) && !IsHeld(VkMenu) &&
-        !IsHeld(VkLwin) && !IsHeld(VkRwin);
+    internal static bool CanSendLiveText(HotkeyModifiers allowedModifiers)
+    {
+        Span<ushort> held = stackalloc ushort[8];
+        return ReadLiveModifiers(allowedModifiers, held, out _) >= 0;
+    }
 
     private static bool IsHeld(ushort key) => (GetAsyncKeyState(key) & 0x8000) != 0;
 
+    private static int ReadLiveModifiers(HotkeyModifiers allowed, Span<ushort> held, out bool suppressMenu)
+    {
+        var count = 0;
+        suppressMenu = false;
+        foreach (var (key, modifier) in PhysicalModifiers)
+        {
+            if (!IsHeld(key)) continue;
+            if ((allowed & modifier) == 0) return -1;
+            held[count++] = key;
+            suppressMenu |= modifier is HotkeyModifiers.Alt or HotkeyModifiers.Windows;
+        }
+        return count;
+    }
+
     internal static bool TrySendLiveText(string text, nint originalWindow, CancellationToken cancellationToken,
-        Func<bool> tryBeginWrite)
+        Func<bool> tryBeginWrite, HotkeyModifiers allowedModifiers)
     {
         const ushort vkBackspace = 0x08;
         if (cancellationToken.IsCancellationRequested || text.Length > 8192 || text.Any(char.IsControl))
             return false;
 
-        var inputs = text.Length == 0
-            ? new[] { CreateKeyboardInput(vkBackspace, 0), CreateKeyboardInput(vkBackspace, KeyEventKeyUp) }
-            : new Input[text.Length * 2];
+        Span<ushort> held = stackalloc ushort[8];
+        var heldCount = ReadLiveModifiers(allowedModifiers, held, out var suppressMenu);
+        if (heldCount < 0) return false;
+        var inputs = new Input[2 * Math.Max(text.Length, 1) + 2 * heldCount + (suppressMenu ? 2 : 0)];
+        var next = 0;
+        if (suppressMenu)
+        {
+            inputs[next++] = CreateKeyboardInput(VkNoName, 0);
+            inputs[next++] = CreateKeyboardInput(VkNoName, KeyEventKeyUp);
+        }
+        for (var i = heldCount - 1; i >= 0; i--)
+            inputs[next++] = CreateKeyboardInput(held[i], KeyEventKeyUp);
+
+        if (text.Length == 0)
+        {
+            inputs[next++] = CreateKeyboardInput(vkBackspace, 0);
+            inputs[next++] = CreateKeyboardInput(vkBackspace, KeyEventKeyUp);
+        }
         for (var index = 0; index < text.Length; index++)
         {
-            inputs[index * 2] = new Input
+            inputs[next] = new Input
             {
                 Type = InputKeyboard,
                 Union = new InputUnion
@@ -65,12 +103,21 @@ public sealed class TextInsertionService : ITextInsertionService
                     }
                 }
             };
-            inputs[index * 2 + 1] = inputs[index * 2];
-            inputs[index * 2 + 1].Union.Keyboard.Flags |= KeyEventKeyUp;
+            inputs[next + 1] = inputs[next];
+            inputs[next + 1].Union.Keyboard.Flags |= KeyEventKeyUp;
+            next += 2;
         }
 
-        return !cancellationToken.IsCancellationRequested && NativeMethods.GetForegroundWindow() == originalWindow &&
-            CanSendLiveText && tryBeginWrite() && SendInput((uint)inputs.Length, inputs, NativeInputSize) == inputs.Length;
+        for (var i = 0; i < heldCount; i++)
+            inputs[next++] = CreateKeyboardInput(held[i], 0);
+
+        Span<ushort> current = stackalloc ushort[8];
+        if (cancellationToken.IsCancellationRequested || NativeMethods.GetForegroundWindow() != originalWindow ||
+            ReadLiveModifiers(allowedModifiers, current, out _) != heldCount ||
+            !current[..heldCount].SequenceEqual(held[..heldCount]) || !tryBeginWrite()) return false;
+
+        // Windows обрабатывает пакет последовательно. Удерживаемая клавиша диктовки остаётся зажатой.
+        return SendInput((uint)inputs.Length, inputs, NativeInputSize) == inputs.Length;
     }
 
     public async Task InsertAsync(string text, nint targetWindow, CancellationToken cancellationToken)

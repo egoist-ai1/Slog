@@ -94,6 +94,34 @@ public sealed class AudioCaptureServiceTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Live_window_refreshes_once_at_a_pause_and_resumes_with_new_speech()
+    {
+        var format = new NAudio.Wave.WaveFormat(16_000, 16, 1);
+        var buffer = new CaptureSessionBuffer(64_000, format.BlockAlign, format);
+        buffer.Begin(4096);
+        var frame = new byte[8_000];
+        long offset = 0;
+
+        buffer.Append(frame, endTimestamp: 0, silent: true);
+        Assert.Null(buffer.RentLiveWindow(ref offset, out _));
+        buffer.Append(frame, endTimestamp: 0, silent: false);
+        AssertWindow(16_000);
+        buffer.Append(frame, endTimestamp: 0, silent: true);
+        AssertWindow(24_000);
+        buffer.Append(frame, endTimestamp: 0, silent: true);
+        Assert.Null(buffer.RentLiveWindow(ref offset, out _));
+        buffer.Append(frame, endTimestamp: 0, silent: false);
+        AssertWindow(40_000);
+
+        void AssertWindow(int expected)
+        {
+            var window = Assert.IsType<byte[]>(buffer.RentLiveWindow(ref offset, out var length));
+            System.Buffers.ArrayPool<byte>.Shared.Return(window, clearArray: true);
+            Assert.Equal(expected, length);
+        }
+    }
+
+    [Fact]
     public async Task Streaming_capture_ownership_survives_cancellation_clear_and_restart()
     {
         var format = NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(48_000, 2);

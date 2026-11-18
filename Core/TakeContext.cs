@@ -63,6 +63,8 @@ internal sealed class TakeContext
     internal Task? StopTask { get; set; }
 
     internal Task? PreviewTask { get; set; }
+    internal CancellationTokenSource? PreviewCancellation { get; set; }
+    internal HotkeyModifiers LiveModifiers { get; init; }
 
     internal NativeLiveEditTarget? LiveTarget { get; set; }
     internal Task<LiveFieldProbe>? LiveFieldProbeTask { get; set; }
@@ -105,7 +107,9 @@ internal sealed class TakeContext
 
     internal void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) _cancellation.Dispose();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        PreviewCancellation?.Dispose();
+        _cancellation.Dispose();
     }
 }
 

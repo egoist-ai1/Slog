@@ -29,7 +29,7 @@ internal sealed class LiveFieldIdentity(nint window, int processId, int[] runtim
 
 /// <summary>Текстовый провайдер Windows с доступом к положению каретки и точному диапазону.</summary>
 internal sealed class AutomationLiveEditTarget(nint window, LiveFieldIdentity identity, TextPattern pattern,
-    Func<bool>? gestureUnchanged) : ILiveEditTarget
+    Func<bool>? gestureUnchanged, HotkeyModifiers allowedModifiers) : ILiveEditTarget
 {
     private const int MaximumLength = LiveEditSession.MaximumFieldLength;
     private const int ConfirmAttempts = 6;
@@ -38,7 +38,8 @@ internal sealed class AutomationLiveEditTarget(nint window, LiveFieldIdentity id
     internal static LiveFieldProbe Open(nint window, CancellationToken cancellationToken) =>
         OpenForGesture(window, cancellationToken, gestureUnchanged: null);
 
-    internal static LiveFieldProbe OpenForGesture(nint window, CancellationToken cancellationToken, Func<bool>? gestureUnchanged)
+    internal static LiveFieldProbe OpenForGesture(nint window, CancellationToken cancellationToken,
+        Func<bool>? gestureUnchanged, HotkeyModifiers allowedModifiers = HotkeyModifiers.None)
     {
         LiveFieldProbe probe = default;
         // При первом обращении Chromium может ещё строить дерево доступности.
@@ -48,7 +49,7 @@ internal sealed class AutomationLiveEditTarget(nint window, LiveFieldIdentity id
             if (gestureUnchanged?.Invoke() is false ||
                 (probe.Identity is { } previous && !previous.IsCurrent()))
                 return probe;
-            probe = TryOpen(window, cancellationToken, gestureUnchanged);
+            probe = TryOpen(window, cancellationToken, gestureUnchanged, allowedModifiers);
             if (probe.Session is not null || probe.IsSensitive || NativeMethods.GetForegroundWindow() != window)
                 return probe;
             if (attempt < 2) Thread.Sleep(30);
@@ -56,7 +57,8 @@ internal sealed class AutomationLiveEditTarget(nint window, LiveFieldIdentity id
         return probe;
     }
 
-    private static LiveFieldProbe TryOpen(nint window, CancellationToken cancellationToken, Func<bool>? gestureUnchanged)
+    private static LiveFieldProbe TryOpen(nint window, CancellationToken cancellationToken,
+        Func<bool>? gestureUnchanged, HotkeyModifiers allowedModifiers)
     {
         if (window == 0 || window != NativeMethods.GetForegroundWindow() || cancellationToken.IsCancellationRequested)
             return default;
@@ -83,7 +85,7 @@ internal sealed class AutomationLiveEditTarget(nint window, LiveFieldIdentity id
             ? !valuePattern.Current.IsReadOnly
             : textPattern.DocumentRange.GetAttributeValue(TextPattern.IsReadOnlyAttribute) is false;
         if (!writable) return fallback;
-        var target = new AutomationLiveEditTarget(window, identity, textPattern, gestureUnchanged);
+        var target = new AutomationLiveEditTarget(window, identity, textPattern, gestureUnchanged, allowedModifiers);
         return !cancellationToken.IsCancellationRequested && target.Read() is { } state
             ? new(new LiveEditSession(target, state), IsSensitive: false, identity)
             : fallback;
@@ -122,7 +124,8 @@ internal sealed class AutomationLiveEditTarget(nint window, LiveFieldIdentity id
     public bool Replace(LiveEditState expected, int start, int end, string text, CancellationToken cancellationToken,
         Func<bool> tryBeginWrite, bool restoring = false)
     {
-        if (!CanEdit(cancellationToken, restoring) || !TextInsertionService.CanSendLiveText || text.Any(char.IsControl))
+        if (!CanEdit(cancellationToken, restoring) || !TextInsertionService.CanSendLiveText(allowedModifiers) ||
+            text.Any(char.IsControl))
             return false;
         if (text.Length == 0 && start == end) return Read() == expected;
         // Изменённое другим приложением выделение в UIA может появиться чуть позже DOM.
@@ -130,7 +133,7 @@ internal sealed class AutomationLiveEditTarget(nint window, LiveFieldIdentity id
         Thread.Sleep(20);
         if (!SelectCore(expected, start, end, cancellationToken, restoring) || !IsCurrent() ||
             !CanEdit(cancellationToken, restoring) ||
-            !TextInsertionService.TrySendLiveText(text, window, cancellationToken, tryBeginWrite))
+            !TextInsertionService.TrySendLiveText(text, window, cancellationToken, tryBeginWrite, allowedModifiers))
             return false;
         var caret = start + text.Length;
         var updated = string.Concat(expected.Text.AsSpan(0, start), text.AsSpan(), expected.Text.AsSpan(end));

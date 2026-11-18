@@ -589,7 +589,7 @@ public partial class MainWindow : Window, IDisposable
             try { _audioCapture.CapTail(press); }
             catch (Exception exception) { AppLog.Write("CapTail failed", exception); }
         }
-        _ = StartRecordingAsync(press);
+        _ = StartRecordingAsync(press, source == PushToTalkSource.Keyboard ? _keyboardShortcut : null);
     }
 
     private long _lastPushDropLogTimestamp;

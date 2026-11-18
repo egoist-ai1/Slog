@@ -51,17 +51,20 @@ public partial class MainWindow
         else if (CanStartRecording) await StartRecordingAsync(Stopwatch.GetTimestamp());
     }
 
-    private Task StartRecordingAsync(long pressTimestamp)
+    private Task StartRecordingAsync(long pressTimestamp, KeyboardShortcut? shortcut = null)
     {
         // Окно-цель фиксируется один раз, до любых асинхронных операций с устройством.
         var take = new TakeContext(++_takeCounter, pressTimestamp,
             _interactionHooks.CaptureForegroundTarget(), _lifetimeCancellation.Token)
         {
-            StartedUtc = DateTime.UtcNow
+            StartedUtc = DateTime.UtcNow,
+            LiveModifiers = shortcut?.Modifiers ?? HotkeyModifiers.None
         };
+        _cancelKey?.TrackLiveActivationKey(shortcut?.VirtualKey ?? 0);
         if (_activeTakes.Count == 0 && _currentTextSettings.ShowLiveDraft && _currentTextSettings.PreserveSpokenWords &&
             _audioCapture is AudioCaptureService && _transcription is RussianSpeechQualityService)
         {
+            take.PreviewCancellation = CancellationTokenSource.CreateLinkedTokenSource(take.Token);
             take.LiveTarget = NativeLiveEditTarget.Find(take.TargetWindow);
             take.LiveFieldProbeTask = ProbeLiveFieldAsync(take);
         }
@@ -181,6 +184,7 @@ public partial class MainWindow
         var take = _latestTake;
         if (take is null || (!_isRecording && !_isStartingCapture)) return Task.CompletedTask;
         if (take.ReleaseTimestamp == 0) take.ReleaseTimestamp = releaseTimestamp;
+        take.PreviewCancellation?.Cancel();
         return take.StopTask ??= FinishPendingRecordingAsync(take);
     }
 

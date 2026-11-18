@@ -601,7 +601,7 @@ public sealed class AudioCaptureService : IAudioCaptureService
         {
             endpoint = _captureFactory(selected);
             var capture = endpoint.Capture;
-            var format = capture.WaveFormat;
+            var format = capture.WaveFormat.AsStandardWaveFormat();
             var preRollBytes = AlignToBlock(
                 (int)Math.Ceiling(format.AverageBytesPerSecond * RingDuration.TotalSeconds), format.BlockAlign);
             lock (_sync)
@@ -1384,7 +1384,17 @@ internal sealed class CaptureSessionBuffer
         if (_converter is null || _capReached ||
             _sessionEnd - Math.Max(_sessionStart, previousOffset) < _bytesPerSecond / 5)
             return null;
-        var maximum = (long)_bytesPerSecond * 5 / 4;
+        // Один проход с контекстом паузы помогает пунктуации. Дальнейшая тишина
+        // не должна снова копировать PCM и занимать оба декодера.
+        var lastSpeechEnd = 0L;
+        foreach (var mark in _marks)
+        {
+            if (!mark.Silent && mark.StartOffset < _sessionEnd && mark.EndOffset > _sessionStart)
+                lastSpeechEnd = Math.Min(mark.EndOffset, _sessionEnd);
+        }
+        if (lastSpeechEnd == 0 || previousOffset >= lastSpeechEnd + _bytesPerSecond / 5) return null;
+
+        var maximum = (long)_bytesPerSecond * 8 / 5;
         maximum -= maximum % _blockAlign;
         windowStart = Math.Max(Math.Max(_sessionStart, _preRoll.OldestOffset), _sessionEnd - maximum);
         length = (int)(_sessionEnd - windowStart);

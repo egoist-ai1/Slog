@@ -6,7 +6,8 @@ namespace Egoist.Voice;
 
 public partial class MainWindow
 {
-    private static readonly TimeSpan DraftInterval = TimeSpan.FromMilliseconds(280);
+    private static readonly TimeSpan FirstDraftInterval = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan DraftInterval = TimeSpan.FromMilliseconds(360);
     private static readonly SemaphoreSlim AutomationOperation = new(1);
     private static readonly TimeSpan AutomationBudget = TimeSpan.FromMilliseconds(220);
 
@@ -17,25 +18,27 @@ public partial class MainWindow
         var words = new LiveDictationText();
         var first = true;
         var lastText = string.Empty;
+        var draftToken = take.PreviewCancellation!.Token;
         try
         {
-            var probe = await take.LiveFieldProbeTask!;
+            var probe = await take.LiveFieldProbeTask!.WaitAsync(draftToken);
             take.LiveEdit = probe.Session;
+            AppLog.Write($"Live field probe: {(probe.Session is not null ? "writable" : probe.IsSensitive ? "sensitive" : "unavailable")}");
             if (take.LiveEdit is not { } edit || !IsDraftCurrent(take))
                 return;
             var initialPoll = true;
             while (IsDraftCurrent(take))
             {
-                if (!initialPoll) await Task.Delay(DraftInterval, take.Token);
+                if (!initialPoll) await Task.Delay(first ? FirstDraftInterval : DraftInterval, draftToken);
                 initialPoll = false;
                 if (!IsDraftCurrent(take)) return;
-                if (take.LiveTarget is null && !TextInsertionService.CanSendLiveText) continue;
+                if (take.LiveTarget is null && !TextInsertionService.CanSendLiveText(take.LiveModifiers)) continue;
                 var (draft, windowStart) = await Task.Run(async () =>
                 {
                     var samples = capture.ReadLiveWindow(take.PressTimestamp, ref offset, out var start);
                     return (samples is null ? null :
-                        await recognition.TryPreviewAsync(samples, take.Token).ConfigureAwait(false), start);
-                }, take.Token);
+                        await recognition.TryPreviewAsync(samples, draftToken).ConfigureAwait(false), start);
+                }, draftToken);
                 if (!IsDraftCurrent(take) || string.IsNullOrWhiteSpace(draft)) continue;
                 var text = words.Update(draft, windowStart);
                 if (text.Length == 0 || text == lastText) continue;
@@ -49,7 +52,7 @@ public partial class MainWindow
                 }
             }
         }
-        catch (OperationCanceledException) when (take.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (draftToken.IsCancellationRequested) { }
         catch (Exception)
         {
             AppLog.Write("Live draft stopped");
@@ -123,7 +126,7 @@ public partial class MainWindow
             return take.LiveTarget is { } native
                 ? new(await Task.Run(native.Open, take.Token), IsSensitive: false)
                 : await RunAutomationAsync(token => AutomationLiveEditTarget.OpenForGesture(take.TargetWindow, token,
-                        () => CancelKeyWatcher.LiveInputVersion == inputVersion), take.Token,
+                        () => CancelKeyWatcher.LiveInputVersion == inputVersion, take.LiveModifiers), take.Token,
                     TimeSpan.FromMilliseconds(550));
         }
         catch (OperationCanceledException) when (take.IsCancellationRequested) { return default; }
