@@ -341,7 +341,6 @@ public partial class SettingsWindow : Window
             var settings = _settingsService.Load();
             LoadTextSettings(settings);
             SpeechPunctuationCheck.IsChecked = settings.FormatSpeechPunctuation;
-            LiveDraftCheck.IsChecked = settings.ShowLiveDraft;
             NumbersCheck.IsEnabled = VoiceCommandsCheck.IsEnabled =
                 !settings.PreserveSpokenWords;
             NumbersCheck.IsChecked = settings.ApplyNumberNormalization;
@@ -663,7 +662,6 @@ public partial class SettingsWindow : Window
         _settingsService.Save(current with
         {
             FormatSpeechPunctuation = SpeechPunctuationCheck.IsChecked == true,
-            ShowLiveDraft = LiveDraftCheck.IsChecked == true,
             ApplyNumberNormalization = NumbersCheck.IsChecked == true,
             ApplyVoiceCommands = VoiceCommandsCheck.IsChecked == true,
             RestoreClipboard = RestoreClipboardCheck.IsChecked == true,

@@ -24,9 +24,7 @@ public sealed class CancelKeyWatcher : IDisposable
 {
     private const int WhKeyboardLl = 13;
     private const int WmKeyDown = 0x0100;
-    private const int WmKeyUp = 0x0101;
     private const int WmSysKeyDown = 0x0104;
-    private const int WmSysKeyUp = 0x0105;
     private const int WmQuit = 0x0012;
     private const int WmUser = 0x0400;
     private const uint PmNoRemove = 0x0000;
@@ -39,12 +37,6 @@ public sealed class CancelKeyWatcher : IDisposable
     private nint _hook;
     private volatile bool _armed;
     private volatile bool _disposed;
-    private static long _liveInputVersion;
-    private int _liveActivationKey;
-
-    internal static long LiveInputVersion => Volatile.Read(ref _liveInputVersion);
-    internal static void NoteLiveInput() => Interlocked.Increment(ref _liveInputVersion);
-    internal void TrackLiveActivationKey(int virtualKey) => Volatile.Write(ref _liveActivationKey, virtualKey);
 
     public CancelKeyWatcher(int virtualKey = 0x1B)
     {
@@ -109,20 +101,12 @@ public sealed class CancelKeyWatcher : IDisposable
 
     private nint HookCallback(int code, nint message, nint data)
     {
-        if (code >= 0 && _armed && !_disposed &&
-            (message == WmKeyDown || message == WmSysKeyDown || message == WmKeyUp || message == WmSysKeyUp))
+        if (code >= 0 && _armed && !_disposed && (message == WmKeyDown || message == WmSysKeyDown))
         {
             try
             {
                 var input = Marshal.PtrToStructure<KeyboardHookStruct>(data);
-                var key = (int)input.VirtualKey;
-                if (input.ExtraInfo == TextInsertionService.InjectionSignature)
-                    return CallNextHookEx(_hook, code, message, data);
-                if (message == WmKeyUp || message == WmSysKeyUp)
-                {
-                    Interlocked.CompareExchange(ref _liveActivationKey, 0, key);
-                }
-                else if (key == VirtualKey)
+                if (input.VirtualKey == VirtualKey && input.ExtraInfo != TextInsertionService.InjectionSignature)
                 {
                     _armed = false;
                     Raise();
@@ -130,8 +114,6 @@ public sealed class CancelKeyWatcher : IDisposable
                     // Deliberately not swallowed. The user pressed Escape at whatever they were
                     // working in; consuming it here would break their dialog or their editor.
                 }
-                else if (key != Volatile.Read(ref _liveActivationKey))
-                    NoteLiveInput();
             }
             catch
             {

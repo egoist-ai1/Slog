@@ -35,8 +35,6 @@ public sealed class MousePushToTalkService : IDisposable
 {
     private const int WhMouseLl = 14;
     private const int WmXButtonDown = 0x020B;
-    private const int WmLeftButtonDown = 0x0201;
-    private const int WmRightButtonDown = 0x0204;
     private const int WmMiddleButtonDown = 0x0207;
     private const int WmMiddleButtonUp = 0x0208;
     private const int WmXButtonUp = 0x020C;
@@ -490,7 +488,7 @@ public sealed class MousePushToTalkService : IDisposable
         Volatile.Write(ref _lastHookTick, Environment.TickCount64);
         var swallow = false;
         if (code >= 0 && !_disposed &&
-            message is WmLeftButtonDown or WmRightButtonDown or WmMiddleButtonDown or WmMiddleButtonUp or WmXButtonDown or WmXButtonUp)
+            message is WmMiddleButtonDown or WmMiddleButtonUp or WmXButtonDown or WmXButtonUp)
         {
             try
             {
@@ -523,8 +521,6 @@ public sealed class MousePushToTalkService : IDisposable
                         }
                     }
                 }
-                else if (message is WmLeftButtonDown or WmRightButtonDown or WmMiddleButtonDown or WmXButtonDown)
-                    CancelKeyWatcher.NoteLiveInput();
             }
             catch
             {

@@ -38,7 +38,7 @@ public partial class MainWindow
     internal double CapsuleWidthTarget => _capsuleWidthTarget;
 
     private IEnumerable<Task?> PendingTakeTasks() =>
-        _activeTakes.SelectMany(take => new[] { take.StartTask, take.StopTask, take.PreviewTask });
+        _activeTakes.SelectMany(take => new[] { take.StartTask, take.StopTask });
 
     /// <summary>Капсулу показывает только самая новая активная запись.</summary>
     private bool OwnsCapsule(TakeContext take) =>
@@ -51,23 +51,16 @@ public partial class MainWindow
         else if (CanStartRecording) await StartRecordingAsync(Stopwatch.GetTimestamp());
     }
 
-    private Task StartRecordingAsync(long pressTimestamp, KeyboardShortcut? shortcut = null)
+    private Task StartRecordingAsync(long pressTimestamp)
     {
         // Окно-цель фиксируется один раз, до любых асинхронных операций с устройством.
         var take = new TakeContext(++_takeCounter, pressTimestamp,
             _interactionHooks.CaptureForegroundTarget(), _lifetimeCancellation.Token)
         {
-            StartedUtc = DateTime.UtcNow,
-            LiveModifiers = shortcut?.Modifiers ?? HotkeyModifiers.None
+            StartedUtc = DateTime.UtcNow
         };
-        _cancelKey?.TrackLiveActivationKey(shortcut?.VirtualKey ?? 0);
-        if (_activeTakes.Count == 0 && _currentTextSettings.ShowLiveDraft && _currentTextSettings.PreserveSpokenWords &&
-            _audioCapture is AudioCaptureService && _transcription is RussianSpeechQualityService)
-        {
-            take.PreviewCancellation = CancellationTokenSource.CreateLinkedTokenSource(take.Token);
-            take.LiveTarget = NativeLiveEditTarget.Find(take.TargetWindow);
-            take.LiveFieldProbeTask = ProbeLiveFieldAsync(take);
-        }
+        if (_cancelKey is not null && take.TargetWindow != 0)
+            take.InitialPasswordCheck = CheckPasswordFieldAsync(take.TargetWindow, take.Token);
         _activeTakes.Add(take);
         _latestTake = take;
         return take.StartTask = StartTakeAsync(take);
@@ -137,12 +130,6 @@ public partial class MainWindow
         SetListeningState();
         PlayReadyToSpeakAnimation();
         RefreshCapsuleAnimationEligibility();
-        if (take.LiveFieldProbeTask is not null &&
-            _audioCapture is AudioCaptureService capture &&
-            _transcription is RussianSpeechQualityService recognition)
-        {
-            take.PreviewTask = ShowLiveDraftAsync(take, capture, recognition);
-        }
         // Звук старта — только если пользователь ждал («Подключаю») и ещё не говорит. При быстром
         // старте он говорит сразу, и сигнал попал бы в начало записи.
         if (take.ConnectingShown) PlayFeedback(FeedbackSound.RecordingStarted);
@@ -184,7 +171,6 @@ public partial class MainWindow
         var take = _latestTake;
         if (take is null || (!_isRecording && !_isStartingCapture)) return Task.CompletedTask;
         if (take.ReleaseTimestamp == 0) take.ReleaseTimestamp = releaseTimestamp;
-        take.PreviewCancellation?.Cancel();
         return take.StopTask ??= FinishPendingRecordingAsync(take);
     }
 
@@ -333,7 +319,7 @@ public partial class MainWindow
             cancellationToken.ThrowIfCancellationRequested();
             // Доставка строго по порядку отпускания: ждём все более ранние записи.
             await take.Turn!.WaitForTurnAsync(cancellationToken);
-            var deliveryResult = await FinishLiveDeliveryAsync(take, text, cancellationToken);
+            var deliveryResult = await DeliverTakeAsync(take, text, cancellationToken);
             trace.Mark(DictationStage.Delivered);
             LastOperationSummary = $"От отпускания до результата: {trace.ElapsedFrom(releaseTimestamp).TotalSeconds:0.00} с" +
                 (textSettings.PreserveSpokenWords ? " · дословно" :
@@ -381,7 +367,6 @@ public partial class MainWindow
         }
         finally
         {
-            await DiscardLiveEditAsync(take);
             take.Turn?.Complete();
             EndProcessing(take);
             if (!_isRecording && !_isStartingCapture) _interactionHooks.DisarmCancel();
@@ -436,14 +421,11 @@ public partial class MainWindow
         take.Dispose();
     }
 
-    private async Task CancelTakeAsync(TakeContext take)
+    private void CancelTake(TakeContext take)
     {
         take.Cancel();
         if (take.StopTask is null && take.StartTask is { IsCompleted: true })
-        {
-            await DiscardLiveEditAsync(take);
             FinalizeTake(take);
-        }
     }
 
     /// <summary>
@@ -521,11 +503,7 @@ public partial class MainWindow
             foreach (var target in targets)
             {
                 if (target.StopTask is { } stopping) await stopping;
-                else
-                {
-                    await DiscardLiveEditAsync(target);
-                    FinalizeTake(target);
-                }
+                else FinalizeTake(target);
             }
         }
         finally { _isCancellingCapture = false; }

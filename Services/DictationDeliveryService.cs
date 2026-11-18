@@ -112,7 +112,7 @@ public sealed class DictationDeliveryService(
         }
     }
 
-    internal async Task<DictationDeliveryResult> CopyAfterLiveConflictAsync(
+    internal async Task<DictationDeliveryResult> CopyWithoutInsertionAsync(
         string text, nint targetWindow, CancellationToken cancellationToken)
     {
         if (PasteTargetPolicy.ResolveForWindow(targetWindow).IsSensitive ||
@@ -125,7 +125,7 @@ public sealed class DictationDeliveryService(
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            AppLog.Write("Could not copy final dictation after the live field changed");
+            AppLog.Write("Could not copy dictation after the target window changed");
             return new(DictationDeliveryStatus.ClipboardFailed);
         }
     }

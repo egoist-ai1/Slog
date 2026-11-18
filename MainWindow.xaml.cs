@@ -601,7 +601,7 @@ public partial class MainWindow : Window, IDisposable
             try { _audioCapture.CapTail(press); }
             catch (Exception exception) { AppLog.Write("CapTail failed", exception); }
         }
-        _ = StartRecordingAsync(press, source == PushToTalkSource.Keyboard ? _keyboardShortcut : null);
+        _ = StartRecordingAsync(press);
     }
 
     private long _lastPushDropLogTimestamp;
@@ -644,7 +644,7 @@ public partial class MainWindow : Window, IDisposable
         {
             // Записи, у которых звук уже получен и распознаётся, не трогаем: у них нет живого захвата.
             foreach (var take in _activeTakes.Where(take => take.Phase is TakePhase.Starting or TakePhase.Recording).ToArray())
-                _ = CancelTakeAsync(take);
+                CancelTake(take);
             _isRecording = false;
             _interactionHooks.DisarmCancel();
             ShowError("Запись отменена");
@@ -1201,7 +1201,6 @@ public partial class MainWindow : Window, IDisposable
         }
         catch (OperationCanceledException) { }
         catch (Exception exception) { AppLog.Write("Pending operation ended during shutdown", exception); }
-        foreach (var take in _activeTakes.ToArray()) await DiscardLiveEditAsync(take);
         try { await _captureOperations.ShutdownAsync(); }
         finally
         {

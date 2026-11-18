@@ -712,7 +712,6 @@
                                 <StackPanel>
                                     <TextBlock Text="Распознавание и вставка" Style="{StaticResource SectionTitle}" />
                                     <CheckBox x:Name="SpeechPunctuationCheck" Content="Пунктуация по речи" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
-                                    <CheckBox x:Name="LiveDraftCheck" Content="Печатать слова в поле во время диктовки" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
                                     <TextBlock Text="Дословный текст появляется у курсора в совместимом поле ввода."
                                                Style="{StaticResource Hint}" Margin="24,-2,0,4" TextWrapping="Wrap" />
                                     <CheckBox x:Name="NumbersCheck" Content="Преобразовывать числа в цифры" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
