@@ -4,6 +4,7 @@
 
 ## Recent notes
 
+- [2026-11-18T052013Z-slog-341-live-fields](./2026-11-18T052013Z-slog-341-live-fields.md)
 - [2026-11-18T042544Z-slog-340-local-live-draft](./2026-11-18T042544Z-slog-340-local-live-draft.md)
 - [2026-10-28T000000Z-control-center-frontend-install-3-3-1](./2026-10-28T000000Z-control-center-frontend-install-3-3-1.md)
 - [2026-10-27T150000Z-home-readiness-last-dictation](./2026-10-27T150000Z-home-readiness-last-dictation.md)
@@ -13,13 +14,12 @@
 - [2026-10-02T153731Z-gigaam-windows-241-published-resources](./2026-10-02T153731Z-gigaam-windows-241-published-resources.md)
 - [2026-10-02T144800Z-reduced-motion-startup-241](./2026-10-02T144800Z-reduced-motion-startup-241.md)
 - [2026-10-02T140514Z-gigaam-windows-integration-241-candidate](./2026-10-02T140514Z-gigaam-windows-integration-241-candidate.md)
-- [2026-10-02T123444Z-gigaam-heldout-reject-and-cleanup](./2026-10-02T123444Z-gigaam-heldout-reject-and-cleanup.md)
 
 ## Archive
 
-- [2026/10](./archive/2026/10/) - 12 notes
+- [2026/10](./archive/2026/10/) - 13 notes
 - [2026/09](./archive/2026/09/) - 6 notes
 - [2026/08](./archive/2026/08/) - 15 notes
 - [2026/07](./archive/2026/07/) - 1 notes
 
-Hot set: 10. Archived: 34.
+Hot set: 10. Archived: 35.
