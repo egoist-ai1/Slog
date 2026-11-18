@@ -23,9 +23,11 @@ public partial class MainWindow
             take.LiveEdit = probe.Session;
             if (take.LiveEdit is not { } edit || !IsDraftCurrent(take))
                 return;
+            var initialPoll = true;
             while (IsDraftCurrent(take))
             {
-                await Task.Delay(DraftInterval, take.Token);
+                if (!initialPoll) await Task.Delay(DraftInterval, take.Token);
+                initialPoll = false;
                 if (!IsDraftCurrent(take)) return;
                 if (take.LiveTarget is null && !TextInsertionService.CanSendLiveText) continue;
                 var (draft, windowStart) = await Task.Run(async () =>

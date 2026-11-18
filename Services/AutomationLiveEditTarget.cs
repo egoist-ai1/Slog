@@ -31,6 +31,24 @@ internal sealed class AutomationLiveEditTarget(nint window, LiveFieldIdentity id
 
     internal static LiveFieldProbe OpenForGesture(nint window, CancellationToken cancellationToken, Func<bool>? gestureUnchanged)
     {
+        LiveFieldProbe probe = default;
+        // При первом обращении Chromium может ещё строить дерево доступности.
+        // Повторяем только в том же окне, пока жест пользователя не прерван.
+        for (var attempt = 0; attempt < 3 && !cancellationToken.IsCancellationRequested; attempt++)
+        {
+            if (gestureUnchanged?.Invoke() is false ||
+                (probe.Identity is { } previous && !previous.IsCurrent()))
+                return probe;
+            probe = TryOpen(window, cancellationToken, gestureUnchanged);
+            if (probe.Session is not null || probe.IsSensitive || NativeMethods.GetForegroundWindow() != window)
+                return probe;
+            if (attempt < 2) Thread.Sleep(30);
+        }
+        return probe;
+    }
+
+    private static LiveFieldProbe TryOpen(nint window, CancellationToken cancellationToken, Func<bool>? gestureUnchanged)
+    {
         if (window == 0 || window != NativeMethods.GetForegroundWindow() || cancellationToken.IsCancellationRequested)
             return default;
         var policy = PasteTargetPolicy.ResolveForWindow(window);
@@ -44,12 +62,11 @@ internal sealed class AutomationLiveEditTarget(nint window, LiveFieldIdentity id
         var password = element.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true);
         if (password is true) return new(null, IsSensitive: true);
         if (password is not false) return default;
+        var type = element.Current.ControlType;
+        if (type != ControlType.Edit && type != ControlType.Document) return default;
         var identity = new LiveFieldIdentity(window, element.Current.ProcessId, element.GetRuntimeId());
         var fallback = new LiveFieldProbe(null, IsSensitive: false, identity);
-        var type = element.Current.ControlType;
-        if (!element.Current.IsEnabled ||
-            (type != ControlType.Edit && type != ControlType.Document) ||
-            !element.TryGetCurrentPattern(TextPattern.Pattern, out var provider) ||
+        if (!element.Current.IsEnabled || !element.TryGetCurrentPattern(TextPattern.Pattern, out var provider) ||
             provider is not TextPattern textPattern || textPattern.SupportedTextSelection == SupportedTextSelection.None)
             return fallback;
 
