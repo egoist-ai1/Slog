@@ -97,7 +97,6 @@ public partial class MainWindow : Window, IDisposable
     private bool _activationCaptureActive;
     private CapsuleVisualStateKind? _lastVisualStateKind;
     private string? _lastAnnouncement;
-    private bool _timerVisible;
     private bool IsReducedMotion => _themeService.ReducedMotion;
 
     /// <summary>Window width up to and including 1.6.5, used to re-centre positions saved back then.</summary>
@@ -688,10 +687,7 @@ public partial class MainWindow : Window, IDisposable
         _isRecording = true;
         SetListeningState();
 
-        // Backdate the start so the preview renders the timer instead of an empty slot. Without
-        // this the visual regression never exercised the digits at all, which is precisely the
-        // element most likely to collide with the waveform when either one is resized.
-        _recordingStartedUtc = DateTime.UtcNow - PreviewElapsedTime;
+        _recordingStartedUtc = DateTime.UtcNow;
         _audioLevelTarget = 0.72f;
         _timbreBassTarget = 0.55f;
         _timbreTrebleTarget = 0.45f;
@@ -701,7 +697,7 @@ public partial class MainWindow : Window, IDisposable
             AnimateWaveformFrame();
         }
 
-        UpdateRecordingTimer();
+        EnforceRecordingDurationLimit();
         ShowCapsule();
     }
 

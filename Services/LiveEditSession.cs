@@ -8,8 +8,8 @@ internal readonly record struct LiveEditState(string Text, int Start, int End);
 internal interface ILiveEditTarget
 {
     LiveEditState? Read();
-    bool Replace(LiveEditState expected, int start, int end, string text);
-    bool Select(LiveEditState expected, int start, int end);
+    bool Replace(LiveEditState expected, int start, int end, string text, CancellationToken cancellationToken, bool restoring = false);
+    bool Select(LiveEditState expected, int start, int end, CancellationToken cancellationToken);
 }
 
 /// <summary>Заменяет только диапазон текущей диктовки в исходном поле.</summary>
@@ -33,9 +33,9 @@ internal sealed class LiveEditSession
         _expected = original;
     }
 
-    internal bool Update(string text, bool final = false)
+    internal bool Update(string text, bool final = false, CancellationToken cancellationToken = default)
     {
-        if (_lost || IsCommitted || text.AsSpan().Contains('\0')) return false;
+        if (cancellationToken.IsCancellationRequested || _lost || IsCommitted || text.AsSpan().Contains('\0')) return false;
         if (HasEdited && text == _draft)
         {
             if (!final) return true;
@@ -63,7 +63,7 @@ internal sealed class LiveEditSession
         // Поэтому даже не подтверждённую попытку нельзя дублировать через обычную вставку.
         HasEdited = true;
         _unconfirmed = updated;
-        if (!_target.Replace(_expected, start, end, text[common..]) || _target.Read() != updated)
+        if (!_target.Replace(_expected, start, end, text[common..], cancellationToken) || _target.Read() != updated)
         {
             _lost = true;
             return false;
@@ -75,17 +75,18 @@ internal sealed class LiveEditSession
         return true;
     }
 
-    internal void RollBack()
+    internal void RollBack(CancellationToken cancellationToken = default)
     {
-        if (IsCommitted || !HasEdited || _target.Read() is not { } observed) return;
+        if (cancellationToken.IsCancellationRequested || IsCommitted || !HasEdited || _target.Read() is not { } observed)
+            return;
         // После тайм-аута ошибку можно исправить, только если поле в точности
         // содержит ожидаемый результат нашего последнего сообщения.
         if (observed != _unconfirmed && (observed != _expected || _draft.Length == 0)) return;
         var selected = _original.Text[_original.Start.._original.End];
-        if (_target.Replace(observed, _original.Start, observed.End, selected))
+        if (_target.Replace(observed, _original.Start, observed.End, selected, cancellationToken, restoring: true))
         {
             _target.Select(new LiveEditState(_original.Text, _original.End, _original.End),
-                _original.Start, _original.End);
+                _original.Start, _original.End, cancellationToken);
         }
         _lost = true;
     }
@@ -162,18 +163,19 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
         return start <= end && end <= length ? new LiveEditState(text, start, end) : null;
     }
 
-    public bool Select(LiveEditState expected, int start, int end) =>
-        Read() == expected && IsCurrent() && Send(EmSetSel, start, end, out _);
+    public bool Select(LiveEditState expected, int start, int end, CancellationToken cancellationToken) =>
+        Read() == expected && !cancellationToken.IsCancellationRequested && IsCurrent() && Send(EmSetSel, start, end, out _);
 
-    public bool Replace(LiveEditState expected, int start, int end, string text)
+    public bool Replace(LiveEditState expected, int start, int end, string text, CancellationToken cancellationToken, bool restoring = false)
     {
         if (richEdit && text.AsSpan().IndexOfAny('\r', '\n') >= 0) return false;
-        if (Read() != expected) return false;
+        if (Read() != expected || cancellationToken.IsCancellationRequested) return false;
         if ((start != expected.Start || end != expected.End) &&
             (!Send(EmSetSel, start, end, out _) || !Send(EmGetSel, 0, 0, out var actual) ||
              actual.ToInt64() != ((end << 16) | start)))
             return false;
-        return IsCurrent() && SendText(control, EmReplaceSel, 1, text, AbortIfHung, TimeoutMs, out _) != 0;
+        return !cancellationToken.IsCancellationRequested && IsCurrent() &&
+            SendText(control, EmReplaceSel, 1, text, AbortIfHung, TimeoutMs, out _) != 0;
     }
 
     private bool IsCurrent() =>

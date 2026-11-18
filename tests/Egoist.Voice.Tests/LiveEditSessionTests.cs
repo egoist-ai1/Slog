@@ -23,6 +23,20 @@ public sealed class LiveEditSessionTests
     }
 
     [Fact]
+    public void A_cancelled_edit_request_cannot_change_the_target()
+    {
+        var edit = new FakeEdit(new LiveEditState("Останется", 0, 0));
+        var session = new LiveEditSession(edit, edit.State);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+
+        Assert.False(session.Update("Новый текст", cancellationToken: cancelled.Token));
+        Assert.False(session.HasEdited);
+        Assert.Null(edit.LastReplace);
+        Assert.Equal("Останется", edit.State.Text);
+    }
+
+    [Fact]
     public void Cancellation_restores_the_original_selection_and_text()
     {
         var original = new LiveEditState("До старое после", 3, 9);
@@ -86,18 +100,18 @@ public sealed class LiveEditSessionTests
 
         public LiveEditState? Read() => State;
 
-        public bool Replace(LiveEditState expected, int start, int end, string text)
+        public bool Replace(LiveEditState expected, int start, int end, string text, CancellationToken cancellationToken, bool restoring = false)
         {
-            if (State != expected || ReturnFailure) return false;
+            if (State != expected || ReturnFailure || cancellationToken.IsCancellationRequested) return false;
             LastReplace = (start, end, text);
             var caret = start + text.Length;
             State = new LiveEditState(State.Text[..start] + text + State.Text[end..], caret, caret);
             return !IgnoreAcknowledgment;
         }
 
-        public bool Select(LiveEditState expected, int start, int end)
+        public bool Select(LiveEditState expected, int start, int end, CancellationToken cancellationToken)
         {
-            if (State != expected) return false;
+            if (State != expected || cancellationToken.IsCancellationRequested) return false;
             State = State with { Start = start, End = end };
             return true;
         }

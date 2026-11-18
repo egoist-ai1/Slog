@@ -16,7 +16,6 @@ public partial class MainWindow
     private readonly CapsuleAnimationCadence _waveCadence = new();
     private CapsuleAnimationSubscription? _waveSubscription;
     private bool _capsuleMotionVisible;
-    private int _lastDisplayedRecordingSecond = -1;
     private CapsuleVisualState? _lastVisualLayout;
     private bool _processingIsIndeterminate;
     private ModelTransferStage? _lastTransferStage;
@@ -129,7 +128,7 @@ public partial class MainWindow
         lock (_spectrumFrameGate) spectrum = _spectrumFrame;
         Waveform.Advance(_audioLevelCurrent, _wavePhase, deltaSeconds, IsReducedMotion,
             _timbreBassCurrent, 0, _timbreTrebleCurrent, spectrum);
-        UpdateRecordingTimer();
+        EnforceRecordingDurationLimit();
     }
 
     /// <summary>Нажатие принято, захват открывается: компактный диск без текста.</summary>
@@ -186,7 +185,6 @@ public partial class MainWindow
         _timbreTrebleCurrent = 0;
         _timbreTrebleTarget = 0;
         lock (_spectrumFrameGate) _spectrumFrame = default;
-        _lastDisplayedRecordingSecond = -1;
         StartWaveformAnimation();
     }
 
@@ -299,19 +297,13 @@ public partial class MainWindow
     {
         CloseButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         CloseButton.Opacity = visible ? 1 : 0;
-        ActionColumn.Width = visible ? new GridLength(24) : new GridLength(0);
-        ActionDividerColumn.Width = visible ? new GridLength(3) : new GridLength(0);
     }
 
-    /// <summary>Updates a fixed-width clock without taking space away from the speech meter.</summary>
-    private void UpdateRecordingTimer()
+    /// <summary>Останавливает запись при застрявшей кнопке, чтобы ограничить расход памяти.</summary>
+    private void EnforceRecordingDurationLimit()
     {
-        // The start time is only meaningful once a real capture has begun. Without this guard the
-        // preview and diagnostic paths, which never set it, formatted the span since year zero and
-        // rendered a nine-digit minute count that shoved the waveform out of the capsule.
         if (!_isRecording || _recordingStartedUtc == default)
         {
-            SetRecordingTimerVisible(false);
             return;
         }
 
@@ -327,44 +319,7 @@ public partial class MainWindow
             _ = EndRecordingAsync(Stopwatch.GetTimestamp());
             return;
         }
-
-        if (elapsed < TimerAppearsAfter || elapsed > MaximumDisplayedDuration)
-        {
-            SetRecordingTimerVisible(false);
-            return;
-        }
-
-        var wholeSeconds = Math.Max(0, (int)elapsed.TotalSeconds);
-        if (wholeSeconds != _lastDisplayedRecordingSecond)
-        {
-            _lastDisplayedRecordingSecond = wholeSeconds;
-            RecordingTimer.Text = $"{wholeSeconds / 60:0}:{wholeSeconds % 60:00}";
-        }
-        SetRecordingTimerVisible(true);
     }
-
-    private void SetRecordingTimerVisible(bool visible)
-    {
-        if (visible == _timerVisible)
-        {
-            return;
-        }
-
-        _timerVisible = visible;
-        RecordingTimer.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        TimerColumn.Width = new GridLength(visible ? 33 : 0);
-    }
-
-    private static readonly TimeSpan TimerAppearsAfter = TimeSpan.Zero;
-
-    /// <summary>
-    /// Elapsed time the listening preview pretends to be at. Past <see cref="TimerAppearsAfter"/>
-    /// so the timer is actually drawn, and two digits wide, which is the common case.
-    /// </summary>
-    private static readonly TimeSpan PreviewElapsedTime = TimeSpan.FromSeconds(27);
-
-    /// <summary>Beyond this the clock is wrong, not the dictation long.</summary>
-    private static readonly TimeSpan MaximumDisplayedDuration = TimeSpan.FromHours(2);
 
     /// Thirty minutes accommodates long uninterrupted dictations without overflowing memory.
     private static readonly TimeSpan MaximumRecordingDuration = TimeSpan.FromMinutes(30);
@@ -433,7 +388,6 @@ public partial class MainWindow
     {
         if (_lastVisualLayout == state) return;
         _lastVisualLayout = state;
-        ClearLiveCaption();
         var stateChanged = _lastVisualStateKind != state.Kind;
         _lastVisualStateKind = state.Kind;
         MicIcon.Visibility = state.Kind is CapsuleVisualStateKind.Ready or CapsuleVisualStateKind.Arming or CapsuleVisualStateKind.Listening or CapsuleVisualStateKind.Recognizing
@@ -456,19 +410,16 @@ public partial class MainWindow
         {
             DownloadProgress.Value = state.Progress.Value;
         }
-        ProcessingLabel.Text = state.Label ?? string.Empty;
-        DetailText.Text = state.Kind == CapsuleVisualStateKind.Recognizing && state.Progress is not null
-            ? $"{state.Label} {state.Progress:0}%"
-            : state.Label ?? string.Empty;
-        DetailText.Visibility = state.Kind is CapsuleVisualStateKind.Listening or CapsuleVisualStateKind.Arming ||
-                                state.Kind == CapsuleVisualStateKind.Recognizing && state.Progress is null
-            ? Visibility.Collapsed : Visibility.Visible;
+        RootBorder.ToolTip = state.Label is { Length: > 0 } label
+            ? label
+            : "Перетащить (Двойной клик — настройки, правый клик — меню)";
         SetCancelActionVisible(state.CanCancel);
         AnnounceState(state);
 
-        if (state.Kind != CapsuleVisualStateKind.Listening)
-            SetRecordingTimerVisible(false);
-        GapColumn.Width = new GridLength(state.Kind == CapsuleVisualStateKind.Arming ? 0 : 10);
+        var compact = state.Kind == CapsuleVisualStateKind.Arming;
+        GapColumn.Width = new GridLength(compact ? 0 : 10);
+        ActionDividerColumn.Width = new GridLength(compact ? 0 : 10);
+        ActionColumn.Width = new GridLength(compact ? 0 : 32);
         AnimateCapsuleWidth(state.Kind == CapsuleVisualStateKind.Arming ? ArmingWidth : 256,
             opening: state.Kind == CapsuleVisualStateKind.Listening);
 
@@ -567,11 +518,8 @@ public partial class MainWindow
         {
             RootBorder.PhysicalStroke = 1.6;
             RootBorder.Background = System.Windows.SystemColors.WindowBrush;
-            RecordingTimer.Foreground = System.Windows.SystemColors.WindowTextBrush;
             CloseButton.Foreground = System.Windows.SystemColors.WindowTextBrush;
             RootBorder.BorderBrush = System.Windows.SystemColors.WindowTextBrush;
-            DetailText.Foreground = System.Windows.SystemColors.WindowTextBrush;
-            ProcessingLabel.Foreground = System.Windows.SystemColors.WindowTextBrush;
             SetMicStroke(_lastVisualStateKind is CapsuleVisualStateKind.Listening or CapsuleVisualStateKind.Recognizing
                 ? System.Windows.SystemColors.HighlightTextBrush : System.Windows.SystemColors.WindowTextBrush);
             SetStroke(CheckIcon, System.Windows.SystemColors.WindowTextBrush);
@@ -592,11 +540,8 @@ public partial class MainWindow
                 CapsuleVisualStateKind.Downloading when _lastTransferStage == ModelTransferStage.Failed => ErrorBrush,
                 _ => IdleBorderBrush
             };
-            DetailText.Foreground = PrimaryTextBrush;
-            ProcessingLabel.Foreground = PrimaryTextBrush;
             SetMicStroke(_lastVisualStateKind is CapsuleVisualStateKind.Listening or CapsuleVisualStateKind.Recognizing
                 ? CapsuleInkBrush : AccentBrush);
-            RecordingTimer.Foreground = CapsuleMutedBrush;
             CloseButton.Foreground = CapsuleMutedBrush;
             SetStroke(CheckIcon, AccentBrush);
             ClipboardIcon.Foreground = PrimaryTextBrush;

@@ -337,9 +337,8 @@
                             <ColumnDefinition Width="32" />
                             <ColumnDefinition x:Name="GapColumn" Width="10" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition x:Name="TimerColumn" Width="0" />
-                            <ColumnDefinition x:Name="ActionDividerColumn" Width="3" />
-                            <ColumnDefinition x:Name="ActionColumn" Width="24" />
+                            <ColumnDefinition x:Name="ActionDividerColumn" Width="10" />
+                            <ColumnDefinition x:Name="ActionColumn" Width="32" />
                         </Grid.ColumnDefinitions>
 
                         <Grid Grid.Column="0" Width="32" Height="32">
@@ -412,7 +411,7 @@
                             </Border>
                         </Grid>
 
-                        <Grid x:Name="CenterContent" Grid.Column="2" Margin="0,0,8,0"
+                        <Grid x:Name="CenterContent" Grid.Column="2" Margin="0"
                               VerticalAlignment="Center" Height="34" Opacity="1">
                             <Grid.RenderTransform>
                                 <TranslateTransform x:Name="StateContentTranslate" />
@@ -421,22 +420,10 @@
                                                       VerticalAlignment="Center" HorizontalAlignment="Stretch"
                                                       Margin="0"
                                                       AutomationProperties.Name="Индикатор уровня звука" />
-                            <TextBlock x:Name="LiveDraftText" Visibility="Collapsed" IsHitTestVisible="False"
-                                       VerticalAlignment="Top" FontSize="12" FontWeight="SemiBold"
-                                       TextTrimming="CharacterEllipsis" MaxHeight="17"
-                                       Foreground="{DynamicResource AppTextPrimaryBrush}" />
-
                             <!-- Active Thinking / Recognition with cascading micro-dots -->
                             <Grid x:Name="ProcessingDots" Visibility="Collapsed"
-                                  HorizontalAlignment="Stretch" VerticalAlignment="Center">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="ProcessingLabel" Text="Распознаю" Foreground="{DynamicResource AppTextPrimaryBrush}"
-                                           FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" TextAlignment="Center"
-                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="5,2,0,0" VerticalAlignment="Center">
+                                  HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Ellipse x:Name="ProcessingDot1" Width="3.5" Height="3.5" Margin="1.5,0"
                                              Fill="#A8FF00" Opacity="0.25" RenderTransformOrigin="0.5,0.5">
                                         <Ellipse.RenderTransform><ScaleTransform x:Name="ProcessingDot1Scale" /></Ellipse.RenderTransform>
@@ -452,25 +439,16 @@
                                 </StackPanel>
                             </Grid>
 
-                            <TextBlock x:Name="DetailText" Visibility="Collapsed" TextTrimming="CharacterEllipsis"
-                                       HorizontalAlignment="Stretch" VerticalAlignment="Center" TextAlignment="Center"
-                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                                       Foreground="{DynamicResource AppTextPrimaryBrush}" FontSize="12.5" FontWeight="SemiBold" />
                             <ProgressBar x:Name="DownloadProgress" Visibility="Collapsed" Height="2"
                                          Margin="0,0,0,1" VerticalAlignment="Bottom" Minimum="0" Maximum="100"
                                          Background="{DynamicResource AppMeterTrackBrush}"
                                          Foreground="#A8FF00" BorderThickness="0" />
                         </Grid>
 
-                        <TextBlock x:Name="RecordingTimer" Grid.Column="3" Visibility="Collapsed"
-                                   VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0"
-                                   Foreground="{DynamicResource AppTextPrimaryBrush}" FontSize="11.5" FontWeight="Medium" Opacity="0.9"
-                                   Typography.NumeralAlignment="Tabular"
-                                   AutomationProperties.Name="Длительность записи" />
-
                         <!-- Minimalist tactile cancel button with vector cross -->
-                        <Button x:Name="CloseButton" Grid.Column="5" Click="CloseButton_OnClick"
+                        <Button x:Name="CloseButton" Grid.Column="4" Click="CloseButton_OnClick"
                                 Width="24" Height="24" Background="Transparent" BorderThickness="0"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                 Foreground="{DynamicResource AppTextMutedBrush}" Focusable="False" Cursor="Hand" ToolTip="Отменить диктовку · Esc"
                                 AutomationProperties.Name="Отменить диктовку">
                             <Button.Template>

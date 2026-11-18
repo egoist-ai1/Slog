@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Windows;
-using System.Windows.Automation;
 using Egoist.Voice.Core;
 using Egoist.Voice.Services;
 
@@ -9,7 +7,8 @@ namespace Egoist.Voice;
 public partial class MainWindow
 {
     private static readonly TimeSpan DraftInterval = TimeSpan.FromMilliseconds(280);
-    private static readonly SemaphoreSlim DraftTargetInspection = new(1);
+    private static readonly SemaphoreSlim AutomationOperation = new(1);
+    private static readonly TimeSpan AutomationBudget = TimeSpan.FromMilliseconds(220);
 
     private async Task ShowLiveDraftAsync(TakeContext take, AudioCaptureService capture,
         RussianSpeechQualityService recognition)
@@ -17,17 +16,18 @@ public partial class MainWindow
         long offset = 0;
         var words = new LiveDictationText();
         var first = true;
-        var lastCaption = string.Empty;
+        var lastText = string.Empty;
         try
         {
-            if (take.LiveTarget is { } target)
-                take.LiveEdit = await Task.Run(target.Open, take.Token);
-            if ((take.LiveEdit is null && !await CanShowDraftAsync(take)) || !IsDraftCurrent(take))
+            var probe = await take.LiveFieldProbeTask!;
+            take.LiveEdit = probe.Session;
+            if (take.LiveEdit is not { } edit || !IsDraftCurrent(take))
                 return;
             while (IsDraftCurrent(take))
             {
                 await Task.Delay(DraftInterval, take.Token);
                 if (!IsDraftCurrent(take)) return;
+                if (take.LiveTarget is null && !TextInsertionService.CanSendLiveText) continue;
                 var (draft, windowStart) = await Task.Run(async () =>
                 {
                     var samples = capture.ReadLiveWindow(take.PressTimestamp, ref offset, out var start);
@@ -36,21 +36,14 @@ public partial class MainWindow
                 }, take.Token);
                 if (!IsDraftCurrent(take) || string.IsNullOrWhiteSpace(draft)) continue;
                 var text = words.Update(draft, windowStart);
-                if (text.Length == 0 || text == lastCaption) continue;
-                var inField = take.LiveEdit is { } live &&
-                    await Task.Run(() => live.Update(text), take.Token);
-                if (!IsDraftCurrent(take)) return;
-                lastCaption = text;
-                if (!inField)
-                {
-                    LiveDraftText.Text = draft;
-                    LiveDraftText.Visibility = Visibility.Visible;
-                    Waveform.Margin = new Thickness(0, 14, 0, 0);
-                }
+                if (text.Length == 0 || text == lastText) continue;
+                if (!await RunLiveEditAsync(take, token => edit.Update(text, cancellationToken: token), take.Token))
+                    return;
+                lastText = text;
                 if (first)
                 {
                     first = false;
-                    AppLog.Write($"First live text: field={inField} pressMs={Stopwatch.GetElapsedTime(take.PressTimestamp).TotalMilliseconds:F0}");
+                    AppLog.Write($"First live text: pressMs={Stopwatch.GetElapsedTime(take.PressTimestamp).TotalMilliseconds:F0}");
                 }
             }
         }
@@ -59,45 +52,50 @@ public partial class MainWindow
         {
             AppLog.Write("Live draft stopped");
         }
-        finally
-        {
-            if (OwnsCapsule(take) && _lastVisualStateKind == CapsuleVisualStateKind.Listening)
-            {
-                ClearLiveCaption();
-            }
-        }
-    }
-
-    private void ClearLiveCaption()
-    {
-        LiveDraftText.Text = string.Empty;
-        LiveDraftText.Visibility = Visibility.Collapsed;
-        Waveform.Margin = new Thickness(0);
     }
 
     private async Task<DictationDeliveryResult> FinishLiveDeliveryAsync(
         TakeContext take, string text, CancellationToken token)
     {
-        if (take.LiveTarget is not null && take.PreviewTask is { } preview)
+        if (take.PreviewTask is { } preview)
             await preview.WaitAsync(token);
+        if (take.LiveFieldProbeTask is { } pending)
+        {
+            var probe = await pending.WaitAsync(token);
+            if (probe.IsSensitive) return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
+            take.LiveEdit ??= probe.Session;
+            if (take.LiveEdit is null &&
+                (NativeMethods.GetForegroundWindow() != take.TargetWindow ||
+                 (probe.Identity is { } field && !await RunAutomationAsync(_ => field.IsCurrent(), token))))
+            {
+                return await _delivery.CopyAfterLiveConflictAsync(text, take.TargetWindow, token);
+            }
+        }
         if (take.LiveEdit is not { } edit)
             return await _delivery.DeliverAsync(text, take.TargetWindow, token);
         token.ThrowIfCancellationRequested();
-        if (await Task.Run(() => edit.Update(text, final: true), token))
+        if (await RunLiveEditAsync(take, operationToken => edit.Update(text, final: true, operationToken), token))
             return new(DictationDeliveryStatus.Inserted);
         // Старый вариант вставки мог бы вернуть фокус и повторить запись целиком.
         return await _delivery.CopyAfterLiveConflictAsync(text, take.TargetWindow, token);
     }
 
     private static Task DiscardLiveEditAsync(TakeContext take) =>
-        take.LiveTarget is null ? Task.CompletedTask : take.LiveRollbackTask ??= RollBackLiveEditAsync(take);
+        take.PreviewTask is null ? Task.CompletedTask : take.LiveRollbackTask ??= RollBackLiveEditAsync(take);
 
     private static async Task RollBackLiveEditAsync(TakeContext take)
     {
         if (take.PreviewTask is { } preview) await preview;
         if (take.LiveEdit is { IsCommitted: false, HasEdited: true } edit)
         {
-            try { await Task.Run(edit.RollBack); }
+            try
+            {
+                await RunLiveEditAsync(take, token =>
+                {
+                    edit.RollBack(token);
+                    return true;
+                }, CancellationToken.None);
+            }
             catch (Exception) { AppLog.Write("Live field rollback stopped"); }
         }
     }
@@ -106,30 +104,43 @@ public partial class MainWindow
         OwnsCapsule(take) && take.IsHeld && !take.IsCancellationRequested &&
         _currentTextSettings.ShowLiveDraft && NativeMethods.GetForegroundWindow() == take.TargetWindow;
 
-    private static async Task<bool> CanShowDraftAsync(TakeContext take)
+    private static async Task<LiveFieldProbe> ProbeLiveFieldAsync(TakeContext take)
     {
-        if (!DraftTargetInspection.Wait(0)) return false;
-        // Одна проверка за раз. Проблемный провайдер UIA не задерживает диктовку или выход.
-        var inspection = Task.Run(() =>
+        var inputVersion = CancelKeyWatcher.LiveInputVersion;
+        try
         {
-            try { return CanShowDraft(take.TargetWindow); }
-            catch (Exception) { return false; }
-            finally { DraftTargetInspection.Release(); }
-        });
-        try { return await inspection.WaitAsync(TimeSpan.FromMilliseconds(250), take.Token); }
-        catch (TimeoutException) { return false; }
+            return take.LiveTarget is { } native
+                ? new(await Task.Run(native.Open, take.Token), IsSensitive: false)
+                : await RunAutomationAsync(token => AutomationLiveEditTarget.OpenForGesture(take.TargetWindow, token,
+                        () => CancelKeyWatcher.LiveInputVersion == inputVersion), take.Token,
+                    TimeSpan.FromMilliseconds(550));
+        }
+        catch (OperationCanceledException) when (take.IsCancellationRequested) { return default; }
+        catch (Exception) { return default; }
     }
 
-    private static bool CanShowDraft(nint window)
+    private static Task<bool> RunLiveEditAsync(TakeContext take, Func<CancellationToken, bool> action, CancellationToken token) =>
+        take.LiveTarget is null
+            ? RunAutomationAsync(action, token)
+            : Task.Run(() => action(token), token);
+
+    private static async Task<T> RunAutomationAsync<T>(Func<CancellationToken, T> action, CancellationToken token,
+        TimeSpan? budget = null)
+        where T : struct
     {
-        if (window == 0 || NativeMethods.GetForegroundWindow() != window ||
-            PasteTargetPolicy.ResolveForWindow(window).IsSensitive)
-            return false;
-        var focused = AutomationElement.FocusedElement;
-        var thread = GameForegroundPolicy.GetWindowThreadProcessId(window, out var process);
-        return thread != 0 && focused is not null &&
-               focused.GetCurrentPropertyValue(AutomationElement.ProcessIdProperty, true) is int owner &&
-               owner == process &&
-               focused.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true) is false;
+        if (token.IsCancellationRequested || !AutomationOperation.Wait(0)) return default;
+        using var cutoff = CancellationTokenSource.CreateLinkedTokenSource(token);
+        cutoff.CancelAfter(budget ?? AutomationBudget);
+        var operationToken = cutoff.Token;
+        // Один провайдер за раз. Запоздалый вызов проверяет токен перед изменением поля.
+        // Слот освобождается самим вызовом, даже если ожидание уже завершилось.
+        var operation = Task.Run(() =>
+        {
+            try { return action(operationToken); }
+            catch (Exception) { return default; }
+            finally { AutomationOperation.Release(); }
+        });
+        try { return await operation.WaitAsync(operationToken); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return default; }
     }
 }

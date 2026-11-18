@@ -63,6 +63,7 @@ public partial class MainWindow
             _audioCapture is AudioCaptureService && _transcription is RussianSpeechQualityService)
         {
             take.LiveTarget = NativeLiveEditTarget.Find(take.TargetWindow);
+            take.LiveFieldProbeTask = ProbeLiveFieldAsync(take);
         }
         _activeTakes.Add(take);
         _latestTake = take;
@@ -133,7 +134,7 @@ public partial class MainWindow
         SetListeningState();
         PlayReadyToSpeakAnimation();
         RefreshCapsuleAnimationEligibility();
-        if (_currentTextSettings.ShowLiveDraft &&
+        if (take.LiveFieldProbeTask is not null &&
             _audioCapture is AudioCaptureService capture &&
             _transcription is RussianSpeechQualityService recognition)
         {

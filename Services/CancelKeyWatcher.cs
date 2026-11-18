@@ -37,6 +37,10 @@ public sealed class CancelKeyWatcher : IDisposable
     private nint _hook;
     private volatile bool _armed;
     private volatile bool _disposed;
+    private static long _liveInputVersion;
+
+    internal static long LiveInputVersion => Volatile.Read(ref _liveInputVersion);
+    internal static void NoteLiveInput() => Interlocked.Increment(ref _liveInputVersion);
 
     public CancelKeyWatcher(int virtualKey = 0x1B)
     {
@@ -106,6 +110,8 @@ public sealed class CancelKeyWatcher : IDisposable
             try
             {
                 var input = Marshal.PtrToStructure<KeyboardHookStruct>(data);
+                if (input.ExtraInfo != TextInsertionService.InjectionSignature && input.VirtualKey != VirtualKey)
+                    NoteLiveInput();
                 if (input.VirtualKey == VirtualKey)
                 {
                     _armed = false;

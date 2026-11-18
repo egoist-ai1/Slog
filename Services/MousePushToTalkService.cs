@@ -19,6 +19,9 @@ public sealed class MousePushToTalkService : IDisposable
 {
     private const int WhMouseLl = 14;
     private const int WmXButtonDown = 0x020B;
+    private const int WmLeftButtonDown = 0x0201;
+    private const int WmRightButtonDown = 0x0204;
+    private const int WmMiddleButtonDown = 0x0207;
     private const int WmXButtonUp = 0x020C;
     private const int WmQuit = 0x0012;
     private const int WmTimer = 0x0113;
@@ -462,6 +465,8 @@ public sealed class MousePushToTalkService : IDisposable
     {
         // Written for every event, including mouse moves: this is what the watchdog observes.
         Volatile.Write(ref _lastHookTick, Environment.TickCount64);
+        if (code >= 0 && !_disposed && message is WmLeftButtonDown or WmRightButtonDown or WmMiddleButtonDown)
+            CancelKeyWatcher.NoteLiveInput();
 
         var swallow = false;
         if (code >= 0 && !_disposed && (message == WmXButtonDown || message == WmXButtonUp))

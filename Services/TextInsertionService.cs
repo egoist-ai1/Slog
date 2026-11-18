@@ -7,6 +7,7 @@ public sealed class TextInsertionService : ITextInsertionService
 {
     private const uint InputKeyboard = 1;
     private const uint KeyEventKeyUp = 0x0002;
+    private const uint KeyEventUnicode = 0x0004;
     private const uint KeyEventScanCode = 0x0008;
     private const uint KeyEventExtendedKey = 0x0001;
     private const ushort VkNoName = 0xFC;
@@ -32,6 +33,44 @@ public sealed class TextInsertionService : ITextInsertionService
 
     /// <summary>Number of synthetic events a paste method emits. Exposed for tests.</summary>
     internal static int PasteEventCount(PasteMethod method) => BuildPasteInputs(method).Length;
+
+    internal static bool CanSendLiveText =>
+        !IsHeld(VkControl) && !IsHeld(VkShift) && !IsHeld(VkMenu) &&
+        !IsHeld(VkLwin) && !IsHeld(VkRwin);
+
+    private static bool IsHeld(ushort key) => (GetAsyncKeyState(key) & 0x8000) != 0;
+
+    internal static bool TrySendLiveText(string text, nint originalWindow, CancellationToken cancellationToken)
+    {
+        const ushort vkBackspace = 0x08;
+        if (cancellationToken.IsCancellationRequested || text.Length > 8192 || text.Any(char.IsControl))
+            return false;
+
+        var inputs = text.Length == 0
+            ? new[] { CreateKeyboardInput(vkBackspace, 0), CreateKeyboardInput(vkBackspace, KeyEventKeyUp) }
+            : new Input[text.Length * 2];
+        for (var index = 0; index < text.Length; index++)
+        {
+            inputs[index * 2] = new Input
+            {
+                Type = InputKeyboard,
+                Union = new InputUnion
+                {
+                    Keyboard = new KeyboardInput
+                    {
+                        ScanCode = text[index],
+                        Flags = KeyEventUnicode,
+                        ExtraInfo = InjectionSignature
+                    }
+                }
+            };
+            inputs[index * 2 + 1] = inputs[index * 2];
+            inputs[index * 2 + 1].Union.Keyboard.Flags |= KeyEventKeyUp;
+        }
+
+        return !cancellationToken.IsCancellationRequested && NativeMethods.GetForegroundWindow() == originalWindow &&
+            CanSendLiveText && SendInput((uint)inputs.Length, inputs, NativeInputSize) == inputs.Length;
+    }
 
     public async Task InsertAsync(string text, nint targetWindow, CancellationToken cancellationToken)
     {

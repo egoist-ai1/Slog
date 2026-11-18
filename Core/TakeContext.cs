@@ -65,6 +65,7 @@ internal sealed class TakeContext
     internal Task? PreviewTask { get; set; }
 
     internal NativeLiveEditTarget? LiveTarget { get; set; }
+    internal Task<LiveFieldProbe>? LiveFieldProbeTask { get; set; }
     internal LiveEditSession? LiveEdit { get; set; }
     internal Task? LiveRollbackTask { get; set; }
 
