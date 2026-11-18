@@ -1,5 +1,12 @@
 # Egoist Voice — application map
 
+## Локальный Compact 3.4.6
+
+- `Core/AudioTranscriptComposer.cs` склеивает внутрисловный дефис без разрыва (`joinWithHyphen`), сохраняет стандартную отбивку длинного/короткого тире (`—`/`–`) и переиспользует массив выравнивания через `ArrayPool<int>.Shared`.
+- `Core/TrustedSpellingCorrections.cs`, `Core/TranscriptNormalizer.cs` и `Core/BuiltInVocabulary.cs` дополнены исправлениями `трансгриб* -> транскриб*`, `мсипи|эмсипи -> MCP` и терминами `Egoist Gate`, `Antigravity`, `MCP`.
+- `Services/RussianSpeechQualityService.cs` и `Services/GigaAmTranscriptionService.cs` реализуют `IReleasableTranscriptionEngine.ReleaseUnusedRecognizer()`, `UnloadFormatterIfIdleAsync()` (парковка модели пунктуации при сохранении готовности отображения в UI и автоматический допрогрев при следующей записи) и `CompactLargeObjectHeap()` после длинных диктовок (`>= 15` с).
+- `Services/TrayService.cs`, `MainWindow.*` и `SettingsWindow.*` кэшируют GDI `MenuFont`, освобождают пересоздаваемые подменю трея, лениво создают `LocalTextFormatter`, снижают частоту опроса в Центре управления до 1 Гц, показывают таймер записи, быстрые переключатели контекстного меню и блок памяти процесса (`Память процесса`, `Разгрузить память`, `Выгружать модель пунктуации при простое`).
+
 ## Локальный Compact 3.4.5
 
 `MainWindow.TextDelivery` вставляет итог целиком после окончания записи. Захват работает с тёплым буфером и адаптивным хвостом, модель слов и модель пунктуации получают полный PCM. Дополнительная проверка UI Automation читает признак парольного поля. Множественный выбор Mouse 3, 4 и 5 работает через один глобальный хук.
