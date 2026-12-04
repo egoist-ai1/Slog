@@ -1,5 +1,9 @@
 # Egoist Voice — application map
 
+## Локальный Compact 3.5.0
+
+Захват PCM → нормализация тихой речи → сегменты до 20 с → общий энкодер GigaAM v4 → дословный и оформленный выходы → проверка цифр → словарь или дословные исправления → вставка в подтверждённое поле. Точки входа: `Core/VoiceRuntimeProfile.cs`, `Services/RussianSpeechQualityService.cs`, `Services/GigaAmV4TranscriptionService.cs`, `Services/GigaAmV4Inference.cs`. Связку v3 можно выбрать в агрегатном стенде `EGOIST_EVAL_PROFILE=v3`.
+
 ## Локальный Compact 3.4.6
 
 - `Core/AudioTranscriptComposer.cs` склеивает внутрисловный дефис без разрыва (`joinWithHyphen`), сохраняет стандартную отбивку длинного/короткого тире (`—`/`–`) и переиспользует массив выравнивания через `ArrayPool<int>.Shared`.

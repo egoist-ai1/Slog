@@ -1,6 +1,10 @@
 # KICKOFF — с чего начать новую сессию в этом проекте
 
-## Current route — 2026-10-02
+## Текущий маршрут — 2026-12-04
+
+Начните со [STATUS.md](../STATUS.md), [выпуска 3.5.0](releases/3.5.0.md) и [отчёта обновления](../reports/2026-12-04%20Обновление%20Слога%20на%20GigaAM%20v4/Отчёт.md). Штатный профиль — GigaAM v4 на CPU. Сравнение с v3 ведётся в `--asr-eval` по отдельному каталогу моделей. Для рабочих обновлений Compact используйте транзакционный сценарий с сохранением настроек.
+
+## Исторический маршрут — 2026-10-02
 
 Start with STATUS → EV-2234 → docs/releases/2.4.2.md and docs/models/EVALUATION-2.4.2.md. Published/installed2.4.2 keeps currentGigaAM pair/CPU4/arena and removes bounded allocations. Engineering gates complete; personal acoustic, universal speed/constantRAM savings and cleanVM/endurance remain unproven. Preserve source/tag8ac, prior2.4.1/evidence and privateData. Do not redo accepted builds/inference/install/publication without new cause. Historical2.2 instructions below do not define this task.
 

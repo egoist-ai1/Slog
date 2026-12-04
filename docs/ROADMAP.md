@@ -1,6 +1,10 @@
 # Egoist Voice — roadmap
 
-## Current release — 2026-10-02
+## Текущий локальный выпуск — 2026-12-04
+
+[Compact 3.5.0](releases/3.5.0.md) использует GigaAM-v4 RNN-T INT8. Дальнейшую настройку пограничных чисел и живого микрофона проверяем на независимых записях. Нативный потоковый режим v4 требует отдельного сравнения с существующим предпросмотром. [План и критерии](superpowers/plans/2026-12-04-slog-gigaam-v4.md)
+
+## Исторический выпуск — 2026-10-02
 
 EV-2234 / [2.4.2](https://github.com/egoist-ai1/EgoistVoice/releases/tag/v2.4.2) is published/installed, source8ac. Current GigaAM/CPU4/arena retained; short PCM copy, repeated Result marshal, generic queue result retention and disabled-cue preload removed. Full/CI1153,Compact1146+7,native16parity pairs/all545installedhashes/bothready/defaultmic/pause+13choices pass. [Acceptance](tickets/EV-2234-current-model-resource-minimization.md), [evaluation](models/EVALUATION-2.4.2.md).
 
