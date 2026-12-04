@@ -1,4 +1,4 @@
-﻿using System.Threading;
+using System.Threading;
 using System.IO;
 using System.Net.Http;
 using System.Diagnostics;
@@ -49,13 +49,13 @@ public partial class App : System.Windows.Application
 
         if (e.Args.Length == 2 && e.Args[0] == "--export-russian-quality-models")
         {
-            File.WriteAllText(e.Args[1], System.Text.Json.JsonSerializer.Serialize(ModelCatalog.CreateRussianQualityModels()));
+            File.WriteAllText(e.Args[1], System.Text.Json.JsonSerializer.Serialize(VoiceRuntimeProfile.Models));
             RequestShutdown();
             return;
         }
         if (e.Args.Length == 2 && e.Args[0] == "--export-compact-models")
         {
-            File.WriteAllText(e.Args[1], System.Text.Json.JsonSerializer.Serialize(ModelCatalog.CreateCompactModels()));
+            File.WriteAllText(e.Args[1], System.Text.Json.JsonSerializer.Serialize(VoiceRuntimeProfile.Models));
             RequestShutdown();
             return;
         }
@@ -661,7 +661,7 @@ public partial class App : System.Windows.Application
         try
         {
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
-            foreach (var descriptor in ModelCatalog.CreateRussianQualityModels())
+            foreach (var descriptor in VoiceRuntimeProfile.Models)
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, descriptor.DownloadUri);
                 request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 0);
@@ -897,9 +897,7 @@ public partial class App : System.Windows.Application
             // A benchmark must not turn into a hidden network operation. Missing current models are
             // a typed failure; candidates remain behind their own explicit download gate.
             using var sensitiveLogScope = AppLog.SuppressSensitiveData();
-            using var service = CreateTranscriptionService(
-                allowModelDownload: false,
-                enableContextualBias: enableContextualBias);
+            using var service = CreateLegacyCorpusTranscription(enableContextualBias);
             // Warm-up is excluded from the measurements on purpose: the first decode pays for ONNX
             // graph optimization and would dominate every percentile computed after it.
             await service.WarmUpAsync(null, CancellationToken.None);
@@ -1311,14 +1309,16 @@ public partial class App : System.Windows.Application
         base.OnExit(e);
     }
 
-    private static ITranscriptionService CreateTranscriptionService(
-        bool allowModelDownload = true,
-        bool enableContextualBias = false)
+    private static ITranscriptionService CreateTranscriptionService()
     {
-        // Тот же конвейер, что в поставляемой Compact-сборке: GigaAM v3 + E2E-форматирование.
-        var manager = new ModelManager(
-            ModelCatalog.CreateRussianQualityModels(),
-            allowDownload: allowModelDownload);
+        var manager = new ModelManager(VoiceRuntimeProfile.Models);
+        return new OwnedTranscriptionService(manager, VoiceRuntimeProfile.CreateTranscription(manager));
+    }
+
+    private static ITranscriptionService CreateLegacyCorpusTranscription(bool enableContextualBias)
+    {
+        // Исторический протокол корпуса фиксирует профиль v3 и параметры обеих моделей.
+        var manager = new ModelManager(ModelCatalog.CreateRussianQualityModels(), allowDownload: false);
         var primary = new GigaAmTranscriptionService(manager, enableContextualBias, 4);
         var service = new RussianSpeechQualityService(
             primary, GigaAmTranscriptionService.CreateFormattingEngine(manager, 4));

@@ -22,10 +22,18 @@ Describe 'Russian quality portable build boundaries' {
             [pscustomobject]@{Id='gigaam-v3-e2e-rnnt-joiner-v1';FileName='joint.onnx';SizeBytes=2712896;Sha256=('1' * 64)},
             [pscustomobject]@{Id='gigaam-v3-e2e-rnnt-tokens-v1';FileName='tokens.txt';SizeBytes=13353;Sha256=('1' * 64)}
         )
+        $v4Catalog = @(
+            [pscustomobject]@{Id='gigaam-v4-rnnt-frontend-v1';FileName='frontend.onnx';SizeBytes=456066;Sha256=('1' * 64)},
+            [pscustomobject]@{Id='gigaam-v4-rnnt-int8-v1';FileName='encoder.onnx';SizeBytes=242532777;Sha256=('1' * 64)},
+            [pscustomobject]@{Id='gigaam-v4-rnnt-advance-v1';FileName='advance.onnx';SizeBytes=12753376;Sha256=('1' * 64)},
+            [pscustomobject]@{Id='gigaam-v4-rnnt-tokens-raw-v1';FileName='tokens.txt';SizeBytes=10789;Sha256=('1' * 64)},
+            [pscustomobject]@{Id='gigaam-v4-rnnt-tokens-e2e-v1';FileName='tokens.txt';SizeBytes=9982;Sha256=('1' * 64)}
+        )
         function Set-PortableTestCatalog([object[]]$Models) {
             [IO.File]::WriteAllText($env:EGOIST_PORTABLE_TEST_CATALOG, ($Models | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
         }
-        function New-PortableFixture {
+        function New-PortableFixture([string]$Version = '2.4.0') {
+            [IO.File]::WriteAllText((Join-Path $fixtureProject 'Egoist.Voice.csproj'), "<Project><PropertyGroup><Version>$Version</Version><FileVersion>$Version.0</FileVersion></PropertyGroup></Project>", $utf8)
             $stage = Join-Path $fixtureProject ('artifacts\stage ' + [Guid]::NewGuid().ToString('N') + ' [Русский]')
             New-Item -ItemType Directory -Path $stage -Force | Out-Null
             foreach ($name in @('Egoist.Voice.exe','coreclr.dll')) { [IO.File]::WriteAllText((Join-Path $stage $name), 'Synthetic payload', $utf8) }
@@ -67,6 +75,19 @@ Describe 'Russian quality portable build boundaries' {
         { & $builder @arguments } | Should -Throw '*eight primary and formatting*'
         Test-Path -LiteralPath (Join-Path $arguments.OutputDirectory 'Models') | Should -BeFalse
     }
+    It 'accepts the five v4 descriptors from the published export for version 3.5.0' {
+        Set-PortableTestCatalog -Models $v4Catalog
+        $arguments = New-PortableFixture -Version '3.5.0'
+        { & $builder @arguments } | Should -Throw '*Build model missing: gigaam-v4-rnnt-frontend-v1*'
+    }
+    It 'rejects a v3 ID in the v4 export before copying any model' {
+        $mixed = @(($v4Catalog | ConvertTo-Json) | ConvertFrom-Json)
+        $mixed[4].Id = 'gigaam-v3-e2e-rnnt-tokens-v1'
+        Set-PortableTestCatalog -Models $mixed
+        $arguments = New-PortableFixture -Version '3.5.0'
+        { & $builder @arguments } | Should -Throw '*five GigaAM v4 RNNT assets*'
+        Test-Path -LiteralPath (Join-Path $arguments.OutputDirectory 'Models') | Should -BeFalse
+    }
     It 'rejects a staging path outside its exact project without touching unrelated files' {
         $outside = Join-Path $testRoot 'unrelated'
         New-Item -ItemType Directory -Path $outside | Out-Null
@@ -90,7 +111,7 @@ Describe 'Russian quality portable build boundaries' {
             Test-Path -LiteralPath ($path + '.verified.json') | Should -BeTrue
         }
         Test-Path -LiteralPath (Join-Path $arguments.OutputDirectory 'Models\Licenses\GigaAM-MIT-LICENSE.txt') | Should -BeTrue
-        [IO.File]::ReadAllText((Join-Path $arguments.OutputDirectory 'egoist-voice.portable')) | Should -Be 'gigaam-v3-rnnt-russian-quality-cpu-v3'
+        [IO.File]::ReadAllText((Join-Path $arguments.OutputDirectory 'egoist-voice.portable')) | Should -Be 'gigaam-v3-rnnt-russian-quality-cpu-v4'
         [IO.File]::ReadAllText((Join-Path $arguments.OutputDirectory 'START-HERE.txt')) | Should -Match '8 модельных файлов'
     }
 }

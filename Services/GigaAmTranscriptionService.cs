@@ -456,7 +456,8 @@ public sealed class GigaAmTranscriptionService : ITranscriptionEngine, ISampleTr
 
 internal static class AudioSampleReader
 {
-    internal static IEnumerable<GigaAmAudioChunk> ReadChunks(string path, CancellationToken cancellationToken = default)
+    internal static IEnumerable<GigaAmAudioChunk> ReadChunks(string path,
+        CancellationToken cancellationToken = default, int maxSeconds = GigaAmAudioChunker.DefaultMaxSeconds)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var reader = new AudioFileReader(path);
@@ -465,14 +466,14 @@ internal static class AudioSampleReader
         ISampleProvider provider = reader;
         if (reader.WaveFormat.Channels > 1) provider = new StereoToMonoSampleProvider(provider);
         if (provider.WaveFormat.SampleRate != 16_000) provider = new WdlResamplingSampleProvider(provider, 16_000);
-        foreach (var chunk in ReadChunks(provider, cancellationToken)) yield return chunk;
+        foreach (var chunk in ReadChunks(provider, cancellationToken, maxSeconds)) yield return chunk;
     }
 
     internal static IEnumerable<GigaAmAudioChunk> ReadChunks(ISampleProvider provider,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, int maxSeconds = GigaAmAudioChunker.DefaultMaxSeconds)
     {
         var sampleRate = provider.WaveFormat.SampleRate;
-        var capacity = checked(GigaAmAudioChunker.DefaultMaxSeconds * sampleRate + 1);
+        var capacity = checked(maxSeconds * sampleRate + 1);
         var buffer = new float[capacity];
         var filled = 0;
         var paragraphBefore = false;
@@ -497,7 +498,7 @@ internal static class AudioSampleReader
             // One sample of lookahead distinguishes the final window from a boundary.
             // Reuse the same silence search and overlap as in-memory transcription;
             // the adaptive level is estimated from this bounded window.
-            var split = GigaAmAudioChunker.Split(buffer, sampleRate);
+            var split = GigaAmAudioChunker.Split(buffer, sampleRate, maxSeconds);
             var first = split[0];
             yield return first with { ParagraphBreakBefore = paragraphBefore };
             var nextStart = first.Samples.Length - sampleRate * GigaAmAudioChunker.OverlapMilliseconds / 1000;

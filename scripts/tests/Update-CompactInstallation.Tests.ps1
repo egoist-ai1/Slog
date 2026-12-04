@@ -7,7 +7,7 @@ Describe 'Compact installation transaction boundaries' {
         $testRoot = Join-Path ([IO.Path]::GetFullPath($env:EGOIST_UPGRADE_TEST_WORK)) ('pester-compact-' + [Guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $testRoot | Out-Null
         $utf8 = [Text.UTF8Encoding]::new($false)
-        function New-UpgradeFixture([string]$Version = '2.3.0', [switch]$PrimaryOnly) {
+        function New-UpgradeFixture([string]$Version = '2.3.0', [switch]$PrimaryOnly, [switch]$MixedV4) {
             $fixture = Join-Path $testRoot ([Guid]::NewGuid().ToString('N') + ' [Русский]')
             $stage = Join-Path $fixture 'stage'
             $installed = Join-Path $fixture 'installed'
@@ -20,12 +20,26 @@ Describe 'Compact installation transaction boundaries' {
             if ([version]($Version -split '-', 2)[0] -ge [version]'2.4.0' -and !$PrimaryOnly) {
                 $modelIds += @('gigaam-v3-e2e-rnnt-int8-v1','gigaam-v3-e2e-rnnt-decoder-v1','gigaam-v3-e2e-rnnt-joiner-v1','gigaam-v3-e2e-rnnt-tokens-v1')
             }
+            $v4Sizes = [ordered]@{
+                'gigaam-v4-rnnt-frontend-v1'=456066
+                'gigaam-v4-rnnt-int8-v1'=242532777
+                'gigaam-v4-rnnt-advance-v1'=12753376
+                'gigaam-v4-rnnt-tokens-raw-v1'=10789
+                'gigaam-v4-rnnt-tokens-e2e-v1'=9982
+            }
+            if ([version]($Version -split '-', 2)[0] -ge [version]'3.5.0') { $modelIds = @($v4Sizes.Keys) }
             $models = foreach ($id in $modelIds) {
                 $part = $id
+                $size = $v4Sizes[$id]
+                if ($MixedV4 -and $id -eq 'gigaam-v4-rnnt-tokens-e2e-v1') { $id = 'gigaam-v3-e2e-rnnt-tokens-v1' }
                 $relative = 'Models/Speech/' + $id + '/fixture.bin'
                 $path = Join-Path $stage $relative
                 New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
                 [IO.File]::WriteAllText($path, $part, $utf8)
+                if ($size) {
+                    $fileStream = [IO.File]::OpenWrite($path)
+                    try { $fileStream.SetLength($size) } finally { $fileStream.Dispose() }
+                }
                 [ordered]@{Id=$id;FileName='fixture.bin';SizeBytes=(Get-Item -LiteralPath $path).Length;Sha256=(Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()}
             }
             [IO.File]::WriteAllText((Join-Path $stage 'compact-models.json'), ($models | ConvertTo-Json), $utf8)
@@ -71,6 +85,20 @@ Describe 'Compact installation transaction boundaries' {
             $result.modelAssetCount | Should -Be 8
             Test-Path -LiteralPath $fixture.arguments.WorkDirectory | Should -BeFalse
         }
+    }
+
+    It 'accepts the exact five v4 assets for 3.5.0' {
+        $fixture = New-UpgradeFixture -Version '3.5.0'
+        $upgradeArguments = $fixture.arguments
+        $result = (& $updater @upgradeArguments -PlanOnly) | ConvertFrom-Json
+        $result.modelAssetCount | Should -Be 5
+    }
+
+    It 'rejects a five-asset package with a v3 model mislabeled as version 3.5.0' {
+        $fixture = New-UpgradeFixture -Version '3.5.0' -MixedV4
+        $upgradeArguments = $fixture.arguments
+        { & $updater @upgradeArguments -PlanOnly } | Should -Throw '*Required GigaAM v4 RNNT model asset is missing*'
+        Test-Path -LiteralPath $fixture.arguments.WorkDirectory | Should -BeFalse
     }
 
     It 'rejects a quality package with only the primary four models before creating a transaction' {
@@ -225,6 +253,17 @@ Describe 'Compact installation transaction boundaries' {
         $result.formatterRequired | Should -BeFalse
     }
 
+    It 'restores exact settings and payload in the v4 rollback fixture' {
+        $fixtureWork = Join-Path $testRoot 'v4 rollback work'
+        $receipts = Join-Path $testRoot 'v4 rollback receipts'
+        $result = (& $updater -VerifyRollback -RollbackFixtureVersion '3.5.0' -PreserveSettings -WorkDirectory $fixtureWork -ReceiptDirectory $receipts) | ConvertFrom-Json
+        $result.rollbackVerified | Should -BeTrue
+        $result.modelAssetCount | Should -Be 5
+        $result.formatterRequired | Should -BeTrue
+        $result.speechPreferencePreserved | Should -BeTrue
+        $result.userProcessesTouched | Should -BeFalse
+    }
+
     It 'rejects an invalid punctuation preference before changing payload or creating work' {
         $fixture = New-UpgradeFixture -Version '2.4.0'
         $upgradeArguments = $fixture.arguments
@@ -257,6 +296,20 @@ Describe 'Compact installation transaction boundaries' {
         $state = Get-ReadinessState -Lines @($primary) -ProcessId 7654 -StartedUtc $started -RequireFormatter $false
         $state.Ready | Should -BeTrue
         $state.FormatterReady | Should -BeFalse
+    }
+
+    It 'requires v4 ASR and v4 formatter markers only for version 3.5.0' {
+        $started = [DateTime]::UtcNow.AddSeconds(-5)
+        $fresh = $started.AddSeconds(1).ToString('o')
+        $v3Asr = $fresh + ' [7654] Russian ASR ready: engine=GigaAM v3 RNNT'
+        $v3Formatter = $fresh + ' [7654] Russian formatter ready: engine=GigaAM v3 E2E RNNT'
+        $v4Asr = $fresh + ' [7654] Russian ASR ready: engine=GigaAM v4 RNNT'
+        $v4Formatter = $fresh + ' [7654] Russian formatter ready: engine=GigaAM v4 RNNT'
+        (Get-ReadinessState -Lines @($v4Asr,$v4Formatter) -ProcessId 7654 -StartedUtc $started -RequireFormatter $true -Version '3.5.0').Ready | Should -BeTrue
+        (Get-ReadinessState -Lines @($v3Asr,$v3Formatter) -ProcessId 7654 -StartedUtc $started -RequireFormatter $true -Version '3.5.0').Ready | Should -BeFalse
+        (Get-ReadinessState -Lines @($v4Asr,$v3Formatter) -ProcessId 7654 -StartedUtc $started -RequireFormatter $true -Version '3.5.0').Ready | Should -BeFalse
+        (Get-ReadinessState -Lines @($v3Asr,$v4Formatter) -ProcessId 7654 -StartedUtc $started -RequireFormatter $true -Version '3.5.0').Ready | Should -BeFalse
+        (Get-ReadinessState -Lines @($v4Asr) -ProcessId 7654 -StartedUtc $started -RequireFormatter $false -Version '3.5.0').Ready | Should -BeTrue
     }
 
     It 'rejects stale other-PID wrong-engine and malformed readiness markers' {

@@ -135,6 +135,12 @@ internal interface ITranscriptionEngine : ITranscriptionService
     string EngineName { get; }
 }
 
+internal interface IRussianDualHeadEngine : ITranscriptionEngine, ISampleTranscriptionService
+{
+    Task<(string Raw, string Formatted)> DecodeAsync(
+        float[] samples, bool format, CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// An engine that can decode audio already in memory.
 /// </summary>

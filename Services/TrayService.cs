@@ -123,8 +123,8 @@ public sealed class TrayService : IDisposable
         RefreshSettingsChecks();
 
         _modelStatus = CreateItem(modelManager.AreAllModelsReady
-            ? "GigaAM v3 · готово"
-            : "GigaAM v3 · подготовка…");
+            ? "GigaAM v4 · готово"
+            : "GigaAM v4 · подготовка…");
         _modelStatus.Enabled = false;
         menu.Items.Add(_modelStatus);
 
@@ -646,9 +646,9 @@ public sealed class TrayService : IDisposable
         var failed = progress.Stage == ModelTransferStage.Failed;
         var ready = progress.Stage == ModelTransferStage.Ready && _modelManager.AreAllModelsReady;
         _modelStatus.Text = failed
-            ? "GigaAM v3 · ошибка загрузки"
+            ? "GigaAM v4 · ошибка загрузки"
             : ready
-                ? "GigaAM v3 · готово"
+                ? "GigaAM v4 · готово"
                 : ModelProgressFormatter.Detail(progress);
         _showDownload.Visible = !ready && !failed;
         _retryDownload.Visible = failed;

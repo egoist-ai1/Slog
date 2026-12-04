@@ -11,7 +11,7 @@ public static class ModelProgressFormatter
         if (allModelsReady)
         {
             return new RecognitionModelPresentation(
-                "GigaAM v3 · готов к работе",
+                "GigaAM v4 · готов к работе",
                 IsFailure: false,
                 ShowProgress: false,
                 CanRetry: false);
@@ -28,7 +28,7 @@ public static class ModelProgressFormatter
 
         return new RecognitionModelPresentation(
             progress is null || progress.Stage == ModelTransferStage.Waiting
-                ? "GigaAM v3 · ожидает подготовки"
+                ? "GigaAM v4 · ожидает подготовки"
                 : Detail(progress),
             IsFailure: false,
             ShowProgress: true,

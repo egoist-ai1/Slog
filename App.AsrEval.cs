@@ -51,6 +51,11 @@ public partial class App
             if (encoder is not ("int8" or "fp32")) throw new ArgumentException("EGOIST_EVAL_ENCODER: int8|fp32");
             if (decoding is not ("greedy" or "beam4")) throw new ArgumentException("EGOIST_EVAL_DECODING: greedy|beam4");
             if (output is not ("transcripts" or "aggregate")) throw new ArgumentException("EGOIST_EVAL_OUTPUT: transcripts|aggregate");
+            var profile = (Env("PROFILE") ?? "v3").ToLowerInvariant();
+            if (profile is not ("v3" or "v4"))
+                throw new ArgumentException("EGOIST_EVAL_PROFILE: v3|v4");
+            if (profile == "v4" && (encoder != "int8" || decoding != "greedy"))
+                throw new ArgumentException("Для GigaAM v4 доступны INT8 и greedy.");
             var postProcessor = CreateAsrEvalPostProcessor(postProcessing);
 
             var modelsRoot = Environment.GetEnvironmentVariable("EGOIST_VOICE_MODELS_ROOT") is { Length: > 0 } fromEnv
@@ -71,19 +76,24 @@ public partial class App
                 throw new InvalidDataException("Aggregate evaluation requires a non-empty, labeled corpus.");
 
             using var manager = new ModelManager(
-                ModelCatalog.CreateRussianQualityModels(), modelsRoot, allowDownload: false);
-            using var primary = new GigaAmTranscriptionService(manager, inferenceThreads: threads)
-            {
-                EncoderPathOverride = encoderOverride,
-                DecodingMethodOverride = decoding == "beam4" ? "modified_beam_search" : null
-            };
-            using var service = new RussianSpeechQualityService(
-                primary, GigaAmTranscriptionService.CreateFormattingEngine(manager, 4));
+                profile == "v4" ? GigaAmV4Models.Create() : ModelCatalog.CreateRussianQualityModels(),
+                modelsRoot, allowDownload: false);
+            ITranscriptionEngine primary = profile == "v4"
+                ? new GigaAmV4TranscriptionService(manager, threads)
+                : new GigaAmTranscriptionService(manager, inferenceThreads: threads)
+                {
+                    EncoderPathOverride = encoderOverride,
+                    DecodingMethodOverride = decoding == "beam4" ? "modified_beam_search" : null
+                };
+            using var service = primary is IRussianDualHeadEngine dualHead
+                ? new RussianSpeechQualityService(dualHead)
+                : new RussianSpeechQualityService(primary, GigaAmTranscriptionService.CreateFormattingEngine(manager, 4));
             service.FormatSpeechPunctuation = !plainOnly;
             await service.WarmUpAsync(null, CancellationToken.None);
             var gainFactor = Math.Pow(10, gainDb / 20d);
             var results = new SortedDictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
             var aggregate = new AsrEvalAggregate();
+            var groups = new SortedDictionary<string, AsrEvalAggregate>(StringComparer.Ordinal);
             foreach (var entry in references)
             {
                 var samples = await Task.Run(() => AudioSampleReader.ReadMono16Khz(Path.Combine(corpusDirectory, entry.Audio)));
@@ -141,8 +151,16 @@ public partial class App
 
                 if (aggregateOnly)
                 {
-                    aggregate.Add(entry.Text!, plain, result.Text, text, elapsedMs, pipelineMs,
-                        result.AudioFormatting == AudioFormattingStatus.Unavailable);
+                    var formattingUnavailable = result.AudioFormatting == AudioFormattingStatus.Unavailable;
+                    aggregate.Add(entry.Text!, plain, result.Text, text, elapsedMs, pipelineMs, formattingUnavailable);
+                    // Ключи групп взяты из фиксированного профиля, имена файлов и идентификаторы не выходят в отчёт.
+                    var category = entry.Audio.Split('/', '\\')[0].ToLowerInvariant();
+                    if (category is "ru-clean" or "ru-commands" or "ru-en-mixed" or "ru-fast" or "ru-numbers")
+                    {
+                        if (!groups.TryGetValue(category, out var group))
+                            groups.Add(category, group = new AsrEvalAggregate());
+                        group.Add(entry.Text!, plain, result.Text, text, elapsedMs, pipelineMs, formattingUnavailable);
+                    }
                     continue;
                 }
 
@@ -170,14 +188,16 @@ public partial class App
                         encoder,
                         decoding,
                         primaryThreads = threads,
-                        formattingThreads = 4,
+                        formattingThreads = profile == "v3" ? 4 : (int?)null,
+                        profile,
                         gainDb,
                         normalizeTarget,
                         normalizeMaxGainDb,
                         normalizeOnlyBelowDb,
                         tailMs
                     },
-                    summary = aggregate.Summary()
+                    summary = aggregate.Summary(),
+                    groups = groups.ToDictionary(group => group.Key, group => group.Value.Summary())
                 }, AsrEvalJson)
                 : JsonSerializer.Serialize(results, AsrEvalJson);
             File.WriteAllText(outputPath, report, new UTF8Encoding(false));
@@ -256,6 +276,11 @@ public partial class App
         private readonly List<TimeSpan> _decodeLatencies = [];
         private readonly List<TimeSpan> _pipelineLatencies = [];
         private int _formattingUnavailable;
+        private int _numericClips;
+        private int _sameNumericGroups;
+        private int _sameValuesWrittenAsDigits;
+        private int _sameRawNumericGroups;
+        private int _sameWrittenDigitsIgnoringSpaces;
 
         internal void Add(string reference, string plain, string recognized, string final,
             double decodeMs, double pipelineMs, bool formattingUnavailable)
@@ -266,7 +291,27 @@ public partial class App
             _decodeLatencies.Add(TimeSpan.FromMilliseconds(decodeMs));
             _pipelineLatencies.Add(TimeSpan.FromMilliseconds(pipelineMs));
             if (formattingUnavailable) _formattingUnavailable++;
+
+            var expectedNumbers = DigitGroups(RussianNumberNormalizer.Normalize(reference));
+            if (expectedNumbers.Length > 0)
+            {
+                _numericClips++;
+                if (expectedNumbers.SequenceEqual(DigitGroups(RussianNumberNormalizer.Normalize(final))))
+                    _sameNumericGroups++;
+                var finalDigits = DigitGroups(final);
+                if (expectedNumbers.SequenceEqual(finalDigits))
+                    _sameValuesWrittenAsDigits++;
+                if (expectedNumbers.SequenceEqual(DigitGroups(RussianNumberNormalizer.Normalize(plain))))
+                    _sameRawNumericGroups++;
+                if (string.Concat(expectedNumbers) == string.Concat(finalDigits))
+                    _sameWrittenDigitsIgnoringSpaces++;
+            }
         }
+
+        private static string[] DigitGroups(string text) =>
+            System.Text.RegularExpressions.Regex.Matches(text, "[0-9]+")
+                .Select(match => match.Value)
+                .ToArray();
 
         // В объекте отчёта отсутствуют строки записей, имена файлов и идентификаторы корпуса.
         internal object Summary() => new
@@ -276,6 +321,11 @@ public partial class App
             recognized = _recognized,
             final = _final,
             formattingUnavailableClips = _formattingUnavailable,
+            numericClips = _numericClips,
+            sameNumericGroups = _sameNumericGroups,
+            sameValuesWrittenAsDigits = _sameValuesWrittenAsDigits,
+            sameRawNumericGroups = _sameRawNumericGroups,
+            sameWrittenDigitsIgnoringSpaces = _sameWrittenDigitsIgnoringSpaces,
             decodeP50Ms = LatencyStatistics.Median(_decodeLatencies).TotalMilliseconds,
             decodeP95Ms = LatencyStatistics.Percentile(_decodeLatencies, 0.95).TotalMilliseconds,
             pipelineP50Ms = LatencyStatistics.Median(_pipelineLatencies).TotalMilliseconds,

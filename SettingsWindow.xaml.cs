@@ -186,7 +186,7 @@ public partial class SettingsWindow : Window
         var rows = new List<ReadinessRow>
         {
             new("mic", "Микрофон", "Устройство недоступно. Выберите другое в разделе «Аудио».", true, false, "Выбрать"),
-            new("models", "Распознавание", "GigaAM v3 · ядро · не удалось скачать", true, false, "Подробнее"),
+            new("models", "Распознавание", "GigaAM v4 · ядро · не удалось скачать", true, false, "Подробнее"),
             new("key", "Кнопка запуска", "Mouse 5 · запасная. Кнопка занята другой программой.", true, false, "Изменить"),
             new("autostart", "Автозапуск", "Выключен: после перезагрузки Слог не запустится сам", false, true, "Включить")
         };
@@ -219,7 +219,7 @@ public partial class SettingsWindow : Window
         UpdateRecognitionModelState(
             allModelsReady: false,
             new ModelTransferProgress(
-                "GigaAM v3 · ядро",
+                "GigaAM v4 · ядро",
                 1,
                 5,
                 ModelTransferStage.Failed,
@@ -342,6 +342,10 @@ public partial class SettingsWindow : Window
             LoadTextSettings(settings);
             SpeechPunctuationCheck.IsChecked = settings.FormatSpeechPunctuation;
             UnloadIdleFormatterCheck.IsChecked = settings.UnloadFormatterOnIdle;
+            var legacyFormattingControls = _mainWindow.CanUnloadSpeechFormatter
+                ? Visibility.Visible : Visibility.Collapsed;
+            UnloadIdleFormatterCheck.Visibility = UnloadIdleFormatterHint.Visibility = legacyFormattingControls;
+            NumbersCheck.Visibility = NumbersHint.Visibility = legacyFormattingControls;
             UnloadIdleFormatterCheck.IsEnabled = settings.FormatSpeechPunctuation;
             NumbersCheck.IsEnabled = VoiceCommandsCheck.IsEnabled =
                 !settings.PreserveSpokenWords;
@@ -1069,9 +1073,9 @@ public partial class SettingsWindow : Window
     {
         var text = presentation.StatusText;
         if (VoiceRuntimeProfile.IsPortable && allModelsReady)
-            text = "GigaAM v3 · русский · словарь · готово без сети";
+            text = "GigaAM v4 · русский и английский · готово без сети";
         if (allModelsReady && _mainWindow.IsFormattingParked)
-            text = "GigaAM v3 · речь в памяти · пунктуация выгружена до следующей диктовки";
+            text = "Речь в памяти · пунктуация выгружена до следующей диктовки";
         if (VoiceRuntimeProfile.IsPortable && _mainWindow.IsSpeechFormattingUnavailable)
             text = "Речь готова · оформление недоступно";
         return text;
@@ -1166,6 +1170,11 @@ public partial class SettingsWindow : Window
     {
         var ramMb = Math.Round(Environment.WorkingSet / (1024d * 1024d));
         var primaryState = _mainWindow.IsPrimaryEngineLoaded ? "в памяти" : "выгружена";
+        if (!_mainWindow.CanUnloadSpeechFormatter)
+        {
+            MemoryUsageText.Text = $"Память процесса: ~{ramMb:0} МБ · модель: {primaryState}";
+            return;
+        }
         var formatterState = _mainWindow.IsFormattingEngineLoaded
             ? "в памяти"
             : _mainWindow.IsFormattingParked

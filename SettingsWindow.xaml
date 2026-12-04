@@ -712,14 +712,14 @@
                                 <StackPanel>
                                     <TextBlock Text="Распознавание и вставка" Style="{StaticResource SectionTitle}" />
                                     <CheckBox x:Name="SpeechPunctuationCheck" Content="Пунктуация по речи" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
-                                    <TextBlock Text="Дополнительная модель расставляет знаки препинания и заглавные буквы; дословный текст вставляется целиком в совместимое поле."
+                                    <TextBlock Text="Модель расставляет знаки препинания и заглавные буквы по речи. Числа пишутся цифрами."
                                                Style="{StaticResource Hint}" Margin="24,-2,0,4" TextWrapping="Wrap" />
-                                    <CheckBox x:Name="UnloadIdleFormatterCheck" Content="Выгружать модель пунктуации при простое (экономит ~420 МБ)"
+                                    <CheckBox x:Name="UnloadIdleFormatterCheck" Content="Выгружать модель пунктуации при простое"
                                               Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" Margin="20,4,0,2" />
-                                    <TextBlock Text="Освобождает память через 3 минуты без записей и автоматически возвращает модель при начале следующей диктовки."
+                                    <TextBlock x:Name="UnloadIdleFormatterHint" Text="Освобождает память через 3 минуты без записей и автоматически возвращает модель при начале следующей диктовки."
                                                Style="{StaticResource Hint}" Margin="44,-2,0,6" TextWrapping="Wrap" />
                                     <CheckBox x:Name="NumbersCheck" Content="Преобразовывать числа в цифры" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
-                                    <TextBlock Text="«двадцать пять» превращается в 25" Style="{StaticResource Hint}" Margin="24,-2,0,4" />
+                                    <TextBlock x:Name="NumbersHint" Text="«двадцать пять» превращается в 25" Style="{StaticResource Hint}" Margin="24,-2,0,4" />
                                     <CheckBox x:Name="VoiceCommandsCheck" Content="Выполнять голосовые команды" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
                                 </StackPanel>
                             </Border>
@@ -760,7 +760,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="Модели распознавания" Style="{StaticResource SectionTitle}" />
-                                        <TextBlock x:Name="RecognitionModelStatusText" Text="GigaAM v3"
+                                        <TextBlock x:Name="RecognitionModelStatusText" Text="GigaAM v4"
                                                    Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
                                         <TextBlock x:Name="MemoryUsageText" Text="Память процесса: измерение…"
                                                    Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap" />

@@ -106,7 +106,8 @@ public sealed class ReleaseContractTests
         Assert.DoesNotContain("Copy-Item", runner, StringComparison.OrdinalIgnoreCase);
 
         var app = File.ReadAllText(Path.Combine(root, "App.xaml.cs"));
-        Assert.Contains("allowModelDownload: false", app, StringComparison.Ordinal);
+        Assert.Contains("using var service = CreateLegacyCorpusTranscription(enableContextualBias)", app, StringComparison.Ordinal);
+        Assert.Contains("new ModelManager(ModelCatalog.CreateRussianQualityModels(), allowDownload: false)", app, StringComparison.Ordinal);
         Assert.Contains("AppLog.SuppressSensitiveData()", app, StringComparison.Ordinal);
     }
 

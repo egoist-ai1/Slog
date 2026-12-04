@@ -22,8 +22,8 @@ public static class VoiceRuntimeProfile
         : IsPortable
         ? Path.Combine(AppContext.BaseDirectory, "Models")
         : Path.Combine(DataRoot, "Models");
-    // Слог 3.3: интерактивная диктовка всегда идёт через GigaAM v3 + E2E.
-    public static IReadOnlyList<ModelDescriptor> Models => ModelCatalog.CreateRussianQualityModels();
-    public static string Label => IsPortable ? "Русская речь · GigaAM v3 · офлайн" : "Полная версия · GigaAM v3";
-    public static ITranscriptionService CreateTranscription(IModelManager manager) => new RussianSpeechQualityService(manager);
+    public static IReadOnlyList<ModelDescriptor> Models => GigaAmV4Models.Create();
+    public static string Label => IsPortable ? "Русский и английский · GigaAM v4 · офлайн" : "Полная версия · GigaAM v4";
+    public static ITranscriptionService CreateTranscription(IModelManager manager) =>
+        new RussianSpeechQualityService(new GigaAmV4TranscriptionService(manager));
 }

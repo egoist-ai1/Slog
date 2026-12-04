@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Runtime;
 using Egoist.Voice.Core;
 
@@ -8,7 +8,7 @@ namespace Egoist.Voice.Services;
 public sealed class RussianSpeechQualityService : ITranscriptionService, ISampleTranscriptionService
 {
     private readonly ITranscriptionEngine _primary;
-    private readonly ITranscriptionEngine _formatter;
+    private readonly ITranscriptionEngine? _formatter;
     private readonly SemaphoreSlim _operation = new(1, 1);
     private readonly Func<long> _ticks;
     private long _retryFormattingAfter;
@@ -27,6 +27,8 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
     public bool FormattingAvailable => !_disposed && _formattingReady;
     public bool FormattingParked => !_disposed && _formattingParked && FormatSpeechPunctuation && !_formattingReady;
     public bool PrimaryAvailable => !_disposed && _primaryReady;
+    public bool CanUnloadFormatter => _formatter is IReleasableTranscriptionEngine;
+    private int MaxChunkSeconds => _formatter is null ? GigaAmV4Models.MaxChunkSeconds : GigaAmAudioChunker.DefaultMaxSeconds;
 
     internal async Task<string?> TryPreviewAsync(float[] samples, CancellationToken cancellationToken)
     {
@@ -52,6 +54,12 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
         : this(new GigaAmTranscriptionService(manager, inferenceThreads: 4),
             GigaAmTranscriptionService.CreateFormattingEngine(manager, 4))
     {
+    }
+
+    internal RussianSpeechQualityService(IRussianDualHeadEngine engine)
+    {
+        _primary = engine;
+        _ticks = () => Environment.TickCount64;
     }
 
     internal RussianSpeechQualityService(
@@ -80,6 +88,15 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
     private async Task WarmUpCoreAsync(IProgress<ModelProgress>? progress, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_formatter is null)
+        {
+            await _primary.WarmUpAsync(progress, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _primaryReady = true;
+            _formattingReady = true;
+            return;
+        }
         // Both models load at once: they use separate native contexts and the formatter's own
         // failures are absorbed by EnsureFormattingAsync, so the primary result is never delayed
         // by, or lost to, the formatter.
@@ -154,7 +171,7 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
         try
         {
             progress?.Report(new ModelProgress("Готовлю оформление речи", null));
-            await _formatter.WarmUpAsync(null, cancellationToken).ConfigureAwait(false);
+            await _formatter!.WarmUpAsync(null, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             _formattingReady = true;
             _formattingParked = false;
@@ -185,7 +202,7 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
             ObjectDisposedException.ThrowIf(_disposed, this);
             // Even a fully warm engine must not do long-audio chunk planning on the WPF dispatcher.
             var planStart = elapsed.Elapsed;
-            var chunks = await Task.Run(() => GigaAmAudioChunker.Split(QuietSpeechNormalizer.Apply(samples), sampleRate), cancellationToken)
+            var chunks = await Task.Run(() => GigaAmAudioChunker.Split(QuietSpeechNormalizer.Apply(samples), sampleRate, MaxChunkSeconds), cancellationToken)
                 .ConfigureAwait(false);
             var planMs = (elapsed.Elapsed - planStart).TotalMilliseconds;
             var decoded = new List<DecodedAudioChunk>(chunks.Count);
@@ -225,7 +242,7 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
             var text = await Task.Run(async () =>
             {
                 var decoded = new List<DecodedAudioChunk>();
-                foreach (var chunk in AudioSampleReader.ReadChunks(audioPath, cancellationToken))
+                foreach (var chunk in AudioSampleReader.ReadChunks(audioPath, cancellationToken, MaxChunkSeconds))
                 {
                     progress?.Report(new ModelProgress("Распознаю и оформляю", null));
                     var value = await DecodeChunkAsync(QuietSpeechNormalizer.Apply(GigaAmTranscriptionService.GetEngineSamples(chunk.Samples)), format, cancellationToken)
@@ -279,12 +296,20 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
     {
         cancellationToken.ThrowIfCancellationRequested();
         var chunkStart = Stopwatch.GetTimestamp();
+        if (_primary is IRussianDualHeadEngine dualHead)
+        {
+            var result = await dualHead.DecodeAsync(samples, format, cancellationToken).ConfigureAwait(false);
+            if (timings is not null) timings.PrimaryMs += Stopwatch.GetElapsedTime(chunkStart).TotalMilliseconds;
+            cancellationToken.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return FormatDualHead(result.Raw, result.Formatted, format);
+        }
         // The formatter decodes the same samples concurrently with the primary engine: each engine
         // serializes on its own decode lock, so only wall-clock time changes, not the result.
         var primaryTask = ((ISampleTranscriptionService)_primary)
             .TranscribeSamplesAsync(samples, 16_000, cancellationToken);
         var formatterTask = format && _formattingReady
-            ? ((ISampleTranscriptionService)_formatter).TranscribeSamplesAsync(samples, 16_000, cancellationToken)
+            ? ((ISampleTranscriptionService)_formatter!).TranscribeSamplesAsync(samples, 16_000, cancellationToken)
             : null;
         TranscriptionResult primary;
         try
@@ -329,6 +354,22 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
         }
     }
 
+    private static string FormatDualHead(string raw, string formatted, bool format)
+    {
+        var rawWithDigits = RussianNumberNormalizer.Normalize(raw);
+        if (!format || string.IsNullOrWhiteSpace(formatted)) return rawWithDigits;
+
+        var formattedWithDigits = RussianNumberNormalizer.Normalize(formatted);
+        var rawDigits = new string(rawWithDigits.Where(char.IsAsciiDigit).ToArray());
+        if (rawDigits.Length == 0 || rawDigits.AsSpan().SequenceEqual(
+                formattedWithDigits.Where(char.IsAsciiDigit).ToArray()))
+            return formattedWithDigits;
+
+        // При расхождении в цифрах сохраняем числительные из дословного выхода и знаки по аудио.
+        var composed = AudioTranscriptComposer.Compose(raw, formatted);
+        return RussianNumberNormalizer.Normalize(AudioConfirmedNameFormatter.Apply(composed, formatted));
+    }
+
     /// <summary>Waits for a result that will not be used so its exception is never left unobserved.</summary>
     private static async Task ObserveAsync(Task task)
     {
@@ -351,7 +392,7 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
         _primaryReady = false;
         // Each engine guards its own native context against an in-flight decode and warm-up.
         _primary.Dispose();
-        _formatter.Dispose();
+        _formatter?.Dispose();
         // Waiters may still release this semaphore after cancellation during native decoding.
         // It has no native wait handle, so leave it alive until the service is collected.
     }

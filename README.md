@@ -12,7 +12,7 @@
 
 ## Что внутри
 
-- **GigaAM v3** (Сбер) — модель, обученная именно на русской речи. Слова считывает plain RNNT, а пунктуацию и регистр определяет вторая модель по самому звуку. Работает на процессоре, видеокарта не нужна.
+- **GigaAM v4** (Сбер) распознаёт русский и английский на процессоре. Общий энкодер обрабатывает звук для дословного выхода и выхода с пунктуацией. Числа пишутся цифрами.
 - **Модель всегда готова.** Она загружена в память с запуска, поэтому между нажатием и началом записи нет ожидания, а распознавание фразы занимает около 140 мс.
 - **Тихая речь.** Очень тихие записи (пик ниже −24 дБ) поднимаются одним статическим коэффициентом перед распознаванием: слабые согласные и окончания перестают теряться. Обычная громкость не затрагивается.
 - **Начало и конец фразы.** Запись начинается за 0,5 с до нажатия (звук уже копится в буфере), а после отпускания продолжается, пока затухает речь: от 0,25 до 0,9 с. Первое и последнее слово не обрезаются.
@@ -69,7 +69,7 @@ pwsh .\scripts\Build-CompactPortable.ps1 -OutputDirectory .\artifacts\slog-3.2.0
 pwsh .\scripts\Build-CompactInstaller.ps1 -StagingDirectory .\artifacts\slog-3.2.0\portable -Build
 ```
 
-Для portable-сборки нужны восемь файлов весов GigaAM v3 (650 090 519 байт) в `artifacts/models/Speech/` (или путь через `-InstalledModelsRoot`). Скрипт проверяет размер и хеши и ничего не скачивает.
+Для portable-сборки 3.5.0 нужны пять файлов GigaAM v4 (255 762 990 байт) в `artifacts/models/Speech/` или в каталоге через `-InstalledModelsRoot`. Точные пути и хеши определяет `Core/GigaAmV4Models.cs`.
 
 Сравнение конфигураций распознавания на своих записях: `Egoist.Voice.exe --asr-eval <папка корпуса> <out.json>` и `scripts/eval-asr.py`.
 
@@ -79,4 +79,4 @@ pwsh .\scripts\Build-CompactInstaller.ps1 -StagingDirectory .\artifacts\slog-3.2
 
 ## Лицензии
 
-Код: [MIT](LICENSE). Модель GigaAM v3 (SberDevices): MIT, [текст](docs/models/GigaAM-LICENSE.txt). Остальное: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Код: [MIT](LICENSE). Лицензия GigaAM v4 (SberDevices) — [MIT](docs/models/GigaAM-v4-LICENSE.txt). Остальное: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

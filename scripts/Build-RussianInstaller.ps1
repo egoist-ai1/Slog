@@ -31,13 +31,23 @@ foreach ($inputPath in $inputPaths) {
 $version = [string]$projectXml.Project.PropertyGroup.Version
 $fileVersion = [string]$projectXml.Project.PropertyGroup.FileVersion
 if ($version -notmatch '^\d+\.\d+\.\d+(?:-[a-z0-9.]+)?$' -or $fileVersion -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw 'Invalid project version.' }
+$usesGigaAmV4 = [version]($version -split '-', 2)[0] -ge [version]'3.5.0'
+if ($usesGigaAmV4) {
+    $modelAssetCount = 5
+    $modelAssetBytes = 255762990
+    $modelDescription = 'GigaAM v4 RNNT INT8: 5 модельных файлов и .NET включены. Настройки находятся в Data рядом с приложением.'
+} else {
+    $modelAssetCount = 8
+    $modelAssetBytes = 650090519
+    $modelDescription = 'GigaAM v3: 8 модельных файлов (plain RNNT INT8 + E2E RNNT INT8) и .NET включены. Настройки находятся в Data рядом с приложением.'
+}
 $compiler = Join-Path $env:USERPROFILE '.nuget\packages\dotnet-innosetup\6.2.1\tools\is\ISCC.exe'
 $bootstrapCompiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 foreach ($toolPath in @($compiler, $bootstrapCompiler)) {
     if (!(Test-Path -LiteralPath $toolPath -PathType Leaf)) { throw 'Pinned installer compiler is missing.' }
 }
 if (!$Build) {
-    [ordered]@{ planOnly=$true; version=$version; output=$output; work=$work; includeTextEditor=[bool]$IncludeTextEditor; modelAssetCount=8; modelAssetBytes=650090519; formatSpeechPunctuation=$true; scope='Offline Russian quality GigaAM; optional Qwen; package only, no installation or downloads' } | ConvertTo-Json
+    [ordered]@{ planOnly=$true; version=$version; output=$output; work=$work; includeTextEditor=[bool]$IncludeTextEditor; modelAssetCount=$modelAssetCount; modelAssetBytes=$modelAssetBytes; formatSpeechPunctuation=$true; scope='Offline Russian quality GigaAM; optional Qwen; package only, no installation or downloads' } | ConvertTo-Json
     return
 }
 function Assert-FileHash([string]$Path, [string]$Sha256, [long]$Bytes = -1) {
@@ -95,11 +105,11 @@ function Get-RussianInstallerConfiguration {
 $defaults = Get-RussianInstallerConfiguration | ConvertTo-Json -Compress
 $defaultsPath = Join-Path $work 'dictation-defaults.json'
 [IO.File]::WriteAllText($defaultsPath, $defaults, $utf8)
-[IO.File]::WriteAllText((Join-Path $stage 'START-HERE.txt'), @'
+[IO.File]::WriteAllText((Join-Path $stage 'START-HERE.txt'), @"
 Egoist Voice — русская диктовка, офлайн
 
 Закройте прежний Voice через трей. Запустите Egoist.Voice.exe.
-GigaAM v3: 8 модельных файлов (plain RNNT INT8 + E2E RNNT INT8) и .NET включены. Настройки находятся в Data рядом с приложением.
+$modelDescription
 Обычная сборка не включает Qwen; её можно добавить отдельным параметром сборки.
 По умолчанию сохраняются произнесённые слова; пунктуация и регистр определяются по аудио.
 Известные английские названия уточняются только при подтверждении аудиораспознавателем.
@@ -112,7 +122,7 @@ GigaAM v3: 8 модельных файлов (plain RNNT INT8 + E2E RNNT INT8) �
 Доступная память и место на диске остаются физическими ограничениями.
 Whisper и движок перевода не входят.
 Это неподписанная локальная сборка. Установка на чистой Windows требует отдельной проверки.
-'@, $utf8)
+"@, $utf8)
 $files = @(Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object {
     $relative = [IO.Path]::GetRelativePath($stage, $_.FullName).Replace('\', '/')
     if ($relative -match '(^|/)(Data|Logs|Backups|\.\.)(/|$)|\.(wav|aac|mp3|log)$' -or $relative -match '[":;\r\n{}]' -or $_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Private or unsafe staging entry.' }
@@ -122,7 +132,7 @@ $sourceRevision = (& git -C $project rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Could not bind source revision.' }
 $sourceDirty = [bool](@(& git -C $project status --porcelain).Count)
 if ($sourceDirty) { throw 'Freeze and commit the reviewed release source before packaging.' }
-$manifest = [ordered]@{ schemaVersion=1; version=$version; sourceDirty=$sourceDirty; fileVersion=$fileVersion; sourceRevision=$sourceRevision; modelAssetCount=8; modelAssetBytes=650090519; formatSpeechPunctuation=$true; fileCount=$files.Count; unpackedBytes=($files | Measure-Object bytes -Sum).Sum; files=$files; defaults=[ordered]@{ path='Data/dictation.json'; sha256=(Get-FileHash -LiteralPath $defaultsPath).Hash.ToLowerInvariant(); preserveOnUpgrade=$true; preserveOnUninstall=$true } }
+$manifest = [ordered]@{ schemaVersion=1; version=$version; sourceDirty=$sourceDirty; fileVersion=$fileVersion; sourceRevision=$sourceRevision; modelAssetCount=$modelAssetCount; modelAssetBytes=$modelAssetBytes; formatSpeechPunctuation=$true; fileCount=$files.Count; unpackedBytes=($files | Measure-Object bytes -Sum).Sum; files=$files; defaults=[ordered]@{ path='Data/dictation.json'; sha256=(Get-FileHash -LiteralPath $defaultsPath).Hash.ToLowerInvariant(); preserveOnUpgrade=$true; preserveOnUninstall=$true } }
 [IO.File]::WriteAllText((Join-Path $output 'russian-payload.manifest.json'), ($manifest | ConvertTo-Json -Depth 6), $utf8)
 [IO.File]::WriteAllText((Join-Path $output 'portable-stage.manifest.json'), ($manifest | ConvertTo-Json -Depth 6), $utf8)
 $include = Join-Path $work 'russian-payload.iss'

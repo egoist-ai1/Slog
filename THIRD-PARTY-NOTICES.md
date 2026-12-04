@@ -20,7 +20,15 @@ https://huggingface.co/Qwen/Qwen3-4B-GGUF/tree/bc640142c66e1fdd12af0bd68f4044545
 
 ## Речевые модели (входят в установщик)
 
-### GigaAM v3 — основной русский движок
+### GigaAM v4 — распознавание речи в Compact 3.5.0
+
+GigaAM v4 RNN-T распознаёт русский и английский. Веса SberDevices распространяются под MIT. Набор INT8 собран из аудиопрепроцессора, общего энкодера, декодера и двух словарей. Слог запускает графы на CPU в ONNX Runtime 1.27.0 через Microsoft.ML.OnnxRuntime.Managed (MIT).
+
+- Веса модели и лицензия: https://huggingface.co/ai-sage/GigaAM-v4
+- Закреплённый экспорт ONNX и словари: https://huggingface.co/ai-babai/gigaam-v4-onnx/tree/b383b237364db47ff2e0682cde51be5396c97b7b
+- Текст MIT для весов: `docs/models/GigaAM-v4-LICENSE.txt` в репозитории, `Models/Licenses/GigaAM-v4-MIT-LICENSE.txt` в Compact.
+
+### GigaAM v3 — прежний профиль и исторический стенд
 
 - Автор: Salute Developers (СберБанк)
 - Источник: https://github.com/salute-developers/GigaAM

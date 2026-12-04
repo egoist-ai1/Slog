@@ -1,0 +1,126 @@
+using System.Diagnostics;
+using Egoist.Voice.Core;
+
+namespace Egoist.Voice.Services;
+
+internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, int threads = 4) : IRussianDualHeadEngine
+{
+    private readonly SemaphoreSlim _initialization = new(1, 1);
+    private readonly object _inferenceLock = new();
+    private GigaAmV4Inference? _inference;
+    private volatile bool _disposed;
+
+    public string EngineName => GigaAmV4Models.EngineName;
+
+    public async Task WarmUpAsync(IProgress<ModelProgress>? progress, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (Volatile.Read(ref _inference) is not null) return;
+
+        await _initialization.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (Volatile.Read(ref _inference) is not null) return;
+            var paths = new Dictionary<ModelDescriptor, string>();
+            foreach (var model in GigaAmV4Models.Create())
+            {
+                var modelProgress = progress is null ? null : new Progress<ModelTransferProgress>(
+                    value => progress.Report(new ModelProgress(value.ModelName, value.OverallPercentage)));
+                paths.Add(model, await modelManager.EnsureModelAsync(model, modelProgress, cancellationToken)
+                    .ConfigureAwait(false));
+            }
+            await Task.Run(() => Initialize(paths, cancellationToken), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _initialization.Release();
+        }
+    }
+
+    private void Initialize(Dictionary<ModelDescriptor, string> paths, CancellationToken cancellationToken)
+    {
+        var inference = new GigaAmV4Inference(paths[GigaAmV4Models.Frontend], paths[GigaAmV4Models.Encoder],
+            paths[GigaAmV4Models.Decoder], paths[GigaAmV4Models.RawVocabulary], paths[GigaAmV4Models.FormattedVocabulary], threads);
+        try
+        {
+            // Негромкий синтетический сигнал прогревает все три графа без доступа к микрофону.
+            var probe = new float[1600];
+            for (var index = 0; index < probe.Length; index++) probe[index] = 0.03f * MathF.Sin(index * 0.16f);
+            _ = inference.Decode(probe, includeFormatting: true, cancellationToken);
+            lock (_inferenceLock)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                Volatile.Write(ref _inference, inference);
+            }
+        }
+        catch
+        {
+            inference.Dispose();
+            throw;
+        }
+        AppLog.Write($"Russian ASR ready: engine={EngineName}");
+        AppLog.Write($"Russian formatter ready: engine={EngineName}");
+    }
+
+    public Task<(string Raw, string Formatted)> DecodeAsync(
+        float[] samples, bool format, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        lock (_inferenceLock)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var inference = _inference ?? throw new InvalidOperationException("Модель GigaAM v4 ещё не готова.");
+            return inference.Decode(samples, format, cancellationToken);
+        }
+    }, cancellationToken);
+
+    public async Task<TranscriptionResult> TranscribeSamplesAsync(
+        float[] samples, int sampleRate, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(samples);
+        if (sampleRate != RussianAsrProfile.SampleRate)
+            throw new ArgumentException("Ожидается 16000 Гц.", nameof(sampleRate));
+        var started = Stopwatch.StartNew();
+        await WarmUpAsync(null, cancellationToken).ConfigureAwait(false);
+        var chunks = GigaAmAudioChunker.Split(samples, sampleRate, GigaAmV4Models.MaxChunkSeconds);
+        var decoded = await DecodeRawAsync(chunks, cancellationToken).ConfigureAwait(false);
+        return new TranscriptionResult(decoded, started.Elapsed);
+    }
+
+    public async Task<TranscriptionResult> TranscribeAsync(
+        string audioPath, IProgress<ModelProgress>? progress, CancellationToken cancellationToken)
+    {
+        var started = Stopwatch.StartNew();
+        await WarmUpAsync(progress, cancellationToken).ConfigureAwait(false);
+        var decoded = await Task.Run(() => DecodeRawAsync(AudioSampleReader.ReadChunks(audioPath, cancellationToken, GigaAmV4Models.MaxChunkSeconds),
+            cancellationToken), cancellationToken).ConfigureAwait(false);
+        return new TranscriptionResult(decoded, started.Elapsed);
+    }
+
+    private async Task<string> DecodeRawAsync(IEnumerable<GigaAmAudioChunk> chunks, CancellationToken cancellationToken)
+    {
+        var decoded = new List<DecodedAudioChunk>();
+        foreach (var chunk in chunks)
+        {
+            var result = await DecodeAsync(GigaAmTranscriptionService.GetEngineSamples(chunk.Samples),
+                format: false, cancellationToken).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(result.Raw))
+                decoded.Add(new DecodedAudioChunk(result.Raw, chunk.ParagraphBreakBefore));
+        }
+        return TranscriptChunkJoiner.Join(decoded);
+    }
+
+    public void Dispose()
+    {
+        lock (_inferenceLock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _inference?.Dispose();
+            _inference = null;
+        }
+    }
+}

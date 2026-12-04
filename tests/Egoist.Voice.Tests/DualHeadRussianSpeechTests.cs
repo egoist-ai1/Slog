@@ -1,0 +1,113 @@
+using Egoist.Voice.Services;
+
+namespace Egoist.Voice.Tests;
+
+public sealed class DualHeadRussianSpeechTests
+{
+    [Theory]
+    [InlineData(true, "Проверь Docker.", AudioFormattingStatus.Completed)]
+    [InlineData(false, "проверь docker", AudioFormattingStatus.NotRequested)]
+    public async Task Shared_engine_decodes_once_and_respects_audio_formatting(
+        bool format, string expected, AudioFormattingStatus formatting)
+    {
+        var engine = new FakeDualHeadEngine();
+        using var service = new RussianSpeechQualityService(engine) { FormatSpeechPunctuation = format };
+
+        var result = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
+
+        Assert.Equal(expected, result.Text);
+        Assert.Equal(formatting, result.AudioFormatting);
+        Assert.Equal(1, engine.DecodeCalls);
+        Assert.Equal(format, engine.RequestedFormatting);
+        Assert.False(service.CanUnloadFormatter);
+        Assert.False(await service.UnloadFormatterIfIdleAsync());
+    }
+
+    [Fact]
+    public async Task Empty_formatted_head_preserves_raw_words()
+    {
+        using var service = new RussianSpeechQualityService(new FakeDualHeadEngine { Formatted = "" });
+
+        var result = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
+
+        Assert.Equal("проверь docker", result.Text);
+    }
+
+    [Theory]
+    [InlineData(true, "Закажи 22 билета.")]
+    [InlineData(false, "закажи 22 билета")]
+    public async Task Numbers_are_written_as_digits_in_both_punctuation_modes(bool format, string expected)
+    {
+        using var service = new RussianSpeechQualityService(new FakeDualHeadEngine
+        {
+            Raw = "закажи двадцать два билета",
+            Formatted = "Закажи 22 билета."
+        }) { FormatSpeechPunctuation = format };
+
+        var result = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
+
+        Assert.Equal(expected, result.Text);
+    }
+
+    [Theory]
+    [InlineData("закажи двадцать два билета", "Закажи 23 билета.", "Закажи 22 билета.")]
+    [InlineData("расстояние три целых пять десятых километра", "Расстояние 3,5 км.", "Расстояние 3,5 км.")]
+    [InlineData("код семь семь три ноль", "Код 7730.", "Код 7730.")]
+    public async Task Formatted_reading_keeps_numeric_value_from_raw_when_heads_disagree(
+        string raw, string formatted, string expected)
+    {
+        using var service = new RussianSpeechQualityService(new FakeDualHeadEngine { Raw = raw, Formatted = formatted });
+
+        var result = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
+
+        Assert.Equal(expected, result.Text);
+    }
+
+    [Fact]
+    public async Task Shared_engine_limits_long_dictation_chunks_to_twenty_seconds()
+    {
+        var engine = new FakeDualHeadEngine();
+        using var service = new RussianSpeechQualityService(engine);
+        var samples = new float[16_000 * 41];
+
+        await service.TranscribeSamplesAsync(samples, 16_000, CancellationToken.None);
+
+        Assert.True(engine.DecodeCalls >= 3);
+        Assert.InRange(engine.LargestChunk, 1, 16_000 * 20);
+    }
+
+    private static float[] Samples() =>
+        Enumerable.Range(0, 16000).Select(index => .1f * MathF.Sin(index * .08f)).ToArray();
+
+    private sealed class FakeDualHeadEngine : IRussianDualHeadEngine
+    {
+        public string EngineName => "GigaAM v4 fixture";
+        public int DecodeCalls { get; private set; }
+        public bool RequestedFormatting { get; private set; }
+        public int LargestChunk { get; private set; }
+        public string Raw { get; init; } = "проверь docker";
+        public string Formatted { get; init; } = "Проверь Docker.";
+
+        public Task WarmUpAsync(IProgress<ModelProgress>? progress, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public Task<(string Raw, string Formatted)> DecodeAsync(
+            float[] samples, bool format, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            DecodeCalls++;
+            RequestedFormatting = format;
+            LargestChunk = Math.Max(LargestChunk, samples.Length);
+            return Task.FromResult((Raw, format ? Formatted : ""));
+        }
+
+        public Task<TranscriptionResult> TranscribeSamplesAsync(
+            float[] samples, int sampleRate, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<TranscriptionResult> TranscribeAsync(
+            string audioPath, IProgress<ModelProgress>? progress, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public void Dispose() { }
+    }
+}

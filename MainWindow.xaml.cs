@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -252,6 +252,7 @@ public partial class MainWindow : Window, IDisposable
         : _modelManager.AreAllModelsReady;
     public bool IsFormattingEngineLoaded => _transcription is RussianSpeechQualityService quality &&
         quality.FormattingAvailable;
+    public bool CanUnloadSpeechFormatter => _transcription is RussianSpeechQualityService { CanUnloadFormatter: true };
     public bool IsFormattingParked => _transcription is RussianSpeechQualityService quality &&
         quality.FormattingParked;
     public bool IsRecognitionReadyForDisplay => AreRecognitionModelsReady ||
@@ -789,7 +790,7 @@ public partial class MainWindow : Window, IDisposable
                 break;
             case "download":
                 SetModelTransferState(new ModelTransferProgress(
-                    "GigaAM v3 · ядро", 1, 5, ModelTransferStage.Downloading,
+                    "GigaAM v4 · ядро", 1, 5, ModelTransferStage.Downloading,
                     133_978_319, 318_995_997, 42, 14, 38_000_000, TimeSpan.FromSeconds(5)));
                 break;
             default:
@@ -867,6 +868,7 @@ public partial class MainWindow : Window, IDisposable
         var settings = _settingsService.Load();
         MenuSpeechPunctuation.IsChecked = settings.FormatSpeechPunctuation;
         MenuUnloadIdle.IsChecked = settings.UnloadFormatterOnIdle;
+        MenuUnloadIdle.Visibility = CanUnloadSpeechFormatter ? Visibility.Visible : Visibility.Collapsed;
         MenuUnloadIdle.IsEnabled = settings.FormatSpeechPunctuation;
         MenuUseDictionary.IsChecked = !settings.PreserveSpokenWords;
         MenuFormatWithQwen.Visibility = VoiceRuntimeProfile.IsPortable ? Visibility.Collapsed : Visibility.Visible;

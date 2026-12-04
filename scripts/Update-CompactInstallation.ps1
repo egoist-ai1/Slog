@@ -12,7 +12,7 @@ param(
     [Parameter(ParameterSetName='Upgrade')][Parameter(ParameterSetName='RollbackCheck')][switch]$UseWindowsDefaultMicrophone,
     [Parameter(ParameterSetName='Upgrade')][Parameter(ParameterSetName='RollbackCheck')][switch]$PreserveSettings,
     [Parameter(Mandatory, ParameterSetName='RollbackCheck')][switch]$VerifyRollback,
-    [Parameter(ParameterSetName='RollbackCheck')][ValidateSet('2.3.0','2.4.0','2.4.1')][string]$RollbackFixtureVersion = '2.4.0',
+    [Parameter(ParameterSetName='RollbackCheck')][ValidateSet('2.3.0','2.4.0','2.4.1','3.5.0')][string]$RollbackFixtureVersion = '2.4.0',
     [Parameter(ParameterSetName='RollbackCheck')][ValidateSet('Missing','Disabled','Enabled')][string]$RollbackSpeechPunctuation = 'Missing',
     [Parameter(Mandatory, ParameterSetName='Recover')][string]$RecoverTransaction,
     [ValidateRange(5,120)][int]$ReadyTimeoutSeconds = 45
@@ -58,20 +58,29 @@ function Write-Json([string]$Path, [object]$Value) {
     [IO.File]::WriteAllText($Path, ($Value | ConvertTo-Json -Depth 12), $utf8)
 }
 function Get-ExpectedModelId([string]$Version) {
+    if ([version]($Version -split '-', 2)[0] -ge [version]'3.5.0') {
+        return @(
+            'gigaam-v4-rnnt-frontend-v1','gigaam-v4-rnnt-int8-v1','gigaam-v4-rnnt-advance-v1',
+            'gigaam-v4-rnnt-tokens-raw-v1','gigaam-v4-rnnt-tokens-e2e-v1'
+        )
+    }
     $primary = @('gigaam-v3-rnnt-int8-v1','gigaam-v3-rnnt-decoder-v1','gigaam-v3-rnnt-joiner-v1','gigaam-v3-rnnt-tokens-v1')
     if ([version]($Version -split '-', 2)[0] -ge [version]'2.4.0') {
         return $primary + @('gigaam-v3-e2e-rnnt-int8-v1','gigaam-v3-e2e-rnnt-decoder-v1','gigaam-v3-e2e-rnnt-joiner-v1','gigaam-v3-e2e-rnnt-tokens-v1')
     }
     return $primary
 }
-function Get-ReadinessState([string[]]$Lines, [int]$ProcessId, [DateTime]$StartedUtc, [bool]$RequireFormatter) {
+function Get-ReadinessState([string[]]$Lines, [int]$ProcessId, [DateTime]$StartedUtc, [bool]$RequireFormatter, [string]$Version = '3.4.6') {
+    $usesGigaAmV4 = [version]($Version -split '-', 2)[0] -ge [version]'3.5.0'
+    $asrEngine = if ($usesGigaAmV4) { 'GigaAM v4 RNNT' } else { 'GigaAM v3 RNNT' }
+    $formatterEngine = if ($usesGigaAmV4) { 'GigaAM v4 RNNT' } else { 'GigaAM v3 E2E RNNT' }
     $asrReady = $false
     $formatterReady = $false
     $processStartedUtc = $StartedUtc.ToUniversalTime()
     $latestAllowedUtc = [DateTime]::UtcNow.AddSeconds(5)
     foreach ($line in $Lines) {
-        $asrMatch = $line -match ('\[' + $ProcessId + '\] Russian ASR ready: engine=GigaAM v3 RNNT$')
-        $formatterMatch = $line -match ('\[' + $ProcessId + '\] Russian formatter ready: engine=GigaAM v3 E2E RNNT$')
+        $asrMatch = $line -cmatch ('\[' + $ProcessId + '\] Russian ASR ready: engine=' + $asrEngine + '$')
+        $formatterMatch = $line -cmatch ('\[' + $ProcessId + '\] Russian formatter ready: engine=' + $formatterEngine + '$')
         if (!$asrMatch -and !$formatterMatch) { continue }
         [DateTimeOffset]$stamp = [DateTimeOffset]::MinValue
         if (![DateTimeOffset]::TryParse(($line -split ' ', 2)[0], [ref]$stamp) -or
@@ -110,16 +119,30 @@ function Read-VerifiedPayload([string]$Stage, [string]$Manifest, [string]$Expect
     }
     $models = @(Get-Content -LiteralPath (Join-Path $Stage 'compact-models.json') -Raw | ConvertFrom-Json)
     $expectedModelIds = @(Get-ExpectedModelId -Version $catalog.version)
-    if ($models.Count -ne $expectedModelIds.Count) { throw 'Version requires four primary RNNT assets, and from 2.4 also four formatting RNNT assets.' }
-    $modelIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $usesGigaAmV4 = [version]($catalog.version -split '-', 2)[0] -ge [version]'3.5.0'
+    if ($models.Count -ne $expectedModelIds.Count) {
+        if ($usesGigaAmV4) { throw 'Version requires five GigaAM v4 RNNT assets.' }
+        throw 'Version requires four primary RNNT assets, and from 2.4 also four formatting RNNT assets.'
+    }
+    $idComparer = if ($usesGigaAmV4) { [StringComparer]::Ordinal } else { [StringComparer]::OrdinalIgnoreCase }
+    $modelIds = [Collections.Generic.HashSet[string]]::new($idComparer)
     foreach ($model in $models) {
-        if ($model.Id -notmatch '^gigaam-[a-z0-9-]+$' -or !$modelIds.Add([string]$model.Id) -or $model.FileName -notmatch '^[a-zA-Z0-9_.-]+$' -or
+        if ($model.Id -notmatch '^gigaam-[a-z0-9-]+$' -or !$modelIds.Add([string]$model.Id) -or $model.FileName -notmatch '^[a-zA-Z0-9_.-]+$' -or $model.FileName -in @('.','..') -or
             $model.Sha256 -notmatch '^[a-fA-F0-9]{64}$' -or $model.SizeBytes -le 0) { throw 'Invalid primary model catalog.' }
     }
     foreach ($expectedId in $expectedModelIds) {
         if (!$modelIds.Contains($expectedId)) {
+            if ($usesGigaAmV4) { throw 'Required GigaAM v4 RNNT model asset is missing.' }
             if ($expectedId -match '-e2e-') { throw 'Required formatting RNNT model asset is missing.' }
             throw 'Required primary RNNT model asset is missing.'
+        }
+    }
+    if ($usesGigaAmV4 -and ($models | Measure-Object SizeBytes -Sum).Sum -ne 255762990) {
+        throw 'GigaAM v4 RNNT assets must total 255762990 bytes.'
+    }
+    foreach ($file in $files) {
+        if ($file.path.Replace('\','/') -match '^Models/Speech/(gigaam-[^/]+)/' -and !$modelIds.Contains($Matches[1])) {
+            throw 'Staging contains GigaAM assets for another version.'
         }
     }
     foreach ($model in $models) {
@@ -209,6 +232,34 @@ function Stop-MatchingApplication([string]$Root, [object[]]$Processes) {
         if (!$existing.WaitForExit(30000)) { throw 'The previous exact Voice process still holds its payload.' }
     }
 }
+function Wait-ApplicationReadiness([string]$Root, [Diagnostics.Process]$Process, [string]$Version, [bool]$RequireFormatter, [int]$ReadySeconds) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($ReadySeconds)
+    $log = Join-Path $Root 'Data\Logs\app.log'
+    do {
+        if ($Process.HasExited) { throw 'Voice exited during startup.' }
+        if (Test-Path -LiteralPath $log) {
+            $readiness = Get-ReadinessState -Lines @(Get-Content -LiteralPath $log -Tail 150) -ProcessId $Process.Id -StartedUtc $Process.StartTime.ToUniversalTime() -RequireFormatter $RequireFormatter -Version $Version
+            if ($readiness.Ready) { return $readiness }
+        }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw 'Required Russian ASR and enabled audio formatter readiness were not confirmed within the startup budget.'
+}
+function Start-RestoredApplication([string]$Root, [int]$ReadySeconds) {
+    $dll = Get-PayloadPath $Root 'Egoist.Voice.dll'
+    $versionInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($dll)
+    $version = [version]::new($versionInfo.FileMajorPart, $versionInfo.FileMinorPart, $versionInfo.FileBuildPart)
+    $restored = Start-Process -FilePath (Join-Path $Root 'Egoist.Voice.exe') -ArgumentList '--background' -WindowStyle Hidden -PassThru
+    if ($version -lt [version]'3.5.0') {
+        if ($restored.WaitForExit(2000)) { throw 'Previous application exited after rollback.' }
+        return
+    }
+    $settingsPath = Join-Path $Root 'Data\dictation.json'
+    $settings = if (Test-Path -LiteralPath $settingsPath) { Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+    $formatter = $settings.PSObject.Properties['formatSpeechPunctuation']
+    $requireFormatter = !$formatter -or $formatter.Value
+    $null = Wait-ApplicationReadiness -Root $Root -Process $restored -Version $version.ToString() -RequireFormatter $requireFormatter -ReadySeconds $ReadySeconds
+}
 function Restore-Transaction([object]$Journal, [string]$TransactionRoot) {
     Assert-NoReparse $TransactionRoot
     foreach ($file in @($Journal.files)) {
@@ -250,7 +301,8 @@ function Invoke-UpgradeTransaction([string]$Stage, [object]$Catalog, [string]$Ro
     $speechProperty = $settings.PSObject.Properties['formatSpeechPunctuation']
     if ($speechProperty -and $speechProperty.Value -isnot [bool]) { throw 'Existing formatSpeechPunctuation must be a JSON boolean; preserved without changes.' }
     $speechPunctuationEnabled = if ($speechProperty) { [bool]$speechProperty.Value } else { $true }
-    $requireFormatter = $Catalog.modelAssetCount -eq 8 -and $speechPunctuationEnabled
+    $hasFormatter = $Catalog.modelAssetCount -in @(5,8)
+    $requireFormatter = $hasFormatter -and $speechPunctuationEnabled
 
     New-Item -ItemType Directory -Path $Work, $Receipts -Force | Out-Null
     $transaction = Join-Path $Work ('compact-upgrade-' + [Guid]::NewGuid().ToString('N'))
@@ -274,7 +326,6 @@ function Invoke-UpgradeTransaction([string]$Stage, [object]$Catalog, [string]$Ro
     $journalPath = Join-Path $transaction 'transaction.json'
     Write-Json $journalPath $journal
     $newProcess = $null
-    $ready = $false
     $asrReady = $false
     $formatterReady = $false
     try {
@@ -333,23 +384,13 @@ function Invoke-UpgradeTransaction([string]$Stage, [object]$Catalog, [string]$Ro
         }
         if ($journal.wasRunning) {
             $newProcess = Start-Process -FilePath (Join-Path $Root 'Egoist.Voice.exe') -ArgumentList '--background' -WindowStyle Hidden -PassThru
-            $deadline = [DateTime]::UtcNow.AddSeconds($ReadySeconds)
-            $log = Join-Path $Root 'Data\Logs\app.log'
-            do {
-                if ($newProcess.HasExited) { throw 'Updated Voice exited during startup.' }
-                if (Test-Path -LiteralPath $log) {
-                    $readiness = Get-ReadinessState -Lines @(Get-Content -LiteralPath $log -Tail 150) -ProcessId $newProcess.Id -StartedUtc $newProcess.StartTime.ToUniversalTime() -RequireFormatter $requireFormatter
-                    $asrReady = $readiness.AsrReady
-                    $formatterReady = $readiness.FormatterReady
-                    $ready = $readiness.Ready
-                }
-                if (!$ready) { Start-Sleep -Milliseconds 250 }
-            } while (!$ready -and [DateTime]::UtcNow -lt $deadline)
-            if (!$ready) { throw 'Required Russian ASR and enabled audio formatter readiness were not confirmed within the startup budget.' }
+            $readiness = Wait-ApplicationReadiness -Root $Root -Process $newProcess -Version $Catalog.version -RequireFormatter $requireFormatter -ReadySeconds $ReadySeconds
+            $asrReady = $readiness.AsrReady
+            $formatterReady = $readiness.FormatterReady
         }
         $journal.state = 'committed'
         Write-Json $journalPath $journal
-        $receipt = [ordered]@{passed=$true;version=$Catalog.version;sourceRevision=$Catalog.sourceRevision;manifestSha256=$ManifestSha256.ToLowerInvariant();fileCount=$records.Count;modelAssetCount=$Catalog.modelAssetCount;settingsProfile=$(if($Catalog.modelAssetCount -eq 8){'russian-quality-rnnt'}else{'literal-russian-rnnt'});speechPunctuationEnabled=$speechPunctuationEnabled;formatterRequired=$requireFormatter;formatterReady=$formatterReady;windowsDefaultMicrophoneRequested=$FollowWindowsDefault;userChoicesPreserved=$true;asrReady=$asrReady;wasRunning=$journal.wasRunning;appPid=$(if($newProcess){$newProcess.Id}else{$null});transactionRoot=$transaction;installerExecuted=$false;generatedAt=[DateTime]::UtcNow.ToString('o')}
+        $receipt = [ordered]@{passed=$true;version=$Catalog.version;sourceRevision=$Catalog.sourceRevision;manifestSha256=$ManifestSha256.ToLowerInvariant();fileCount=$records.Count;modelAssetCount=$Catalog.modelAssetCount;settingsProfile=$(if($hasFormatter){'russian-quality-rnnt'}else{'literal-russian-rnnt'});speechPunctuationEnabled=$speechPunctuationEnabled;formatterRequired=$requireFormatter;formatterReady=$formatterReady;windowsDefaultMicrophoneRequested=$FollowWindowsDefault;userChoicesPreserved=$true;asrReady=$asrReady;wasRunning=$journal.wasRunning;appPid=$(if($newProcess){$newProcess.Id}else{$null});transactionRoot=$transaction;installerExecuted=$false;generatedAt=[DateTime]::UtcNow.ToString('o')}
         Write-Json (Join-Path $Receipts 'compact-workstation-upgrade.json') $receipt
         return $receipt
     } catch {
@@ -357,8 +398,7 @@ function Invoke-UpgradeTransaction([string]$Stage, [object]$Catalog, [string]$Ro
         if ($newProcess -and !$newProcess.HasExited) { $newProcess.Kill(); $newProcess.WaitForExit(30000) | Out-Null }
         if ($journal.state -eq 'applying') { Restore-Transaction $journal $transaction }
         if (!$Fixture -and $journal.wasRunning -and !(@(Get-MatchingProcess $Root)).Count) {
-            $restored = Start-Process -FilePath (Join-Path $Root 'Egoist.Voice.exe') -ArgumentList '--background' -WindowStyle Hidden -PassThru
-            if ($restored.WaitForExit(2000)) { throw 'Previous application exited after rollback.' }
+            Start-RestoredApplication -Root $Root -ReadySeconds $ReadySeconds
         }
         if ($Fixture -and $failure.Exception.Message -eq 'Injected failure after all real payload and settings replacements.' -and $journal.state -eq 'rolled-back') {
             return [ordered]@{passed=$true;rollbackVerified=$true;transactionRoot=$transaction;applicationRestored=$true;settingsRestored=$true;russianProfileApplied=$fixtureProfileApplied;userChoicesPreserved=$fixtureUserChoicesPreserved;modelAssetCount=$Catalog.modelAssetCount;speechPunctuationEnabled=$speechPunctuationEnabled;speechPreferencePreserved=$fixtureSpeechPreferencePreserved;formatterRequired=$requireFormatter;windowsDefaultMicrophoneRequested=$FollowWindowsDefault;microphoneSelectionApplied=$fixtureMicrophoneSelectionApplied;userProcessesTouched=$false;installerExecuted=$false}
@@ -380,12 +420,23 @@ if ($VerifyRollback) {
         [IO.File]::WriteAllText((Join-Path $fixtureInstall $name), ('old synthetic bytes: ' + $name), $utf8)
     }
     $models = @()
+    $v4FixtureAssetSizes = @{
+        'gigaam-v4-rnnt-frontend-v1'=456066
+        'gigaam-v4-rnnt-int8-v1'=242532777
+        'gigaam-v4-rnnt-advance-v1'=12753376
+        'gigaam-v4-rnnt-tokens-raw-v1'=10789
+        'gigaam-v4-rnnt-tokens-e2e-v1'=9982
+    }
     foreach ($id in @(Get-ExpectedModelId -Version $RollbackFixtureVersion)) {
         $part = $id
         $relative = 'Models/Speech/' + $id + '/fixture.bin'
         $source = Get-PayloadPath $fixtureStage $relative
         New-Item -ItemType Directory -Path (Split-Path -Parent $source) -Force | Out-Null
         [IO.File]::WriteAllText($source, ('new synthetic model ' + $part), $utf8)
+        if ($v4FixtureAssetSizes.ContainsKey($id)) {
+            $stream = [IO.File]::OpenWrite($source)
+            try { $stream.SetLength($v4FixtureAssetSizes[$id]) } finally { $stream.Dispose() }
+        }
         $models += [ordered]@{Id=$id;FileName='fixture.bin';SizeBytes=(Get-Item -LiteralPath $source).Length;Sha256=(Get-Hash $source)}
     }
     Write-Json (Join-Path $fixtureStage 'compact-models.json') $models
@@ -427,8 +478,7 @@ if ($RecoverTransaction) {
     Stop-MatchingApplication $install @(Get-MatchingProcess $install)
     Restore-Transaction $journal $transaction
     if ($journal.wasRunning) {
-        $restored = Start-Process -FilePath (Join-Path $install 'Egoist.Voice.exe') -ArgumentList '--background' -WindowStyle Hidden -PassThru
-        if ($restored.WaitForExit(2000)) { throw 'Previous application exited after interrupted-transaction recovery.' }
+        Start-RestoredApplication -Root $install -ReadySeconds $ReadyTimeoutSeconds
     }
     New-Item -ItemType Directory -Path $receipts -Force | Out-Null
     $result = [ordered]@{passed=$true;recovered=$true;transactionRoot=$transaction;installerExecuted=$false;generatedAt=[DateTime]::UtcNow.ToString('o')}
