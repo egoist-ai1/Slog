@@ -702,7 +702,7 @@
                                         <ComboBoxItem Content="Словарь и голосовые команды" Tag="fast" />
                                         <ComboBoxItem x:Name="QwenFormattingOption" Content="Qwen · пунктуация и абзацы" Tag="qwen" />
                                     </ComboBox>
-                                    <TextBlock Text="«Дословно» сохраняет слова как распознаны без перефразирования (с точечными исправлениями терминов). Числа и голосовые команды включаются ниже."
+                                    <TextBlock Text="«Дословно» сохраняет распознанные слова с точечными исправлениями терминов. Голосовые команды доступны в режиме со словарём."
                                                Style="{StaticResource Hint}" Margin="0,10,0,0" TextWrapping="Wrap" />
                                     <TextBlock x:Name="LastTimingText" Style="{StaticResource Hint}" Margin="0,10,0,0" />
                                 </StackPanel>
