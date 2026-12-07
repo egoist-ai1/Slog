@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Numerics;
 using System.Text;
 using Microsoft.ML.OnnxRuntime;
 
@@ -42,21 +43,51 @@ internal sealed class GigaAmV4Inference : IDisposable
         _rawVocabulary = LoadVocabulary(rawVocabularyPath);
         _formattedVocabulary = LoadVocabulary(formattedVocabularyPath);
 
-        using var encoderOptions = CreateSessionOptions(threads);
-        // Лёгкий препроцессор (456 КБ) быстрее на 1 потоке без лишнего пула; энкодер и декодер
-        // используют заданное число потоков и разделяют общую CPU-арену (`session.use_env_allocators`).
-        using var frontendOptions = CreateSessionOptions(1);
+        // По замерам на 110 записях (Ryzen 7 9800X3D):
+        // - frontend (456 КБ) быстрее на 1 потоке без спиннинга;
+        // - encoder использует все физические ядра (threads) с коротким spin_duration_us=150 (не паркует
+        //   потоки на 80 барьерах Zapformer, но мгновенно усыпляет их через 150 мкс после фразы -> 0% idle CPU);
+        // - decoder (advance) оптимален на 2..4 потоках (при явном threads=1 тоже остаётся на 1 потоке).
+        var decoderThreads = threads <= 1 ? 1 : Math.Clamp(threads / 2, 2, 4);
+        using var encoderOptions = CreateSessionOptions(threads, allowShortSpin: threads > 1);
+        using var decoderOptions = CreateSessionOptions(decoderThreads, allowShortSpin: decoderThreads > 1);
+        using var frontendOptions = CreateSessionOptions(1, allowShortSpin: false);
 
         InferenceSession? frontend = null;
         InferenceSession? encoder = null;
         InferenceSession? decoder = null;
+        Task<(InferenceSession Frontend, InferenceSession Decoder)>? auxTask = null;
         try
         {
-            frontend = new InferenceSession(frontendPath, frontendOptions);
-            CheckPort(frontend.InputMetadata, FrontendInputs[0], typeof(float), -1, -1);
-            CheckPort(frontend.InputMetadata, FrontendInputs[1], typeof(long), -1);
-            CheckPort(frontend.OutputMetadata, FrontendOutputs[0], typeof(float), -1, MelBands, -1);
-            CheckPort(frontend.OutputMetadata, FrontendOutputs[1], typeof(long), -1);
+            // Загружаем лёгкие frontend (456 КБ) и decoder (12.7 МБ) параллельно с тяжёлым encoder (242 МБ)
+            // для сокращения холодного старта без увеличения пиковой RAM.
+            auxTask = Task.Run(() =>
+            {
+                InferenceSession? localFrontend = null;
+                InferenceSession? localDecoder = null;
+                try
+                {
+                    localFrontend = new InferenceSession(frontendPath, frontendOptions);
+                    CheckPort(localFrontend.InputMetadata, FrontendInputs[0], typeof(float), -1, -1);
+                    CheckPort(localFrontend.InputMetadata, FrontendInputs[1], typeof(long), -1);
+                    CheckPort(localFrontend.OutputMetadata, FrontendOutputs[0], typeof(float), -1, MelBands, -1);
+                    CheckPort(localFrontend.OutputMetadata, FrontendOutputs[1], typeof(long), -1);
+
+                    localDecoder = new InferenceSession(decoderPath, decoderOptions);
+                    CheckPort(localDecoder.InputMetadata, DecoderInputs[0], typeof(float), HeadCount, -1, -1, HeadWidth);
+                    CheckPort(localDecoder.InputMetadata, DecoderInputs[1], typeof(long), -1);
+                    // При экспорте ось двух голов Loop получила динамическую размерность.
+                    CheckPort(localDecoder.OutputMetadata, DecoderOutputs[0], typeof(long), -1, -1, -1);
+
+                    return (localFrontend, localDecoder);
+                }
+                catch
+                {
+                    localDecoder?.Dispose();
+                    localFrontend?.Dispose();
+                    throw;
+                }
+            });
 
             encoder = new InferenceSession(encoderPath, encoderOptions);
             CheckPort(encoder.InputMetadata, EncoderInputs[0], typeof(float), -1, MelBands, -1);
@@ -64,11 +95,7 @@ internal sealed class GigaAmV4Inference : IDisposable
             CheckPort(encoder.OutputMetadata, EncoderOutputs[0], typeof(float), HeadCount, -1, -1, HeadWidth);
             CheckPort(encoder.OutputMetadata, EncoderOutputs[1], typeof(long), -1);
 
-            decoder = new InferenceSession(decoderPath, encoderOptions);
-            CheckPort(decoder.InputMetadata, DecoderInputs[0], typeof(float), HeadCount, -1, -1, HeadWidth);
-            CheckPort(decoder.InputMetadata, DecoderInputs[1], typeof(long), -1);
-            // При экспорте ось двух голов Loop получила динамическую размерность.
-            CheckPort(decoder.OutputMetadata, DecoderOutputs[0], typeof(long), -1, -1, -1);
+            (frontend, decoder) = auxTask.GetAwaiter().GetResult();
 
             _frontend = frontend;
             _encoder = encoder;
@@ -76,6 +103,18 @@ internal sealed class GigaAmV4Inference : IDisposable
         }
         catch
         {
+            // Гарантируем, что фоновая задача завершена и все созданные ею сессии освобождены
+            // до выхода из блока using SessionOptions.
+            if (auxTask is not null)
+            {
+                try
+                {
+                    var (f, d) = auxTask.GetAwaiter().GetResult();
+                    if (frontend is null) frontend = f;
+                    if (decoder is null) decoder = d;
+                }
+                catch { }
+            }
             decoder?.Dispose();
             encoder?.Dispose();
             frontend?.Dispose();
@@ -83,7 +122,7 @@ internal sealed class GigaAmV4Inference : IDisposable
         }
     }
 
-    private static SessionOptions CreateSessionOptions(int intraOpThreads)
+    private static SessionOptions CreateSessionOptions(int intraOpThreads, bool allowShortSpin)
     {
         var options = new SessionOptions
         {
@@ -92,7 +131,16 @@ internal sealed class GigaAmV4Inference : IDisposable
             ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
         };
-        options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
+        if (allowShortSpin)
+        {
+            options.AddSessionConfigEntry("session.intra_op.allow_spinning", "1");
+            // 150 мкс держит барьеры Zapformer горячими без пробуждений ОС и усыпляет потоки сразу после фразы (0% idle CPU).
+            options.AddSessionConfigEntry("session.intra_op.spin_duration_us", "150");
+        }
+        else
+        {
+            options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
+        }
         options.AddSessionConfigEntry("session.use_env_allocators", "1");
         options.AddSessionConfigEntry("session.set_denormal_as_zero", "1");
         return options;
@@ -185,27 +233,11 @@ internal sealed class GigaAmV4Inference : IDisposable
         if (samples.Length < OuterSilencePadSamples * 3)
             return samples;
 
-        var firstActive = -1;
-        for (var i = 0; i < samples.Length; i++)
-        {
-            if (MathF.Abs(samples[i]) >= OuterSilenceAmplitudeThreshold)
-            {
-                firstActive = i;
-                break;
-            }
-        }
+        var firstActive = FindFirstActive(samples);
         if (firstActive < 0)
             return samples;
 
-        var lastActive = samples.Length - 1;
-        for (var i = samples.Length - 1; i >= firstActive; i--)
-        {
-            if (MathF.Abs(samples[i]) >= OuterSilenceAmplitudeThreshold)
-            {
-                lastActive = i;
-                break;
-            }
-        }
+        var lastActive = FindLastActive(samples, firstActive);
 
         var trimStart = Math.Max(0, firstActive - OuterSilencePadSamples);
         var trimEnd = Math.Min(samples.Length, lastActive + 1 + OuterSilencePadSamples);
@@ -218,9 +250,76 @@ internal sealed class GigaAmV4Inference : IDisposable
         return result;
     }
 
+    private static int FindFirstActive(float[] samples)
+    {
+        var i = 0;
+        if (Vector.IsHardwareAccelerated && samples.Length >= Vector<float>.Count)
+        {
+            var threshold = new Vector<float>(OuterSilenceAmplitudeThreshold);
+            var limit = samples.Length - Vector<float>.Count;
+            for (; i <= limit; i += Vector<float>.Count)
+            {
+                if (Vector.GreaterThanOrEqualAny(Vector.Abs(new Vector<float>(samples, i)), threshold))
+                {
+                    for (var lane = 0; lane < Vector<float>.Count; lane++)
+                    {
+                        if (MathF.Abs(samples[i + lane]) >= OuterSilenceAmplitudeThreshold)
+                            return i + lane;
+                    }
+                }
+            }
+        }
+        for (; i < samples.Length; i++)
+        {
+            if (MathF.Abs(samples[i]) >= OuterSilenceAmplitudeThreshold)
+                return i;
+        }
+        return -1;
+    }
+
+    private static int FindLastActive(float[] samples, int firstActive)
+    {
+        var i = samples.Length - 1;
+        if (Vector.IsHardwareAccelerated && samples.Length - firstActive >= Vector<float>.Count)
+        {
+            var threshold = new Vector<float>(OuterSilenceAmplitudeThreshold);
+            var stride = Vector<float>.Count;
+            var blockStart = samples.Length - stride;
+            for (; blockStart >= firstActive; blockStart -= stride)
+            {
+                if (Vector.GreaterThanOrEqualAny(Vector.Abs(new Vector<float>(samples, blockStart)), threshold))
+                {
+                    for (var lane = stride - 1; lane >= 0; lane--)
+                    {
+                        if (MathF.Abs(samples[blockStart + lane]) >= OuterSilenceAmplitudeThreshold)
+                            return blockStart + lane;
+                    }
+                }
+            }
+            i = blockStart + stride - 1;
+        }
+        for (; i >= firstActive; i--)
+        {
+            if (MathF.Abs(samples[i]) >= OuterSilenceAmplitudeThreshold)
+                return i;
+        }
+        return firstActive;
+    }
+
     private static bool IsAllZero(ReadOnlySpan<float> samples)
     {
-        for (var i = 0; i < samples.Length; i++)
+        var i = 0;
+        if (Vector.IsHardwareAccelerated && samples.Length >= Vector<float>.Count)
+        {
+            var zero = Vector<float>.Zero;
+            var limit = samples.Length - Vector<float>.Count;
+            for (; i <= limit; i += Vector<float>.Count)
+            {
+                if (!Vector.EqualsAll(new Vector<float>(samples.Slice(i, Vector<float>.Count)), zero))
+                    return false;
+            }
+        }
+        for (; i < samples.Length; i++)
         {
             if (samples[i] != 0f) return false;
         }

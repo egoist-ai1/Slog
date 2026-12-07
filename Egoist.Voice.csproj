@@ -25,9 +25,9 @@
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
     <AssemblyName>Egoist.Voice</AssemblyName>
     <RootNamespace>Egoist.Voice</RootNamespace>
-    <Version>3.5.5</Version>
-    <AssemblyVersion>3.5.5.0</AssemblyVersion>
-    <FileVersion>3.5.5.0</FileVersion>
+    <Version>3.5.6</Version>
+    <AssemblyVersion>3.5.6.0</AssemblyVersion>
+    <FileVersion>3.5.6.0</FileVersion>
     <Company>EGOIST</Company>
     <Product>Egoist Voice</Product>
     <Description>Быстрая локальная русская диктовка для Windows</Description>
@@ -38,6 +38,7 @@
     <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
     <DebugType Condition="'$(VoiceFlavor)' == 'Compact' and '$(Configuration)' == 'Release'">none</DebugType>
     <DebugSymbols Condition="'$(VoiceFlavor)' == 'Compact' and '$(Configuration)' == 'Release'">false</DebugSymbols>
+    <DebuggerSupport Condition="'$(VoiceFlavor)' == 'Compact' and '$(Configuration)' == 'Release'">false</DebuggerSupport>
     <SatelliteResourceLanguages>ru;en</SatelliteResourceLanguages>
   </PropertyGroup>
 
@@ -90,7 +91,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="vendor\sherpa-native-asr\1.13.4\sherpa-onnx-c-api.dll" Link="sherpa-onnx-c-api.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="vendor\sherpa-native-asr\1.13.4\sherpa-onnx-c-api.dll" Link="sherpa-onnx-c-api.dll" Condition="'$(VoiceFlavor)' != 'Compact'" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(NuGetPackageRoot)org.k2fsa.sherpa.onnx.runtime.win-x64/1.13.4/runtimes/win-x64/native/onnxruntime.dll" Link="onnxruntime.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="vendor\sherpa-native-asr\1.13.4\manifest.json" Link="licenses\native-asr\manifest.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="vendor\sherpa-native-asr\1.13.4\licenses\*" Link="licenses\native-asr\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

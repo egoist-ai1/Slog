@@ -14,7 +14,8 @@ internal static class EntityProfilePolicy
         "code", "codex", "cursor", "windsurf", "devenv", "rider64", "idea64",
         "pycharm64", "webstorm64", "clion64", "datagrip64", "androidstudio64",
         "windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh",
-        "bash", "wsl", "wt", "claude"
+        "bash", "wsl", "wt", "claude", "antigravity", "ghostty", "alacritty",
+        "wezterm-gui", "wezterm", "tabby", "warp", "postman", "dbeaver", "obsidian"
     };
 
     private static readonly string[] TechnologyAnchors =
@@ -26,7 +27,11 @@ internal static class EntityProfilePolicy
         "кодекс", "codex", "клауд", "cloud code", "курсор", "cursor", "мета",
         "rtx", "ртх", "ссд", "ssd", "райзен", "ryzen", "процессор", "видеокарта",
         "сервер", "деплой", "deploy", "пайплайн", "pipeline", "ci/cd", "devops",
-        "девопс", "фронтенд", "frontend", "fullstack", "фулстек"
+        "девопс", "фронтенд", "frontend", "fullstack", "фулстек",
+        "репозиторий", "коммит", "мерж", "терминал", "консоль", "микросервис",
+        "база данных", "фреймворк", "библиотека", "компилятор", "эндпоинт",
+        "контейнер", "скрипт", "плагин", "нейросеть", "промпт", "рефакторинг",
+        "дебаг", "отладка", "бенчмарк", "парсер", "инференс", "квантизация", "логирование"
     ];
 
     private static readonly string[] GamingAnchors =
@@ -37,6 +42,30 @@ internal static class EntityProfilePolicy
         "анриал энджин", "unity", "юнити", "стим", "steam", "steam deck", "стим дек",
         "кс", "кс2", "cs2", "тарков", "апекс", "варзон", "вар тандер", "ps5", "нинтендо"
     ];
+
+    private static readonly Dictionary<uint, string[]> TechnologyByBigram = BuildBigramIndex(TechnologyAnchors);
+    private static readonly Dictionary<uint, string[]> GamingByBigram = BuildBigramIndex(GamingAnchors);
+
+    private static uint MakeBigramKey(char first, char second) =>
+        ((uint)char.ToUpperInvariant(first) << 16) | char.ToUpperInvariant(second);
+
+    private static Dictionary<uint, string[]> BuildBigramIndex(string[] phrases)
+    {
+        // 2-символьный индекс по началу слова: проверяем только кандидатов на границе слова за один проход O(N).
+        var buckets = new Dictionary<uint, List<string>>();
+        foreach (var phrase in phrases)
+        {
+            if (phrase.Length < 2) continue;
+            var key = MakeBigramKey(phrase[0], phrase[1]);
+            if (!buckets.TryGetValue(key, out var list))
+                buckets[key] = list = [];
+            list.Add(phrase);
+        }
+        var result = new Dictionary<uint, string[]>(buckets.Count);
+        foreach (var (key, list) in buckets)
+            result[key] = list.ToArray();
+        return result;
+    }
 
     internal static EntityProfile ResolveForWindow(
         nint window,
@@ -69,12 +98,12 @@ internal static class EntityProfilePolicy
 
         if (technologyRequested ||
             TechnologyProcesses.Contains(normalizedProcess) ||
-            ContainsAnyCompletePhrase(transcript, TechnologyAnchors))
+            ContainsAnyCompletePhrase(transcript, TechnologyByBigram))
         {
             profile |= EntityProfile.Technology;
         }
 
-        if (isGame || ContainsAnyCompletePhrase(transcript, GamingAnchors))
+        if (isGame || ContainsAnyCompletePhrase(transcript, GamingByBigram))
         {
             profile |= EntityProfile.Gaming;
         }
@@ -82,22 +111,33 @@ internal static class EntityProfilePolicy
         return profile;
     }
 
-    private static bool ContainsAnyCompletePhrase(string text, IEnumerable<string> phrases) =>
-        phrases.Any(phrase => ContainsCompletePhrase(text, phrase));
-
-    private static bool ContainsCompletePhrase(string text, string phrase)
+    private static bool ContainsAnyCompletePhrase(string text, Dictionary<uint, string[]> index)
     {
-        var start = 0;
-        while ((start = text.IndexOf(phrase, start, StringComparison.OrdinalIgnoreCase)) >= 0)
+        if (string.IsNullOrEmpty(text) || text.Length < 2)
+            return false;
+
+        var span = text.AsSpan();
+        for (var i = 0; i <= span.Length - 2; i++)
         {
-            var before = start == 0 || !char.IsLetterOrDigit(text[start - 1]);
-            var end = start + phrase.Length;
-            var after = end == text.Length || !char.IsLetterOrDigit(text[end]);
-            if (before && after)
+            if (i > 0 && char.IsLetterOrDigit(span[i - 1]))
+                continue;
+            if (char.IsWhiteSpace(span[i]))
+                continue;
+
+            var key = MakeBigramKey(span[i], span[i + 1]);
+            if (!index.TryGetValue(key, out var candidates))
+                continue;
+
+            foreach (var phrase in candidates)
             {
-                return true;
+                var end = i + phrase.Length;
+                if (end <= span.Length &&
+                    (end == span.Length || !char.IsLetterOrDigit(span[end])) &&
+                    span.Slice(i, phrase.Length).Equals(phrase.AsSpan(), StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
             }
-            start++;
         }
 
         return false;

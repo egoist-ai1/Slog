@@ -115,6 +115,8 @@ public sealed class SlogUpgradeRegressionTests
     [Theory]
     [InlineData("первая строка с новой строки вторая строка", "первая строка\nвторая строка")]
     [InlineData("первая строка с новой строки, вторая строка", "первая строка\nвторая строка")]
+    [InlineData("первая строка перенести строку вторая строка", "первая строка\nвторая строка")]
+    [InlineData("слог длинное тире быстрая диктовка", "слог — быстрая диктовка")]
     [InlineData("проверь открыть скобку важный параметр закрыть скобку", "проверь (важный параметр)")]
     [InlineData("проверь открыть скобку, важный параметр закрыть скобку", "проверь (важный параметр)")]
     [InlineData("название открыть кавычки слог закрыть кавычки", "название «слог»")]
@@ -188,6 +190,65 @@ public sealed class SlogUpgradeRegressionTests
     [InlineData(32, 6)]
     public void GigaAm_v4_default_threads_stay_in_optimal_bounds(int logicalCores, int expected) =>
         Assert.Equal(expected, GigaAmV4Models.GetDefaultThreads(logicalCores));
+
+    [Theory]
+    [InlineData("открой тайпскрипт конфиг", "Открой TypeScript конфиг.", "открой TypeScript конфиг")]
+    [InlineData("запусти кубернетес кластер", "Запусти Kubernetes кластер.", "запусти Kubernetes кластер")]
+    [InlineData("подними сервис в докере", "Подними сервис в Docker.", "подними сервис в Docker")]
+    [InlineData("открой гит хаб проект", "Открой GitHub проект.", "открой GitHub проект")]
+    [InlineData("подключи файрбейз базу", "Подключи Firebase базу.", "подключи Firebase базу")]
+    [InlineData("привет, тайпскрипт", "Привет, ...TypeScript", "привет, TypeScript")]
+    [InlineData("перемести курсор сюда", "Перемести Cursor сюда.", "перемести курсор сюда")]
+    [InlineData("пиши на питоне скрипт", "Пиши на Python скрипт.", "пиши на питоне скрипт")]
+    [InlineData("я был в опере", "Я был в Opera.", "я был в опере")]
+    [InlineData("на ноде ошибка", "На Node ошибка.", "на ноде ошибка")]
+    [InlineData("с ламой гуляли", "С Llama гуляли.", "с ламой гуляли")]
+    [InlineData("обычная русская фраза без латиницы", "Обычная русская фраза без латиницы.", "обычная русская фраза без латиницы")]
+    public void Acoustic_latin_corroborator_restores_phonetically_matched_latin_and_blocks_homophones(
+        string composed, string secondary, string expected) =>
+        Assert.Equal(expected, AcousticLatinCorroborator.Apply(composed, secondary));
+
+    [Fact]
+    public void Inline_long_dash_eats_trailing_comma_and_short_custom_commands_work()
+    {
+        var processor = new VoiceCommandProcessor();
+        Assert.Equal("слог — быстрая диктовка", processor.Apply("слог длинное тире, быстрая диктовка"));
+
+        var custom = new VoiceCommandProcessor([new VoiceCommand(["ок", "   "], ".")]);
+        Assert.Equal("1.", custom.Apply("1 ок"));
+    }
+
+    [Fact]
+    public void Quiet_speech_normalizer_simd_handles_nan_threshold_and_tail()
+    {
+        // NaN не должен затирать реальный громкий пик в SIMD-блоке.
+        var withNan = new float[16_003];
+        for (var i = 0; i < withNan.Length; i++) withNan[i] = 0.5f;
+        withNan[8] = float.NaN;
+        Assert.Same(withNan, QuietSpeechNormalizer.Apply(withNan));
+
+        // Тихий сигнал с NaN: NaN сохраняется как NaN (без -1f щелчка), остальные масштабируются.
+        var quietWithNan = new float[6_405];
+        for (var i = 0; i < quietWithNan.Length; i++) quietWithNan[i] = 0.01f;
+        quietWithNan[4] = float.NaN;
+        var scaled = QuietSpeechNormalizer.Apply(quietWithNan);
+        Assert.NotSame(quietWithNan, scaled);
+        Assert.True(float.IsNaN(scaled[4]));
+        Assert.InRange(scaled[^1], 0.25f, 0.55f);
+    }
+
+    [Theory]
+    [InlineData("настрой ci/cd пайплайн", true, false)]
+    [InlineData("открой vs code", true, false)]
+    [InlineData("пошли в кс2 вечером", false, true)]
+    [InlineData("кстати бокс это спорт", false, false)]
+    public void Entity_profile_bigram_index_respects_word_boundaries_and_special_chars(
+        string text, bool expectTech, bool expectGaming)
+    {
+        var profile = EntityProfilePolicy.Resolve(text, processName: null, isGame: false, technologyRequested: false);
+        Assert.Equal(expectTech, profile.HasFlag(EntityProfile.Technology));
+        Assert.Equal(expectGaming, profile.HasFlag(EntityProfile.Gaming));
+    }
 
     [Fact]
     public void Arming_and_expansion_widths_rasterize_capsule_chrome_once() => RunSta(() =>

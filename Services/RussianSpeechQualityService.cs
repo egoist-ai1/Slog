@@ -363,9 +363,12 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
         if (!format || string.IsNullOrWhiteSpace(formatted)) return rawWithDigits;
         if (string.IsNullOrWhiteSpace(raw)) return RussianNumberNormalizer.Normalize(formatted);
 
-        // Слова берём из дословной головы. Из второй берём знаки и подтверждённые имена.
+        // Слова берём из дословной головы. Из второй берём знаки, подтверждённые имена и
+        // фонетически подтверждённую латиницу (только когда обе головы услышали одно и то же слово).
         var composed = AudioTranscriptComposer.Compose(raw, formatted);
-        var composedWithDigits = RussianNumberNormalizer.Normalize(AudioConfirmedNameFormatter.Apply(composed, formatted));
+        var named = AudioConfirmedNameFormatter.Apply(composed, formatted);
+        var corroborated = AcousticLatinCorroborator.Apply(named, formatted);
+        var composedWithDigits = RussianNumberNormalizer.Normalize(corroborated);
         if (SameNumberLiterals(rawWithDigits, composedWithDigits)) return composedWithDigits;
 
         // Запятая внутри числительного может помешать нормализации. Проверяем и границы, и значение.
