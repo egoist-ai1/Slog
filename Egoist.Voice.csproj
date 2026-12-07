@@ -25,9 +25,9 @@
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
     <AssemblyName>Egoist.Voice</AssemblyName>
     <RootNamespace>Egoist.Voice</RootNamespace>
-    <Version>3.5.4</Version>
-    <AssemblyVersion>3.5.4.0</AssemblyVersion>
-    <FileVersion>3.5.4.0</FileVersion>
+    <Version>3.5.5</Version>
+    <AssemblyVersion>3.5.5.0</AssemblyVersion>
+    <FileVersion>3.5.5.0</FileVersion>
     <Company>EGOIST</Company>
     <Product>Egoist Voice</Product>
     <Description>Быстрая локальная русская диктовка для Windows</Description>
@@ -36,6 +36,8 @@
       RuntimeIdentifier; обычная сборка и тесты не затронуты. Trim не включаем: WPF его не переносит.
     -->
     <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
+    <DebugType Condition="'$(VoiceFlavor)' == 'Compact' and '$(Configuration)' == 'Release'">none</DebugType>
+    <DebugSymbols Condition="'$(VoiceFlavor)' == 'Compact' and '$(Configuration)' == 'Release'">false</DebugSymbols>
     <SatelliteResourceLanguages>ru;en</SatelliteResourceLanguages>
   </PropertyGroup>
 

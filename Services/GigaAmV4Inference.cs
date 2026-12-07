@@ -98,7 +98,8 @@ internal sealed class GigaAmV4Inference : IDisposable
         return options;
     }
 
-    // После длинного чанка (>= 5 с) сжимаем CPU-арену активаций обратно в ОС, не выгружая веса.
+    // После длинного чанка (>= 5 с) сжимаем CPU-арену активаций только у энкодера,
+    // где сосредоточены крупные промежуточные тензоры (frontend и decoder арену не раздувают).
     private const int ArenaShrinkThresholdSamples = 80_000;
 
     internal (string Raw, string Formatted) Decode(
@@ -106,19 +107,31 @@ internal sealed class GigaAmV4Inference : IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (samples.Length < WindowSamples || Array.TrueForAll(samples, static sample => sample == 0f))
+        if (samples.Length < WindowSamples || IsAllZero(samples))
+            return (string.Empty, string.Empty);
+
+        // Обрезаем только избыточную внешнюю тишину ниже -56 dBFS сверх 200-мс подушки с обоих краёв:
+        // ускоряет энкодер на записях с длинной паузой до/после речи без риска срезать тихие согласные.
+        samples = TrimExcessOuterSilence(samples);
+        if (samples.Length < WindowSamples)
             return (string.Empty, string.Empty);
 
         using var runOptions = new RunOptions();
-        if (samples.Length >= ArenaShrinkThresholdSamples)
-            runOptions.AddRunConfigEntry("memory.enable_memory_arena_shrinkage", "cpu:0");
+        var shrinkEncoder = samples.Length >= ArenaShrinkThresholdSamples;
+        using var encoderRunOptions = shrinkEncoder ? new RunOptions() : null;
+        if (encoderRunOptions is not null)
+            encoderRunOptions.AddRunConfigEntry("memory.enable_memory_arena_shrinkage", "cpu:0");
 
         using var cancelRegistration = cancellationToken.CanBeCanceled
             ? cancellationToken.Register(static state =>
             {
-                try { ((RunOptions)state!).Terminate = true; }
-                catch (ObjectDisposedException) { }
-            }, runOptions)
+                var (primary, encoder) = ((RunOptions, RunOptions?))state!;
+                try { primary.Terminate = true; } catch (ObjectDisposedException) { }
+                if (encoder is not null)
+                {
+                    try { encoder.Terminate = true; } catch (ObjectDisposedException) { }
+                }
+            }, (runOptions, encoderRunOptions))
             : default;
 
         using var waveform = OrtValue.CreateTensorValueFromMemory(samples, [1, samples.Length]);
@@ -141,7 +154,7 @@ internal sealed class GigaAmV4Inference : IDisposable
         }
 
         using var encoded = RunCancellable(
-            _encoder, runOptions, EncoderInputs, features, EncoderOutputs, cancellationToken);
+            _encoder, encoderRunOptions ?? runOptions, EncoderInputs, features, EncoderOutputs, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
         using var decoded = RunCancellable(
@@ -161,6 +174,57 @@ internal sealed class GigaAmV4Inference : IDisposable
             ? DecodeHead(tokenIds, FormattedHead, _formattedVocabulary, " ")
             : string.Empty;
         return (raw, formatted);
+    }
+
+    private const int OuterSilencePadSamples = 3_200; // 200 мс при 16 кГц
+    private const int OuterSilenceMinTrimSamples = 3_200; // Не копируем массив ради экономии < 200 мс.
+    private const float OuterSilenceAmplitudeThreshold = 0.0015f; // ~ -56 dBFS
+
+    internal static float[] TrimExcessOuterSilence(float[] samples)
+    {
+        if (samples.Length < OuterSilencePadSamples * 3)
+            return samples;
+
+        var firstActive = -1;
+        for (var i = 0; i < samples.Length; i++)
+        {
+            if (MathF.Abs(samples[i]) >= OuterSilenceAmplitudeThreshold)
+            {
+                firstActive = i;
+                break;
+            }
+        }
+        if (firstActive < 0)
+            return samples;
+
+        var lastActive = samples.Length - 1;
+        for (var i = samples.Length - 1; i >= firstActive; i--)
+        {
+            if (MathF.Abs(samples[i]) >= OuterSilenceAmplitudeThreshold)
+            {
+                lastActive = i;
+                break;
+            }
+        }
+
+        var trimStart = Math.Max(0, firstActive - OuterSilencePadSamples);
+        var trimEnd = Math.Min(samples.Length, lastActive + 1 + OuterSilencePadSamples);
+        var trimmedLength = trimEnd - trimStart;
+        if (samples.Length - trimmedLength < OuterSilenceMinTrimSamples || trimmedLength < WindowSamples)
+            return samples;
+
+        var result = new float[trimmedLength];
+        Array.Copy(samples, trimStart, result, 0, trimmedLength);
+        return result;
+    }
+
+    private static bool IsAllZero(ReadOnlySpan<float> samples)
+    {
+        for (var i = 0; i < samples.Length; i++)
+        {
+            if (samples[i] != 0f) return false;
+        }
+        return true;
     }
 
     private static IDisposableReadOnlyCollection<OrtValue> RunCancellable(

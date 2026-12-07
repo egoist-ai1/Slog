@@ -32,6 +32,28 @@ public sealed class DictationDeliveryService(
     /// </summary>
     public bool RestoreClipboard { get; set; } = true;
 
+    /// <summary>
+    /// Во время записи заранее снимает буфер обмена в фоне, чтобы тяжёлые форматы (Bitmap)
+    /// не тормозили вставку после отпускания кнопки.
+    /// </summary>
+    public Task PrepareClipboardSnapshotAsync(CancellationToken cancellationToken)
+    {
+        if (!RestoreClipboard || clipboard is not IRestorableClipboardService restorable)
+            return Task.CompletedTask;
+        lock (_pendingRestoreGate)
+        {
+            if (_pendingOriginalSnapshot is { Data: not null })
+                return Task.CompletedTask;
+        }
+        return restorable.PreCaptureSnapshotAsync(cancellationToken);
+    }
+
+    public void ClearPreparedClipboardSnapshot()
+    {
+        if (clipboard is IRestorableClipboardService restorable)
+            restorable.ClearPreCapturedSnapshot();
+    }
+
     // Если новая диктовка стартует, пока отложенное восстановление предыдущей ещё не сработало,
     // наследуем исходный снимок пользователя вместо снимка собственной прошлой диктовки.
     private readonly object _pendingRestoreGate = new();

@@ -4,8 +4,11 @@ namespace Egoist.Voice.Services;
 
 internal static class IdleWorkingSet
 {
-    private const long ReclaimThresholdBytes = 490_000_000;
-    private const int ResidentTargetBytes = 450_000_000;
+    // Слог 3.5.4 в простое держит ~430 МБ Working Set (веса ONNX + WPF).
+    // Порог 340 МБ с мягким лимитом 220 МБ (flags=0) реально возвращает ОС ~150–200 МБ холодных страниц,
+    // не выгружая модель и не мешая мгновенно забрать страницы обратно при диктовке.
+    private const long ReclaimThresholdBytes = 340_000_000;
+    private const int ResidentTargetBytes = 220_000_000;
     private const uint HardMaximumEnabled = 0x4;
 
     internal static bool TryReduce()

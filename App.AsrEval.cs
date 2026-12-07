@@ -273,6 +273,7 @@ public partial class App
         private RecognitionScore _plain = RecognitionScore.Empty;
         private RecognitionScore _recognized = RecognitionScore.Empty;
         private RecognitionScore _final = RecognitionScore.Empty;
+        private RecognitionScore _finalNormalized = RecognitionScore.Empty;
         private readonly List<TimeSpan> _decodeLatencies = [];
         private readonly List<TimeSpan> _pipelineLatencies = [];
         private int _formattingUnavailable;
@@ -288,6 +289,9 @@ public partial class App
             _plain = _plain.Add(RecognitionScorer.Score(reference, plain));
             _recognized = _recognized.Add(RecognitionScorer.Score(reference, recognized));
             _final = _final.Add(RecognitionScorer.Score(reference, final));
+            _finalNormalized = _finalNormalized.Add(RecognitionScorer.Score(
+                RussianNumberNormalizer.Normalize(reference),
+                RussianNumberNormalizer.Normalize(final)));
             _decodeLatencies.Add(TimeSpan.FromMilliseconds(decodeMs));
             _pipelineLatencies.Add(TimeSpan.FromMilliseconds(pipelineMs));
             if (formattingUnavailable) _formattingUnavailable++;
@@ -320,6 +324,7 @@ public partial class App
             plain = _plain,
             recognized = _recognized,
             final = _final,
+            finalNormalized = _finalNormalized,
             formattingUnavailableClips = _formattingUnavailable,
             numericClips = _numericClips,
             sameNumericGroups = _sameNumericGroups,

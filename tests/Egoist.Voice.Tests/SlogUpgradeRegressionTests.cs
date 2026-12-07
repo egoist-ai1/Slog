@@ -99,6 +99,79 @@ public sealed class SlogUpgradeRegressionTests
     public void Putty_uses_ShiftInsert_paste_method() =>
         Assert.Equal(PasteMethod.ShiftInsert, PasteTargetPolicy.Resolve("putty").Method);
 
+    [Theory]
+    [InlineData("ghostty", PasteMethod.ControlShiftV, false)]
+    [InlineData("rio", PasteMethod.ControlShiftV, false)]
+    [InlineData("protonpass", PasteMethod.ClipboardOnly, true)]
+    [InlineData("bitwarden-desktop", PasteMethod.ClipboardOnly, true)]
+    public void Paste_target_policy_covers_modern_terminals_and_password_managers(
+        string processName, PasteMethod expectedMethod, bool expectedSensitive)
+    {
+        var decision = PasteTargetPolicy.Resolve(processName);
+        Assert.Equal(expectedMethod, decision.Method);
+        Assert.Equal(expectedSensitive, decision.IsSensitive);
+    }
+
+    [Theory]
+    [InlineData("первая строка с новой строки вторая строка", "первая строка\nвторая строка")]
+    [InlineData("первая строка с новой строки, вторая строка", "первая строка\nвторая строка")]
+    [InlineData("проверь открыть скобку важный параметр закрыть скобку", "проверь (важный параметр)")]
+    [InlineData("проверь открыть скобку, важный параметр закрыть скобку", "проверь (важный параметр)")]
+    [InlineData("название открыть кавычки слог закрыть кавычки", "название «слог»")]
+    public void Voice_commands_support_safe_inline_structural_phrases(string input, string expected)
+    {
+        var processor = new VoiceCommandProcessor();
+        Assert.Equal(expected, processor.Apply(input));
+    }
+
+    [Fact]
+    public void Pre_release_silence_shortens_tail_wait_to_drain_without_breaking_active_speech()
+    {
+        var buffer = new CaptureSessionBuffer(16_000 * 4 * 2, 4, WaveFormat.CreateIeeeFloatWaveFormat(16_000, 1));
+        var freq = System.Diagnostics.Stopwatch.Frequency;
+        var chunkTicks = (long)(0.020 * freq);
+        var silenceBytes = new byte[320 * sizeof(float)];
+        var t = 10 * freq;
+
+        // 200 мс речи, затем 240 мс тишины ДО отпускания кнопки.
+        buffer.Begin(16_000 * 4, t, TimeSpan.Zero);
+        for (var i = 0; i < 10; i++) { t += chunkTicks; buffer.Append(silenceBytes, t, silent: false); }
+        for (var i = 0; i < 12; i++) { t += chunkTicks; buffer.Append(silenceBytes, t, silent: true); }
+        var release = t;
+
+        // 60 мс после отпускания: меньше 80 мс дренажа -> ещё не готово.
+        for (var i = 0; i < 3; i++) { t += chunkTicks; buffer.Append(silenceBytes, t, silent: true); }
+        Assert.False(buffer.IsTailComplete(release, AudioCaptureService.ReleaseTailMinimum,
+            AudioCaptureService.ReleaseTailSilence, AudioCaptureService.ReleaseTailMaximum));
+
+        // 80 мс тишины после отпускания при 240 мс предрелизной тишины -> завершается сразу (-170 мс!).
+        t += chunkTicks;
+        buffer.Append(silenceBytes, t, silent: true);
+        Assert.True(buffer.IsTailComplete(release, AudioCaptureService.ReleaseTailMinimum,
+            AudioCaptureService.ReleaseTailSilence, AudioCaptureService.ReleaseTailMaximum));
+    }
+
+    [Fact]
+    public void Outer_silence_trimmer_keeps_200ms_padding_and_drops_excess_silence()
+    {
+        // 1 с тишины + 0.5 с речи + 1 с тишины = 2.5 с (40 000 сэмплов)
+        var samples = new float[40_000];
+        for (var i = 16_000; i < 24_000; i++) samples[i] = 0.2f * MathF.Sin(i * 0.1f);
+
+        var trimmed = GigaAmV4Inference.TrimExcessOuterSilence(samples);
+
+        // Должно остаться ~0.9 с (0.2 с + 0.5 с + 0.2 с = 14 400 сэмплов)
+        Assert.InRange(trimmed.Length, 14_300, 14_500);
+    }
+
+    [Fact]
+    public void Indexed_built_in_dictionary_preserves_multiword_and_case_replacements()
+    {
+        var result = UserDictionary.BuiltIn.Apply("открой вижуал студио код и гитхаб", EntityProfile.Technology);
+        Assert.Contains("Visual Studio Code", result, StringComparison.Ordinal);
+        Assert.Contains("GitHub", result, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Session_marker_decodes_utf16_memory_stream_from_win32_clipboard()
     {

@@ -69,14 +69,26 @@ public sealed class VoiceCommandProcessor
         }
 
         _inlinePunctuation = selectedCommands
-            .Where(command => command.Replacement is "," or "." or ";" or ":" or "?" or "!" or "…")
-            .SelectMany(command => command.Spoken.Select(spoken => new InlineCommand(
-                BuildInlineExpression(spoken),
-                spoken,
-                command)))
+            .SelectMany(command => command.Spoken
+                .Where(spoken => IsSafeInlineCommand(command, spoken))
+                .Select(spoken => new InlineCommand(
+                    BuildInlineExpression(spoken),
+                    spoken,
+                    command)))
             .OrderByDescending(command => command.Spoken.Length)
             .ToArray();
     }
+
+    private static readonly HashSet<string> SafeInlineStructuralPhrases = new(StringComparer.Ordinal)
+    {
+        "с новой строки", "новый абзац", "с нового абзаца",
+        "открыть скобку", "скобка открывается", "закрыть скобку", "скобка закрывается",
+        "открыть кавычки", "кавычки открываются", "закрыть кавычки", "кавычки закрываются"
+    };
+
+    private static bool IsSafeInlineCommand(VoiceCommand command, string spoken) =>
+        command.Replacement is "," or "." or ";" or ":" or "?" or "!" or "…"
+        || SafeInlineStructuralPhrases.Contains(Fold(spoken));
 
     public string Apply(string text)
     {
@@ -145,7 +157,9 @@ public sealed class VoiceCommandProcessor
                 }
 
                 didReplace = true;
-                return candidate.Command.Replacement + " ";
+                return candidate.Command.Glue.HasFlag(VoiceCommandGlue.NoSpaceAfter)
+                    ? candidate.Command.Replacement
+                    : candidate.Command.Replacement + " ";
             });
         }
         replaced = didReplace;
@@ -176,11 +190,15 @@ public sealed class VoiceCommandProcessor
     {
         for (var index = value.Length - 1; index >= 0; index--)
         {
+            if (value[index] == '\n')
+            {
+                return true;
+            }
             if (char.IsWhiteSpace(value[index]))
             {
                 continue;
             }
-            return value[index] is ',' or '.' or ';' or ':' or '?' or '!' or '…';
+            return value[index] is ',' or '.' or ';' or ':' or '?' or '!' or '…' or '(' or '«';
         }
         return false;
     }
@@ -237,7 +255,7 @@ public sealed class VoiceCommandProcessor
                 continue;
             }
 
-            if (character is ',' or '.' or '!' or '?' or ';' or ':' or ')' or '»' && previous == ' ')
+            if (character is ',' or '.' or '!' or '?' or ';' or ':' or ')' or '»' or '\n' && previous == ' ')
             {
                 builder.Length--;
             }

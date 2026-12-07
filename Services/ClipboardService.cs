@@ -36,6 +36,11 @@ public sealed class ClipboardService : IRestorableClipboardService
     private const uint GmemMoveable = 0x0002;
     private const uint GmemZeroInit = 0x0040;
 
+    private readonly object _preCaptureGate = new();
+    private uint _preCapturedSequence;
+    private DataObject? _preCapturedData;
+    private bool _hasPreCapture;
+
     public async Task CopyAsync(string text, CancellationToken cancellationToken) =>
         await CopyAsync(text, captureSnapshot: false, cancellationToken).ConfigureAwait(false);
 
@@ -121,12 +126,79 @@ public sealed class ClipboardService : IRestorableClipboardService
         }
     }
 
-    private static ClipboardSnapshot WriteWithMarker(string text, string sessionId, bool captureSnapshot)
+    public async Task PreCaptureSnapshotAsync(CancellationToken cancellationToken)
     {
-        var previous = captureSnapshot ? CaptureSnapshot() : null;
+        try
+        {
+            var seq = GetClipboardSequenceNumber();
+            if (seq == 0) return;
+            lock (_preCaptureGate)
+            {
+                if (_hasPreCapture && _preCapturedSequence == seq) return;
+            }
+
+            await RunOnStaAsync(() =>
+            {
+                var before = GetClipboardSequenceNumber();
+                if (before == 0) return false;
+                var current = Clipboard.GetDataObject();
+                // Если в буфере лежит наша же прошлая диктовка — не кэшируем её как пользовательский буфер.
+                if (current is not null && current.GetDataPresent(SessionFormat))
+                    return false;
+                var data = CaptureSnapshot(current);
+                var after = GetClipboardSequenceNumber();
+                if (after != before) return false;
+                lock (_preCaptureGate)
+                {
+                    _preCapturedSequence = before;
+                    _preCapturedData = data;
+                    _hasPreCapture = true;
+                }
+                return true;
+            }, cancellationToken, DispatcherPriority.Background, forceAsync: true).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Спекулятивный снимок — чистое ускорение; при любой ошибке CopyAsync снимет буфер штатно.
+        }
+    }
+
+    private ClipboardSnapshot WriteWithMarker(string text, string sessionId, bool captureSnapshot)
+    {
+        DataObject? previous = null;
+        if (captureSnapshot)
+        {
+            previous = TryConsumePreCapturedSnapshot(out var cached) ? cached : CaptureSnapshot();
+        }
+        else
+        {
+            ClearPreCapturedSnapshot();
+        }
 
         WriteNativeClipboard(text, sessionId);
         return new ClipboardSnapshot(previous, sessionId, text);
+    }
+
+    private bool TryConsumePreCapturedSnapshot(out DataObject? data)
+    {
+        var currentSequence = GetClipboardSequenceNumber();
+        lock (_preCaptureGate)
+        {
+            var hit = _hasPreCapture && currentSequence != 0 && currentSequence == _preCapturedSequence;
+            data = hit ? _preCapturedData : null;
+            _preCapturedData = null;
+            _hasPreCapture = false;
+            return hit;
+        }
+    }
+
+    public void ClearPreCapturedSnapshot()
+    {
+        lock (_preCaptureGate)
+        {
+            _preCapturedData = null;
+            _hasPreCapture = false;
+        }
     }
 
     /// <summary>
@@ -273,11 +345,11 @@ public sealed class ClipboardService : IRestorableClipboardService
     /// worse than not restoring at all, because by then the original is gone. Materializing the
     /// known formats up front is the only version of this feature that actually works.
     /// </remarks>
-    private static DataObject? CaptureSnapshot()
+    private static DataObject? CaptureSnapshot(IDataObject? existing = null)
     {
         try
         {
-            var current = Clipboard.GetDataObject();
+            var current = existing ?? Clipboard.GetDataObject();
             if (current is null)
             {
                 return null;
@@ -389,9 +461,13 @@ public sealed class ClipboardService : IRestorableClipboardService
     /// every continuation happened to return to the WPF dispatcher; once the ASR pipeline stopped
     /// capturing the UI context, the requirement had to become explicit.
     /// </summary>
-    private static Task<T> RunOnStaAsync<T>(Func<T> action, CancellationToken cancellationToken)
+    private static Task<T> RunOnStaAsync<T>(
+        Func<T> action,
+        CancellationToken cancellationToken,
+        DispatcherPriority priority = DispatcherPriority.Send,
+        bool forceAsync = false)
     {
-        if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+        if (!forceAsync && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
         {
             return Task.FromResult(action());
         }
@@ -399,7 +475,7 @@ public sealed class ClipboardService : IRestorableClipboardService
         var dispatcher = Application.Current?.Dispatcher;
         if (dispatcher is not null && !dispatcher.HasShutdownStarted && !dispatcher.HasShutdownFinished)
         {
-            return dispatcher.InvokeAsync(action, DispatcherPriority.Send, cancellationToken).Task;
+            return dispatcher.InvokeAsync(action, priority, cancellationToken).Task;
         }
 
         return RunOnDedicatedStaThreadAsync(action);
@@ -442,6 +518,9 @@ public sealed class ClipboardService : IRestorableClipboardService
             ExternalException or ThreadStateException => true,
             _ => false
         };
+
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

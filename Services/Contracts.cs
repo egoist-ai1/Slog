@@ -183,6 +183,14 @@ public interface IRestorableClipboardService : IClipboardService
     /// </summary>
     Task<bool> IsSnapshotStillActiveAsync(ClipboardSnapshot snapshot, CancellationToken cancellationToken) =>
         Task.FromResult(false);
+
+    /// <summary>
+    /// Спекулятивно снимает буфер обмена во время речи, чтобы тяжёлые форматы (Bitmap) не тормозили вставку.
+    /// </summary>
+    Task PreCaptureSnapshotAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>Освобождает спекулятивный снимок буфера (например, при отмене или пустой записи).</summary>
+    void ClearPreCapturedSnapshot() { }
 }
 
 public interface IModelManager : IDisposable

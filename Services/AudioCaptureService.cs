@@ -1476,9 +1476,14 @@ internal sealed class CaptureSessionBuffer
         return _preRoll.TotalWritten;
     }
 
+    // Если до отпускания уже было ≥ silence тишины и после отпускания идёт тишина,
+    // достаточно короткого дренажа WASAPI (80 мс), чтобы не тратить 250 мс впустую.
+    private const double PreReleaseSilenceDrainSeconds = 0.080;
+
     /// <summary>
     /// Хвост закончен: от последнего данных прошло не меньше minimum после отпускания и подряд
-    /// накоплено не меньше silence тишины, либо прошёл maximum.
+    /// накоплено не меньше silence тишины, либо прошёл maximum. При непрерывной тишине ещё до
+    /// отпускания (≥ silence) достаточно короткого дренажа WASAPI.
     /// </summary>
     internal bool IsTailComplete(long releaseTimestamp, TimeSpan minimum, TimeSpan silence, TimeSpan maximum)
     {
@@ -1488,15 +1493,55 @@ internal sealed class CaptureSessionBuffer
         var frequency = (double)System.Diagnostics.Stopwatch.Frequency;
         var elapsed = (_marks.Last().EndTimestamp - releaseTimestamp) / frequency;
         if (elapsed >= maximum.TotalSeconds) return true;
-        if (elapsed < minimum.TotalSeconds) return false;
-        long silent = 0;
+
+        long preReleaseSilent = 0;
+        long postReleaseSilent = 0;
+        var sawPreReleaseSpeech = false;
+        var hadPostReleaseSpeech = false;
         foreach (var mark in _marks)
         {
-            // Колбэк, начавшийся до отпускания, содержит ещё голос: в тишину не засчитываем.
-            if (mark.StartTimestamp < releaseTimestamp) continue;
-            silent = mark.Silent ? silent + (mark.EndTimestamp - mark.StartTimestamp) : 0;
+            // Не засчитываем речь и тишину из прошлой сессии / pre-roll до старта текущей записи.
+            if (IsSessionActive && mark.EndOffset <= _sessionStart) continue;
+            var duration = mark.EndTimestamp - mark.StartTimestamp;
+            if (mark.StartTimestamp < releaseTimestamp)
+            {
+                if (mark.Silent)
+                {
+                    if (sawPreReleaseSpeech)
+                    {
+                        preReleaseSilent += duration;
+                    }
+                }
+                else
+                {
+                    sawPreReleaseSpeech = true;
+                    preReleaseSilent = 0;
+                }
+                continue;
+            }
+            if (mark.Silent)
+            {
+                postReleaseSilent += duration;
+            }
+            else
+            {
+                postReleaseSilent = 0;
+                hadPostReleaseSpeech = true;
+            }
         }
-        return silent / frequency >= silence.TotalSeconds;
+
+        // Сокращаем минимум до 80 мс дренажа только при явном переходе «речь → тишина ≥ silence»
+        // ещё до отпускания кнопки и отсутствии речи после отпускания.
+        var effectiveMinimum = sawPreReleaseSpeech && !hadPostReleaseSpeech
+            && preReleaseSilent / frequency >= silence.TotalSeconds
+            ? Math.Min(minimum.TotalSeconds, PreReleaseSilenceDrainSeconds)
+            : minimum.TotalSeconds;
+        if (elapsed < effectiveMinimum) return false;
+
+        var trailingSilence = sawPreReleaseSpeech && !hadPostReleaseSpeech
+            ? preReleaseSilent + postReleaseSilent
+            : postReleaseSilent;
+        return trailingSilence / frequency >= silence.TotalSeconds;
     }
 
     private void BeginFrom(int initialCapacity, long fromOffset)
@@ -1632,11 +1677,14 @@ internal sealed class CaptureSessionBuffer
 internal sealed class StreamingCaptureConverter : IDisposable
 {
     private const int DecodeFrames = 4096;
+    private const int PooledBlockSize = 4096;
     private readonly CaptureChunkProvider _source;
     private readonly ISampleProvider _decoder;
     private readonly float[] _decoded = new float[DecodeFrames];
     private readonly float[] _output = new float[AudioCaptureService.ConversionBlockSamples];
-    private readonly List<float[]> _blocks = [];
+    private readonly List<(float[] Buffer, int Count)> _blocks = [];
+    private float[]? _currentBlock;
+    private int _currentBlockCount;
     private readonly WdlResampler? _resampler;
     private float[] _input = [];
     private int _inputOffset;
@@ -1713,10 +1761,14 @@ internal sealed class StreamingCaptureConverter : IDisposable
         // completion briefly owns both this result and the accumulated mono blocks.
         var result = new float[_sampleCount];
         var offset = 0;
-        foreach (var block in _blocks)
+        foreach (var (block, count) in _blocks)
         {
-            block.CopyTo(result, offset);
-            offset += block.Length;
+            block.AsSpan(0, count).CopyTo(result.AsSpan(offset, count));
+            offset += count;
+        }
+        if (_currentBlock is not null && _currentBlockCount > 0)
+        {
+            _currentBlock.AsSpan(0, _currentBlockCount).CopyTo(result.AsSpan(offset, _currentBlockCount));
         }
         Dispose();
         return result;
@@ -1732,14 +1784,39 @@ internal sealed class StreamingCaptureConverter : IDisposable
     {
         if (samples.IsEmpty) return;
         _sampleCount = checked(_sampleCount + samples.Length);
-        _blocks.Add(samples.ToArray());
+        while (!samples.IsEmpty)
+        {
+            _currentBlock ??= ArrayPool<float>.Shared.Rent(PooledBlockSize);
+            var available = _currentBlock.Length - _currentBlockCount;
+            var toCopy = Math.Min(available, samples.Length);
+            samples[..toCopy].CopyTo(_currentBlock.AsSpan(_currentBlockCount, toCopy));
+            _currentBlockCount += toCopy;
+            samples = samples[toCopy..];
+            if (_currentBlockCount == _currentBlock.Length)
+            {
+                _blocks.Add((_currentBlock, _currentBlockCount));
+                _currentBlock = null;
+                _currentBlockCount = 0;
+            }
+        }
     }
 
     public void Dispose()
     {
         _finished = true;
-        foreach (var block in _blocks) Array.Clear(block);
+        foreach (var (block, count) in _blocks)
+        {
+            Array.Clear(block, 0, count);
+            ArrayPool<float>.Shared.Return(block);
+        }
         _blocks.Clear();
+        if (_currentBlock is not null)
+        {
+            Array.Clear(_currentBlock, 0, _currentBlockCount);
+            ArrayPool<float>.Shared.Return(_currentBlock);
+            _currentBlock = null;
+            _currentBlockCount = 0;
+        }
         _sampleCount = 0;
         Array.Clear(_input);
         Array.Clear(_decoded);

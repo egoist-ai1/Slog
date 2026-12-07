@@ -41,8 +41,52 @@ public sealed record UserDictionaryFile(
 public sealed partial class UserDictionary
 {
     private readonly List<CompiledTerm> _terms;
+    private readonly Dictionary<uint, int[]>? _byBigram;
+    private readonly int[] _unindexedTerms;
 
-    private UserDictionary(List<CompiledTerm> terms) => _terms = terms;
+    private UserDictionary(List<CompiledTerm> terms)
+    {
+        _terms = terms;
+        if (terms.Count <= 32)
+        {
+            _unindexedTerms = [];
+            return;
+        }
+
+        // Строим 2-символьный нижнерегистровый индекс по SearchNeedle:
+        // на реальной фразе проверяются 5–15 правил-кандидатов вместо 1000+.
+        var buckets = new Dictionary<uint, List<int>>();
+        var unindexed = new List<int>();
+        for (var index = 0; index < terms.Count; index++)
+        {
+            var needle = terms[index].SearchNeedle;
+            if (needle is { Length: >= 2 })
+            {
+                var key = MakeBigramKey(needle[0], needle[1]);
+                if (!buckets.TryGetValue(key, out var list))
+                {
+                    list = [];
+                    buckets[key] = list;
+                }
+                list.Add(index);
+            }
+            else
+            {
+                unindexed.Add(index);
+            }
+        }
+
+        _byBigram = new Dictionary<uint, int[]>(buckets.Count);
+        foreach (var (key, list) in buckets)
+        {
+            _byBigram[key] = list.ToArray();
+        }
+        _unindexedTerms = unindexed.ToArray();
+    }
+
+    // ToUpperInvariant совпадает с таблицей case-folding StringComparison.OrdinalIgnoreCase в .NET.
+    private static uint MakeBigramKey(char first, char second) =>
+        ((uint)char.ToUpperInvariant(first) << 16) | char.ToUpperInvariant(second);
 
     /// <summary>Truly empty. Used by tests and by the disabled path, not as a default.</summary>
     public static UserDictionary Empty { get; } = new([]);
@@ -168,36 +212,107 @@ public sealed partial class UserDictionary
             return text;
         }
 
-        foreach (var term in _terms)
+        if (_byBigram is null)
         {
-            if ((term.Profiles & profile) == 0)
+            for (var index = 0; index < _terms.Count; index++)
             {
-                continue;
+                text = ApplyTerm(text, _terms[index], profile);
             }
-            if (term.BlockWhenTextContains?.Any(marker =>
-                    text.Contains(marker, StringComparison.OrdinalIgnoreCase)) == true)
-            {
-                continue;
-            }
-            if (term.SearchNeedle is { Length: > 0 } needle &&
-                !text.Contains(needle, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
+            return text;
+        }
 
-            try
+        var candidates = CollectCandidateIndices(text);
+        if (candidates.Count == 0)
+        {
+            return text;
+        }
+
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            var termIndex = candidates[i];
+            var updated = ApplyTerm(text, _terms[termIndex], profile);
+            if (!ReferenceEquals(updated, text))
             {
-                // A MatchEvaluator, not a replacement string: Regex.Replace would interpret "$1",
-                // "$&" and "$$" inside the user's written form, so a term written as "$100" came
-                // out as garbage or threw.
-                text = term.Expression.Replace(text, _ => term.Written);
-            }
-            catch (RegexMatchTimeoutException)
-            {
-                AppLogWrite($"Правило словаря «{term.Written}» превысило лимит времени и пропущено");
+                text = updated;
+                // Замена могла внести новые биграммы — додобавляем более поздние правила.
+                AddLaterCandidates(text, termIndex, candidates);
             }
         }
         return text;
+    }
+
+    private List<int> CollectCandidateIndices(string text)
+    {
+        var seen = new HashSet<int>();
+        if (_unindexedTerms.Length > 0)
+        {
+            foreach (var index in _unindexedTerms) seen.Add(index);
+        }
+        for (var i = 0; i + 1 < text.Length; i++)
+        {
+            if (_byBigram!.TryGetValue(MakeBigramKey(text[i], text[i + 1]), out var bucket))
+            {
+                foreach (var index in bucket) seen.Add(index);
+            }
+        }
+        if (seen.Count == 0) return [];
+        var list = new List<int>(seen);
+        list.Sort();
+        return list;
+    }
+
+    private void AddLaterCandidates(string text, int afterIndex, List<int> candidates)
+    {
+        var added = false;
+        for (var i = 0; i + 1 < text.Length; i++)
+        {
+            if (_byBigram!.TryGetValue(MakeBigramKey(text[i], text[i + 1]), out var bucket))
+            {
+                foreach (var index in bucket)
+                {
+                    if (index > afterIndex && !candidates.Contains(index))
+                    {
+                        candidates.Add(index);
+                        added = true;
+                    }
+                }
+            }
+        }
+        if (added)
+        {
+            candidates.Sort();
+        }
+    }
+
+    private static string ApplyTerm(string text, CompiledTerm term, EntityProfile profile)
+    {
+        if ((term.Profiles & profile) == 0)
+        {
+            return text;
+        }
+        if (term.BlockWhenTextContains?.Any(marker =>
+                text.Contains(marker, StringComparison.OrdinalIgnoreCase)) == true)
+        {
+            return text;
+        }
+        if (term.SearchNeedle is { Length: > 0 } needle &&
+            !text.Contains(needle, StringComparison.OrdinalIgnoreCase))
+        {
+            return text;
+        }
+
+        try
+        {
+            // A MatchEvaluator, not a replacement string: Regex.Replace would interpret "$1",
+            // "$&" and "$$" inside the user's written form, so a term written as "$100" came
+            // out as garbage or threw.
+            return term.Expression.Replace(text, _ => term.Written);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            AppLogWrite($"Правило словаря «{term.Written}» превысило лимит времени и пропущено");
+            return text;
+        }
     }
 
     /// <summary>

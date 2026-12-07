@@ -132,6 +132,9 @@ public partial class MainWindow
         SetListeningState();
         PlayReadyToSpeakAnimation();
         RefreshCapsuleAnimationEligibility();
+        // Спекулятивно снимаем буфер обмена во время речи, чтобы тяжёлые форматы (Bitmap)
+        // не тормозили вставку текста после отпускания кнопки.
+        _ = _delivery.PrepareClipboardSnapshotAsync(take.Token);
         // Звук старта — только если пользователь ждал («Подключаю») и ещё не говорит. При быстром
         // старте он говорит сразу, и сигнал попал бы в начало записи.
         if (take.ConnectingShown) PlayFeedback(FeedbackSound.RecordingStarted);
@@ -244,6 +247,14 @@ public partial class MainWindow
             }
             if (OwnsCapsule(take)) SetProcessingState("Распознаю", null);
             await EnsureRecognitionReadyAsync(take);
+            if (_cancelKey is not null && take.TargetWindow != 0)
+            {
+                // Запускаем вторую проверку пароля параллельно с инференсом нейросети.
+                take.DeliveryFocusWindow = GetFocusedChildWindow(take.TargetWindow);
+                take.DeliveryCheckStartedTimestamp = Stopwatch.GetTimestamp();
+                take.DeliveryCheckLastInputTick = TryGetLastInputTick(out var inputTick) ? inputTick : 0;
+                take.DeliveryPasswordCheck = CheckPasswordFieldAsync(take.TargetWindow, cancellationToken);
+            }
             var progress = new Progress<ModelProgress>(value =>
             {
                 if (!cancellationToken.IsCancellationRequested && OwnsCapsule(take) &&
@@ -425,7 +436,11 @@ public partial class MainWindow
         _activeTakes.Remove(take);
         take.Turn?.Complete();
         take.Dispose();
-        if (_activeTakes.Count == 0) RefreshIdleMemoryTimer();
+        if (_activeTakes.Count == 0)
+        {
+            _delivery.ClearPreparedClipboardSnapshot();
+            RefreshIdleMemoryTimer();
+        }
     }
 
     private void CancelTake(TakeContext take)

@@ -41,8 +41,8 @@ public static class PasteTargetPolicy
     private static readonly HashSet<string> ConsoleHosts = new(StringComparer.OrdinalIgnoreCase)
     {
         "windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh",
-        "mintty", "alacritty", "wezterm-gui", "wezterm", "kitty",
-        "hyper", "mobaxterm", "conemu", "conemu64", "cmder", "tabby", "warp"
+        "mintty", "alacritty", "wezterm-gui", "wezterm", "kitty", "ghostty", "rio",
+        "cygwin", "git-bash", "hyper", "mobaxterm", "conemu", "conemu64", "cmder", "tabby", "warp"
     };
 
     /// <summary>Клиенты, которые не принимают Ctrl+Shift+V и вставляют через Shift+Insert.</summary>
@@ -58,10 +58,18 @@ public static class PasteTargetPolicy
     private static readonly HashSet<string> SensitiveApplications = new(StringComparer.OrdinalIgnoreCase)
     {
         "1password", "1password7", "1password8", "agilebits",
-        "bitwarden", "keepass", "keepass2", "keepassxc", "keeper",
+        "bitwarden", "bitwarden-desktop", "protonpass", "yubico",
+        "keepass", "keepass2", "keepassxc", "keeper",
         "dashlane", "lastpass", "nordpass", "roboform", "enpass",
         "credentialuibroker", "logonui", "consent"
     };
+
+    private static readonly object WindowCacheGate = new();
+    private static nint _cachedWindow;
+    private static uint _cachedPid;
+    private static long _cachedTicks;
+    private static PasteTargetDecision _cachedDecision = PasteTargetDecision.Default;
+    private const long WindowCacheTtlMs = 1500;
 
     public static PasteTargetDecision Resolve(string? processName)
     {
@@ -95,6 +103,15 @@ public static class PasteTargetPolicy
             return PasteTargetDecision.Default;
         }
 
+        var now = Environment.TickCount64;
+        lock (WindowCacheGate)
+        {
+            if (_cachedWindow == window && _cachedPid == processId && now - _cachedTicks < WindowCacheTtlMs)
+            {
+                return _cachedDecision;
+            }
+        }
+
         var processName = GameForegroundPolicy.Describe(processId).ProcessName;
         // UWP-приложения живут внутри контейнера ApplicationFrameHost.exe; ищем дочерний CoreWindow.
         if (string.Equals(processName, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
@@ -110,7 +127,15 @@ public static class PasteTargetPolicy
             }
         }
 
-        return Resolve(processName);
+        var decision = Resolve(processName);
+        lock (WindowCacheGate)
+        {
+            _cachedWindow = window;
+            _cachedPid = processId;
+            _cachedTicks = now;
+            _cachedDecision = decision;
+        }
+        return decision;
     }
 
     private static uint ResolveUwpChildProcessId(nint frameWindow, uint frameProcessId)
