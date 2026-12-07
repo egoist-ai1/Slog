@@ -42,7 +42,7 @@ public sealed class MousePushToTalkService : IDisposable
     private const int WmTimer = 0x0113;
     private const int WmUser = 0x0400;
     private const uint PmNoRemove = 0x0000;
-    private const uint WatchdogIntervalMs = 3_000;
+    private const uint WatchdogIntervalMs = 8_000;
     // Зрелость отпускания проверяется чуть позже окна дребезга, чтобы таймер не сработал раньше.
     private const int ReleaseCommitMarginMs = 10;
     // Доставка события хука дольше этого — задержка в системе, а не в нашем колбэке.
@@ -450,6 +450,15 @@ public sealed class MousePushToTalkService : IDisposable
 
     private nint HookCallback(int code, nint message, nint data)
     {
+        // Fast-path для WM_MOUSEMOVE и прочих нецелевых событий (1000–4000 Гц на игровых мышках):
+        // избегаем Stopwatch + Interlocked.CompareExchange на каждый пиксель сдвига курсора.
+        if (code < 0 || _disposed ||
+            message is not (WmMiddleButtonDown or WmMiddleButtonUp or WmXButtonDown or WmXButtonUp))
+        {
+            Volatile.Write(ref _lastHookTick, Environment.TickCount64);
+            return CallNextHookEx(_hook, code, message, data);
+        }
+
         var started = Stopwatch.GetTimestamp();
         try
         {

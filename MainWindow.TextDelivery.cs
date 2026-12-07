@@ -6,7 +6,10 @@ namespace Egoist.Voice;
 
 public partial class MainWindow
 {
-    private static readonly SemaphoreSlim PasswordCheckSlot = new(1);
+    // Ограничиваем число одновременных UIA-вызовов, но не блокируем все будущие диктовки,
+    // если одно целевое окно зависло и ушло за бюджет.
+    private static int _inFlightPasswordChecks;
+    private const int MaxInFlightPasswordChecks = 4;
     private static readonly TimeSpan PasswordCheckBudget = TimeSpan.FromMilliseconds(160);
 
     private async Task<DictationDeliveryResult> DeliverTakeAsync(TakeContext take, string text, CancellationToken token)
@@ -29,8 +32,12 @@ public partial class MainWindow
     private static async Task<bool> CheckPasswordFieldAsync(nint targetWindow, CancellationToken token)
     {
         if (NativeLiveEditTarget.IsPasswordField(targetWindow)) return true;
-        if (token.IsCancellationRequested || NativeMethods.GetForegroundWindow() != targetWindow ||
-            !PasswordCheckSlot.Wait(0)) return false;
+        if (token.IsCancellationRequested || NativeMethods.GetForegroundWindow() != targetWindow) return false;
+        if (Interlocked.Increment(ref _inFlightPasswordChecks) > MaxInFlightPasswordChecks)
+        {
+            Interlocked.Decrement(ref _inFlightPasswordChecks);
+            return false;
+        }
 
         var query = Task.Run(() =>
         {
@@ -41,7 +48,7 @@ public partial class MainWindow
                     NativeMethods.GetForegroundWindow() == targetWindow;
             }
             catch (Exception) { return false; }
-            finally { PasswordCheckSlot.Release(); }
+            finally { Interlocked.Decrement(ref _inFlightPasswordChecks); }
         });
         try { return await query.WaitAsync(PasswordCheckBudget, token); }
         catch (TimeoutException) { return false; }

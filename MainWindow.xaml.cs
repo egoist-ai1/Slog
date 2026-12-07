@@ -20,9 +20,11 @@ public partial class MainWindow : Window, IDisposable
     private static readonly SolidColorBrush ActiveDiscBrush = FrozenBrush("#A8FF00");
     private static readonly SolidColorBrush SuccessDiscBrush = FrozenBrush("#00000000");
     private static readonly SolidColorBrush CapsuleInkBrush = FrozenBrush("#000000");
+    private static readonly SolidColorBrush CapsuleRimBrush = FrozenBrush("#2C2C34");
+    private static readonly SolidColorBrush CapsuleActiveRimBrush = FrozenBrush("#3B5212");
     private static readonly SolidColorBrush CapsuleTextBrush = FrozenBrush("#FAFAFA");
-    private SolidColorBrush IdleBorderBrush => CapsuleInkBrush;
-    private System.Windows.Media.Brush ActiveBorderBrush => CapsuleInkBrush;
+    private SolidColorBrush IdleBorderBrush => CapsuleRimBrush;
+    private System.Windows.Media.Brush ActiveBorderBrush => CapsuleActiveRimBrush;
     private SolidColorBrush SurfaceBrush => CapsuleInkBrush;
     private SolidColorBrush PrimaryTextBrush => CapsuleTextBrush;
     private static readonly SolidColorBrush CapsuleMutedBrush = FrozenBrush("#9A9AA2");
@@ -67,6 +69,8 @@ public partial class MainWindow : Window, IDisposable
     private readonly ActivationSettingsService _activationSettings = new();
     private readonly DispatcherTimer _hideTimer = new();
     private readonly DispatcherTimer _idleMemoryTimer = new() { Interval = TimeSpan.FromMinutes(3) };
+    private readonly DispatcherTimer _idleWorkingSetTimer = new(DispatcherPriority.ApplicationIdle)
+        { Interval = TimeSpan.FromSeconds(15) };
     private readonly CancellationTokenSource _lifetimeCancellation = new();
     private Task? _translationWarmupTask;
     private readonly PushToTalkCoordinator _pushToTalk = new();
@@ -153,6 +157,10 @@ public partial class MainWindow : Window, IDisposable
         _audioCapture.LevelChanged += OnAudioLevelChanged;
         _audioCapture.TimbreChanged += OnAudioTimbreChanged;
         _audioCapture.StateChanged += OnAudioCaptureStateChanged;
+        if (_audioCapture is AudioCaptureService concreteCapture)
+        {
+            concreteCapture.EmitIdleLevels = false;
+        }
         var capturePreference = _settingsService.Load();
         _captureState = new(capturePreference.CaptureDeviceId, "Микрофон",
             capturePreference.IsCapturePaused, false, false);
@@ -183,6 +191,15 @@ public partial class MainWindow : Window, IDisposable
             {
                 await quality.UnloadFormatterIfIdleAsync(_lifetimeCancellation.Token);
             }
+        };
+        _idleWorkingSetTimer.Tick += (_, _) =>
+        {
+            _idleWorkingSetTimer.Stop();
+            if (CanCheckIdleWorkingSet && !IsCaptureOperationPending
+                && _modelWarmupTask is not { IsCompleted: false }
+                && System.Windows.Application.Current?.Windows.OfType<SettingsWindow>()
+                    .Any(window => window.IsVisible && window.WindowState != WindowState.Minimized) != true)
+                IdleWorkingSet.TryReduce();
         };
 
         SourceInitialized += (_, _) =>
@@ -239,6 +256,15 @@ public partial class MainWindow : Window, IDisposable
     public IReadOnlyList<MicrophoneDeviceInfo> CaptureDevices => _captureDevices;
 
     public float CurrentAudioLevel => _audioLevelTarget;
+
+    /// <summary>Включает 50 Гц доставку уровня микрофона в простое, только пока открыта вкладка «Аудио».</summary>
+    internal void SetAudioLevelMonitoringActive(bool active)
+    {
+        if (_audioCapture is AudioCaptureService concreteCapture)
+        {
+            concreteCapture.EmitIdleLevels = active;
+        }
+    }
 
     public bool IsRecording => _isRecording;
 
@@ -809,10 +835,12 @@ public partial class MainWindow : Window, IDisposable
         _exitStoryboard.Stop(this);
         _exitReducedStoryboard.Stop(this);
         ((Storyboard)Resources["EnterReducedStoryboard"]).Stop(this);
-        BeginAnimation(WidthProperty, null);
+        CapsuleBody.BeginAnimation(FrameworkElement.WidthProperty, null);
+        CapsuleBody.Width = _capsuleWidthTarget;
         CapsuleShell.Opacity = 1;
         ShellScale.ScaleX = 1;
         ShellScale.ScaleY = 1;
+        ShellTranslate.X = 0;
         ShellTranslate.Y = 0;
         CenterContent.Opacity = 1;
         StateContentTranslate.X = 0;
@@ -859,6 +887,7 @@ public partial class MainWindow : Window, IDisposable
         var handle = new WindowInteropHelper(this).Handle;
         NativeMethods.BeginWindowDrag(handle);
         KeepCapsuleOnScreen();
+        ApplyMotionFrameRate();
         _positionService.Save(Left, Top, Width);
         AppLog.Write($"Capsule moved: left={Left:0}, top={Top:0}");
     }
@@ -935,11 +964,15 @@ public partial class MainWindow : Window, IDisposable
 
         var foregroundBefore = NativeMethods.GetForegroundWindow();
         KeepCapsuleOnScreen();
+        var wasHiding = _hideRequested;
         _hideRequested = false;
         _forceHideAfterCancellation = false;
-        _exitStoryboard.Stop(this);
-        _exitReducedStoryboard.Stop(this);
         var wasVisible = IsVisible;
+        if (!wasVisible)
+        {
+            _exitStoryboard.Stop(this);
+            _exitReducedStoryboard.Stop(this);
+        }
         var handle = new WindowInteropHelper(this).Handle;
         if (!IsVisible)
         {
@@ -956,6 +989,40 @@ public partial class MainWindow : Window, IDisposable
             // Re-apply position after Show(): a WM_DPICHANGED raised while the window becomes
             // visible on a differently scaled monitor overwrites the placement set above.
             NativeMethods.TryClampToMonitorWorkArea(handle);
+        }
+        else if (wasHiding)
+        {
+            // Плавный разворот из прерванного ухода без резкого телепорта в Opacity=1.
+            var currentOpacity = CapsuleShell.Opacity;
+            var currentScale = ShellScale.ScaleX;
+            var currentY = ShellTranslate.Y;
+            _exitStoryboard.Stop(this);
+            _exitReducedStoryboard.Stop(this);
+            if (IsReducedMotion)
+            {
+                RestoreShellRest();
+            }
+            else
+            {
+                // Базовые значения сразу выставляем в покой, а локальные анимации — с FillBehavior.Stop,
+                // чтобы после завершения они отпускали свойства и не перебивали PrepareShellForEnter/RenderPreview.
+                CapsuleShell.Opacity = 1;
+                ShellScale.ScaleX = ShellScale.ScaleY = 1;
+                ShellTranslate.X = 0;
+                ShellTranslate.Y = 0;
+                var duration = Motion.Enter;
+                var ease = Motion.EaseOut();
+                var opacityAnim = new DoubleAnimation(currentOpacity, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+                var scaleAnim = new DoubleAnimation(currentScale, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+                var yAnim = new DoubleAnimation(currentY, 0, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+                Timeline.SetDesiredFrameRate(opacityAnim, _motionFrameRate);
+                Timeline.SetDesiredFrameRate(scaleAnim, _motionFrameRate);
+                Timeline.SetDesiredFrameRate(yAnim, _motionFrameRate);
+                CapsuleShell.BeginAnimation(OpacityProperty, opacityAnim, HandoffBehavior.SnapshotAndReplace);
+                ShellScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim, HandoffBehavior.SnapshotAndReplace);
+                ShellScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim, HandoffBehavior.SnapshotAndReplace);
+                ShellTranslate.BeginAnimation(TranslateTransform.YProperty, yAnim, HandoffBehavior.SnapshotAndReplace);
+            }
         }
 
         NativeMethods.ReassertTopmost(handle);
@@ -1099,12 +1166,22 @@ public partial class MainWindow : Window, IDisposable
     {
         if (_disposed) return;
         _idleMemoryTimer.Stop();
-        if (_currentTextSettings.UnloadFormatterOnIdle &&
+        if (CanUnloadSpeechFormatter && _currentTextSettings.UnloadFormatterOnIdle &&
             !_isRecording && !_isProcessing && _activeTakes.Count == 0)
         {
             _idleMemoryTimer.Start();
         }
+        ScheduleIdleWorkingSetCheck();
     }
+
+    internal void ScheduleIdleWorkingSetCheck()
+    {
+        _idleWorkingSetTimer.Stop();
+        if (CanCheckIdleWorkingSet)
+            _idleWorkingSetTimer.Start();
+    }
+
+    private bool CanCheckIdleWorkingSet => !_disposed && !_isRecording && !_isProcessing && _activeTakes.Count == 0;
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
     {
@@ -1264,6 +1341,7 @@ public partial class MainWindow : Window, IDisposable
         if (_cancelKey is not null) _cancelKey.Cancelled -= OnCancelKeyPressed;
         _hideTimer.Stop();
         _idleMemoryTimer.Stop();
+        _idleWorkingSetTimer.Stop();
         StopWaveformAnimation();
         if (_positionInitialized) _positionService.Save(Left, Top, Width);
         foreach (var take in _activeTakes.ToArray()) take.Cancel();

@@ -88,13 +88,17 @@ public partial class SettingsWindow : Window
                 StopPageTransition();
                 _textOperation?.Cancel();
                 _recentRecordings.StopPlayback();
+                _mainWindow.ScheduleIdleWorkingSetCheck();
             }
         };
         StateChanged += (_, _) =>
         {
             UpdateActivityTimers();
             if (WindowState == WindowState.Minimized)
+            {
                 StopPageTransition();
+                _mainWindow.ScheduleIdleWorkingSetCheck();
+            }
         };
         Closing += (_, args) =>
         {
@@ -124,13 +128,13 @@ public partial class SettingsWindow : Window
 
     private void RootGrid_OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        // Keep the complete page reachable on small screens and high display scales.
-        // At normal sizes the Viewbox uses 1:1 rendering and the editor grows with the window.
-        // Размер берётся у корня окна: Viewbox сам отдаёт размер масштабированного содержимого,
-        // и расчёт от него замыкался на собственном результате (ширина зависела от высоты страницы).
-        const double titleBarHeight = 32;
-        SettingsContent.Width = Math.Max(960, e.NewSize.Width) - 48;
-        SettingsContent.Height = Math.Max(688, e.NewSize.Height - titleBarHeight) - 40;
+        // Контент растягивается адаптивно в 1:1 ClearType без масштабирования Viewbox;
+        // значок кнопки разворачивания синхронизируется с WindowState.
+        if (MaximizeButton is not null)
+        {
+            MaximizeButton.Content = WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
+            MaximizeButton.ToolTip = WindowState == WindowState.Maximized ? "Восстановить" : "Развернуть";
+        }
     }
 
     public void ShowAndActivate()
@@ -703,7 +707,9 @@ public partial class SettingsWindow : Window
     private void UpdateActivityTimers()
     {
         var visible = IsLoaded && IsVisible && WindowState != WindowState.Minimized;
-        if (visible && AudioTab.IsSelected) _levelTimer.Start();
+        var audioMonitorActive = visible && AudioTab.IsSelected;
+        _mainWindow.SetAudioLevelMonitoringActive(audioMonitorActive);
+        if (audioMonitorActive) _levelTimer.Start();
         else _levelTimer.Stop();
         if (visible) _stateTimer.Start();
         else _stateTimer.Stop();
@@ -756,11 +762,18 @@ public partial class SettingsWindow : Window
         _pageTransitionOffset = offset;
         content.RenderTransform = offset;
         content.Opacity = 0;
-        var easing = Motion.QuadraticEaseOut();
-        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)) { EasingFunction = easing };
-        var slide = new DoubleAnimation(6, 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = easing };
+        var easing = Motion.EaseOut();
+        var fade = new DoubleAnimation(0, 1, Motion.Content) { EasingFunction = easing };
+        var slide = new DoubleAnimation(6, 0, Motion.Content) { EasingFunction = easing };
         Timeline.SetDesiredFrameRate(fade, _mainWindow.MotionFrameRate);
         Timeline.SetDesiredFrameRate(slide, _mainWindow.MotionFrameRate);
+        slide.Completed += (_, _) =>
+        {
+            if (ReferenceEquals(_pageTransitionElement, content))
+            {
+                StopPageTransition();
+            }
+        };
         content.BeginAnimation(OpacityProperty, fade);
         offset.BeginAnimation(TranslateTransform.YProperty, slide);
     }
@@ -1028,7 +1041,7 @@ public partial class SettingsWindow : Window
         else if (!_mainWindow.IsRecognitionReadyForDisplay)
         {
             title = "Модели распознавания не готовы";
-            detail = "Подробности в разделе «Распознавание».";
+            detail = "Подробности в разделе «Модели».";
             statusBrush = LoudBrush;
             pillText = title;
         }
@@ -1129,7 +1142,7 @@ public partial class SettingsWindow : Window
                 else SettingsTabs.SelectedItem = AudioTab;
                 break;
             case "models":
-                SettingsTabs.SelectedItem = RecognitionTab;
+                SettingsTabs.SelectedItem = ModelsTab;
                 break;
             case "key":
                 if (ActivationEditor.Visibility == Visibility.Visible)
@@ -1247,19 +1260,19 @@ public partial class SettingsWindow : Window
         }
     }
 
-    /// <summary>Опрос остаётся 50 мс; короткая анимация (80 мс) убирает «ступеньки» между отсчётами.</summary>
+    /// <summary>Плавное экспоненциальное сглаживание без создания DoubleAnimation 20 раз/сек.</summary>
     private void SetLevelMeterValue(double target)
     {
         if (_mainWindow.ReducedMotion || !IsVisible)
         {
-            LevelMeter.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, null);
             LevelMeter.Value = target;
             return;
         }
 
-        var animation = new DoubleAnimation(target, TimeSpan.FromMilliseconds(80)) { EasingFunction = Motion.QuadraticEaseOut() };
-        Timeline.SetDesiredFrameRate(animation, _mainWindow.MotionFrameRate);
-        LevelMeter.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, animation);
+        var current = LevelMeter.Value;
+        var factor = target > current ? 0.65 : 0.32;
+        var next = current + (target - current) * factor;
+        LevelMeter.Value = Math.Abs(next - target) < 0.25 ? target : next;
     }
 
     private void UpdateLevelMeter()
@@ -1317,10 +1330,28 @@ public partial class SettingsWindow : Window
 
     private void TitleBar_OnMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
+        if (e.ClickCount == 2)
+        {
+            ToggleMaximize();
+            return;
+        }
         if (e.ButtonState == MouseButtonState.Pressed)
         {
             DragMove();
         }
+    }
+
+    private void MinimizeButton_OnClick(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState.Minimized;
+
+    private void MaximizeButton_OnClick(object sender, RoutedEventArgs e) =>
+        ToggleMaximize();
+
+    private void ToggleMaximize()
+    {
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        MaximizeButton.Content = WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
+        MaximizeButton.ToolTip = WindowState == WindowState.Maximized ? "Восстановить" : "Развернуть";
     }
 
     private void CloseButton_OnClick(object sender, RoutedEventArgs e) => Hide();

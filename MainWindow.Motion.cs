@@ -19,15 +19,23 @@ public partial class MainWindow
     private FrameIntervalStats? _frameStats;
     private EventHandler? _frameStatsHandler;
 
+    private HwndSource? _motionHwndSource;
+
     private void InitializeMotionRate()
     {
         _waveCadence.TargetFps = _motionFrameRate;
         SourceInitialized += (_, _) =>
         {
-            HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(MotionWindowHook);
+            _motionHwndSource = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+            _motionHwndSource?.AddHook(MotionWindowHook);
             ApplyMotionFrameRate();
         };
-        Closed += (_, _) => EndFrameStats();
+        Closed += (_, _) =>
+        {
+            _motionHwndSource?.RemoveHook(MotionWindowHook);
+            _motionHwndSource = null;
+            EndFrameStats();
+        };
     }
 
     private nint MotionWindowHook(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)

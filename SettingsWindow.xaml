@@ -65,15 +65,17 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Shell" Property="Background" Value="{DynamicResource AppControlHoverBrush}" />
                                 <Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource AppAccentBorderBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AppSelectionTextBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Shell" Property="Background" Value="{DynamicResource AppControlPressedBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AppSelectionTextBrush}" />
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.45" />
+                                <Setter Property="Opacity" Value="0.48" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -114,7 +116,9 @@
                                 <Setter TargetName="PrimaryShell" Property="BorderThickness" Value="2" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="PrimaryShell" Property="Opacity" Value="0.45" />
+                                <Setter TargetName="PrimaryShell" Property="Background" Value="{DynamicResource AppSurfaceRaisedBrush}" />
+                                <Setter TargetName="PrimaryShell" Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AppTextDisabledBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -122,7 +126,158 @@
             </Setter>
         </Style>
         <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource CompactButton}">
-            <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AppDangerBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Shell" CornerRadius="8" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Shell" Property="Background" Value="{DynamicResource AppSurfaceRaisedBrush}" />
+                                <Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource AppDangerBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Shell" Property="Opacity" Value="0.82" />
+                                <Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource AppDangerBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource AppDangerBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="TitleBarButton" TargetType="Button">
+            <Setter Property="Width" Value="44" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource AppIconBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppControlBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppBorderBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="TitleBarCloseButton" TargetType="Button" BasedOn="{StaticResource TitleBarButton}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#C42B1C" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#A12216" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="8" />
+            <Setter Property="MinWidth" Value="8" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent" Margin="2,4,0,4">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="ThumbBar" CornerRadius="3"
+                                                        Background="{DynamicResource AppBorderStrongBrush}" Opacity="0.7" />
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ThumbBar" Property="Opacity" Value="1" />
+                                                        <Setter TargetName="ThumbBar" Property="Background" Value="{DynamicResource AppTextMutedBrush}" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="ThumbBar" Property="Opacity" Value="1" />
+                                                        <Setter TargetName="ThumbBar" Property="Background" Value="{DynamicResource AppAccentBrush}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Width" Value="Auto" />
+                    <Setter Property="MinWidth" Value="0" />
+                    <Setter Property="Height" Value="8" />
+                    <Setter Property="MinHeight" Value="8" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ScrollBar">
+                                <Grid Background="Transparent" Margin="4,2,4,0">
+                                    <Track x:Name="PART_Track" IsDirectionReversed="False">
+                                        <Track.Thumb>
+                                            <Thumb>
+                                                <Thumb.Template>
+                                                    <ControlTemplate TargetType="Thumb">
+                                                        <Border x:Name="ThumbBar" CornerRadius="3"
+                                                                Background="{DynamicResource AppBorderStrongBrush}" Opacity="0.7" />
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="ThumbBar" Property="Opacity" Value="1" />
+                                                                <Setter TargetName="ThumbBar" Property="Background" Value="{DynamicResource AppTextMutedBrush}" />
+                                                            </Trigger>
+                                                            <Trigger Property="IsDragging" Value="True">
+                                                                <Setter TargetName="ThumbBar" Property="Opacity" Value="1" />
+                                                                <Setter TargetName="ThumbBar" Property="Background" Value="{DynamicResource AppAccentBrush}" />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Thumb.Template>
+                                            </Thumb>
+                                        </Track.Thumb>
+                                    </Track>
+                                </Grid>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+            </Style.Triggers>
         </Style>
         <Style TargetType="CheckBox">
             <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
@@ -141,7 +296,7 @@
                             <Border x:Name="Box" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5"
                                     Background="{DynamicResource AppControlBrush}"
                                     BorderBrush="{DynamicResource AppBorderStrongBrush}" VerticalAlignment="Center">
-                                <TextBlock x:Name="Mark" Text="&#xE73E;" FontFamily="Segoe Fluent Icons" FontSize="12"
+                                <TextBlock x:Name="Mark" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
                                            Foreground="{DynamicResource AppAccentTextBrush}" Visibility="Collapsed"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
@@ -210,7 +365,8 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
-                        <Grid x:Name="Root" Background="Transparent" SnapsToDevicePixels="True">
+                        <Border x:Name="Root" Background="Transparent" BorderBrush="Transparent"
+                                BorderThickness="1.5" CornerRadius="6" Padding="2,0" SnapsToDevicePixels="True">
                             <Track x:Name="PART_Track">
                                 <Track.DecreaseRepeatButton>
                                     <RepeatButton Style="{StaticResource SliderTrackButton}" Command="Slider.DecreaseLarge"
@@ -224,11 +380,12 @@
                                     <Thumb x:Name="Thumb" Style="{StaticResource SliderThumb}" />
                                 </Track.Thumb>
                             </Track>
-                        </Grid>
+                        </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                <Setter TargetName="Thumb" Property="Width" Value="18" />
-                                <Setter TargetName="Thumb" Property="Height" Value="18" />
+                                <Setter TargetName="Thumb" Property="Width" Value="19" />
+                                <Setter TargetName="Thumb" Property="Height" Value="19" />
+                                <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource AppTextPrimaryBrush}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Root" Property="Opacity" Value="0.45" />
@@ -242,14 +399,37 @@
             <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
             <Setter Property="Background" Value="{DynamicResource AppSurfaceRaisedBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppBorderStrongBrush}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource AppAccentBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="10,8" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="SelectionBrush" Value="{DynamicResource AppSelectionBrush}" />
-            <Style.Triggers>
-                <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                    <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
-                </Trigger>
-            </Style.Triggers>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="BoxBorder" CornerRadius="8"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
+                                          Focusable="False" VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"
+                                          HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BoxBorder" Property="BorderBrush" Value="{DynamicResource AppAccentBorderBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="BoxBorder" Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style TargetType="ComboBoxItem">
             <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
@@ -266,9 +446,11 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsHighlighted" Value="True">
                                 <Setter TargetName="ItemSurface" Property="Background" Value="{DynamicResource AppControlHoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AppSelectionTextBrush}" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="ItemSurface" Property="Background" Value="{DynamicResource AppSelectionBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AppSelectionTextBrush}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Foreground" Value="{DynamicResource AppTextDisabledBrush}" />
@@ -374,12 +556,13 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Tab" Property="Background" Value="{DynamicResource AppControlHoverBrush}" />
+                                <Setter TargetName="Tab" Property="TextElement.Foreground" Value="{DynamicResource AppSelectionTextBrush}" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
+                                <Setter TargetName="Tab" Property="TextElement.Foreground" Value="{DynamicResource AppSelectionTextBrush}" />
                                 <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
                                 <Setter TargetName="Tab" Property="Background" Value="{DynamicResource AppSelectionBrush}" />
-                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Setter TargetName="Tab" Property="TextElement.FontWeight" Value="SemiBold" />
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Tab" Property="Background" Value="{DynamicResource AppSubtleFocusBrush}" />
@@ -417,15 +600,20 @@
         <Grid Grid.Row="0" Background="{DynamicResource AppTitleBarBrush}" MouseLeftButtonDown="TitleBar_OnMouseLeftButtonDown">
             <TextBlock Text="СЛОГ" Margin="14,0" VerticalAlignment="Center"
                        FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppIconBrush}" />
-            <Button Content="&#xE711;" FontFamily="Segoe Fluent Icons" FontSize="10"
-                    Width="44" Height="32" MinHeight="0" Padding="0" BorderThickness="0"
-                    HorizontalAlignment="Right" Click="CloseButton_OnClick"
-                    AutomationProperties.Name="Закрыть настройки" shell:WindowChrome.IsHitTestVisibleInChrome="True" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="&#xE921;" Style="{StaticResource TitleBarButton}"
+                        Click="MinimizeButton_OnClick" ToolTip="Свернуть"
+                        AutomationProperties.Name="Свернуть настройки" shell:WindowChrome.IsHitTestVisibleInChrome="True" />
+                <Button x:Name="MaximizeButton" Content="&#xE922;" Style="{StaticResource TitleBarButton}"
+                        Click="MaximizeButton_OnClick" ToolTip="Развернуть"
+                        AutomationProperties.Name="Развернуть настройки" shell:WindowChrome.IsHitTestVisibleInChrome="True" />
+                <Button Content="&#xE711;" Style="{StaticResource TitleBarCloseButton}"
+                        Click="CloseButton_OnClick" ToolTip="Скрыть в трей"
+                        AutomationProperties.Name="Закрыть настройки" shell:WindowChrome.IsHitTestVisibleInChrome="True" />
+            </StackPanel>
         </Grid>
 
-        <Viewbox x:Name="ContentViewport" Grid.Row="1" Stretch="Uniform" StretchDirection="DownOnly"
-                 HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-        <Grid x:Name="SettingsContent" Margin="24,18,24,22">
+        <Grid x:Name="SettingsContent" Grid.Row="1" Margin="24,18,24,20">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -462,7 +650,8 @@
                         Background="Transparent" BorderThickness="0" Padding="0"
                         SelectionChanged="SettingsTabs_OnSelectionChanged">
                 <TabItem x:Name="GeneralTab" Header="Главная">
-                    <Border Padding="18,2,0,0">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Border Padding="18,2,4,0">
                         <StackPanel>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
@@ -563,17 +752,17 @@
                             <Border Style="{StaticResource Card}" Padding="18,10">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,16,0" VerticalAlignment="Center">
-                                        <TextBlock Text="Последняя диктовка" Style="{StaticResource SectionTitle}"
-                                                   Margin="0,0,14,0" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="GeneralLastDictationText" Style="{StaticResource Hint}"
-                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                                   AutomationProperties.LiveSetting="Polite" />
-                                    </StackPanel>
-                                    <Button Grid.Column="1" Content="Все записи" Style="{StaticResource CompactButton}" Margin="0"
+                                    <TextBlock Grid.Column="0" Text="Последняя диктовка" Style="{StaticResource SectionTitle}"
+                                               Margin="0,0,14,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="GeneralLastDictationText" Grid.Column="1" Style="{StaticResource Hint}"
+                                               Margin="0,0,16,0" VerticalAlignment="Center"
+                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                    <Button Grid.Column="2" Content="Все записи" Style="{StaticResource CompactButton}" Margin="0"
                                             VerticalAlignment="Center" Click="AllRecordingsButton_OnClick"
                                             AutomationProperties.Name="Открыть историю записей" />
                                 </Grid>
@@ -608,10 +797,12 @@
                             </Border>
                         </StackPanel>
                     </Border>
+                    </ScrollViewer>
                 </TabItem>
 
                 <TabItem x:Name="AudioTab" Header="Аудио">
-                    <Border Padding="18,2,0,0">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Border Padding="18,2,4,0">
                         <StackPanel>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
@@ -677,6 +868,7 @@
                                                 AutomationProperties.Name="Громкость звуковых сигналов" />
                                         <TextBlock x:Name="SoundVolumeLabel" Grid.Column="1" Text="40%"
                                                    VerticalAlignment="Center" HorizontalAlignment="Center"
+                                                   Typography.NumeralAlignment="Tabular"
                                                    Style="{StaticResource Hint}" />
                                         <Button x:Name="SoundPreviewButton" Grid.Column="2" Content="Прослушать"
                                                 Style="{StaticResource CompactButton}"
@@ -687,10 +879,12 @@
                             </Border>
                         </StackPanel>
                     </Border>
+                    </ScrollViewer>
                 </TabItem>
 
                 <TabItem x:Name="RecognitionTab" Header="Распознавание">
-                    <Border Padding="18,2,0,0">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Border Padding="18,2,4,0">
                         <StackPanel>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
@@ -747,10 +941,12 @@
 
                         </StackPanel>
                     </Border>
+                    </ScrollViewer>
                 </TabItem>
 
                 <TabItem x:Name="ModelsTab" Header="Модели">
-                    <Border Padding="18,2,0,0">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Border Padding="18,2,4,0">
                         <StackPanel>
                             <Border Style="{StaticResource Card}">
                                 <Grid>
@@ -763,6 +959,7 @@
                                         <TextBlock x:Name="RecognitionModelStatusText" Text="GigaAM v4"
                                                    Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
                                         <TextBlock x:Name="MemoryUsageText" Text="Память процесса: измерение…"
+                                                   Typography.NumeralAlignment="Tabular"
                                                    Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -784,11 +981,11 @@
                                                Style="{StaticResource Hint}" Margin="0,0,0,12" />
                                     <DockPanel LastChildFill="False">
                                         <Button x:Name="StartLocalQwenButton" DockPanel.Dock="Left" Content="Запустить локальную Qwen" Click="StartLocalQwen_OnClick" />
-                                        <CheckBox x:Name="AutoQwenCheck" DockPanel.Dock="Left" Margin="16,0,0,0" Content="Запускать вместе с Voice"
+                                        <CheckBox x:Name="AutoQwenCheck" DockPanel.Dock="Left" Margin="16,0,0,0" Content="Запускать вместе со Слогом"
                                                   Checked="AutoQwen_OnChanged" Unchecked="AutoQwen_OnChanged" />
                                     </DockPanel>
                                     <TextBlock x:Name="LocalQwenStatusText" Style="{StaticResource Hint}" Margin="0,8,0,4" />
-                                    <TextBlock Text="Qwen остаётся в памяти до закрытия Voice. В режиме «Дословно» автозапуск отключён."
+                                    <TextBlock Text="Qwen остаётся в памяти до закрытия Слога. В режиме «Дословно» автозапуск отключён."
                                                Style="{StaticResource Hint}" Margin="0,0,0,14" />
                                     <TextBlock Text="Адрес локального сервера" Style="{StaticResource Hint}" Margin="0,0,0,5" />
                                     <DockPanel>
@@ -806,6 +1003,7 @@
                             </Border>
                         </StackPanel>
                     </Border>
+                    </ScrollViewer>
                 </TabItem>
 
                 <TabItem x:Name="TextTab" Header="Текст">
@@ -877,7 +1075,7 @@
                                             AutomationProperties.Name="Копировать результат" />
                                 </Grid>
                                 <TextBox x:Name="EditorResultBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap"
-                                         VerticalScrollBarVisibility="Auto" MaxLength="16000" AutomationProperties.Name="Предложенный результат" />
+                                         VerticalScrollBarVisibility="Auto" MaxLength="150000" AutomationProperties.Name="Предложенный результат" />
                                 <TextBlock Grid.Row="3" Text="Проверьте исправления слов перед копированием." Style="{StaticResource Hint}" />
                             </Grid>
                         </Border>
@@ -885,7 +1083,8 @@
                 </TabItem>
 
                 <TabItem x:Name="AppearanceTab" Header="Внешний вид">
-                    <Border Padding="18,2,0,0">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Border Padding="18,2,4,0">
                         <StackPanel>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
@@ -965,10 +1164,17 @@
                                                                 </Grid>
                                                             </Border>
                                                             <Border x:Name="SystemLeft" Background="{StaticResource ThemePreviewDarkBack}" Visibility="Collapsed">
-                                                                <Rectangle Width="3" Height="26" Fill="{StaticResource ThemePreviewDarkAccent}" HorizontalAlignment="Left" Margin="10,0,0,0" />
+                                                                <Grid>
+                                                                    <Rectangle Width="3" Height="26" Fill="{StaticResource ThemePreviewDarkAccent}" HorizontalAlignment="Left" Margin="10,0,0,0" />
+                                                                    <Rectangle Height="6" Width="46" RadiusX="3" RadiusY="3" Fill="{StaticResource ThemePreviewDarkLine}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="22,14,0,0" />
+                                                                    <Rectangle Height="6" Width="32" RadiusX="3" RadiusY="3" Fill="{StaticResource ThemePreviewDarkLine}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="22,26,0,0" />
+                                                                </Grid>
                                                             </Border>
                                                             <Border x:Name="SystemRight" Grid.Column="1" Background="{StaticResource ThemePreviewLightBack}" Visibility="Collapsed">
-                                                                <Rectangle Height="10" Width="34" RadiusX="5" RadiusY="5" Fill="{StaticResource ThemePreviewLightAccent}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,10,10" />
+                                                                <Grid>
+                                                                    <Rectangle Height="6" Width="44" RadiusX="3" RadiusY="3" Fill="{StaticResource ThemePreviewLightLine}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,14,0,0" />
+                                                                    <Rectangle Height="10" Width="34" RadiusX="5" RadiusY="5" Fill="{StaticResource ThemePreviewLightAccent}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,10,10" />
+                                                                </Grid>
                                                             </Border>
                                                         </Grid>
                                                     </Border>
@@ -1004,10 +1210,12 @@
                             </Border>
                         </StackPanel>
                     </Border>
+                    </ScrollViewer>
                 </TabItem>
 
                 <TabItem x:Name="HistoryTab" Header="История">
-                    <Border Padding="18,2,0,0">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Border Padding="18,2,4,0">
                         <StackPanel>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
@@ -1037,10 +1245,10 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="На этом компьютере" Style="{StaticResource SectionTitle}" Margin="0" />
-                                            <TextBlock x:Name="HistorySummaryText" Style="{StaticResource Hint}" Margin="0,4,8,0" />
+                                            <TextBlock x:Name="HistorySummaryText" Style="{StaticResource Hint}" Typography.NumeralAlignment="Tabular" Margin="0,4,8,0" />
                                         </StackPanel>
                                         <Button x:Name="ClearHistoryButton" Grid.Column="1" Content="Очистить всё"
-                                                Style="{StaticResource CompactButton}" Click="ClearHistoryButton_OnClick"
+                                                Style="{StaticResource DangerButton}" Click="ClearHistoryButton_OnClick"
                                                 AutomationProperties.Name="Очистить всю историю записей" />
                                     </Grid>
 
@@ -1093,7 +1301,7 @@
                                                                         Click="HistoryPlayButton_OnClick"
                                                                         AutomationProperties.Name="{Binding PlayAutomationName}" />
                                                                 <Button Content="&#xE74D;" Tag="{Binding Id}"
-                                                                        Style="{StaticResource CompactButton}"
+                                                                        Style="{StaticResource DangerButton}"
                                                                         FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                                                         MinWidth="36" Width="36" Padding="0,6"
                                                                         Click="HistoryDeleteButton_OnClick"
@@ -1110,12 +1318,12 @@
                             </Border>
                         </StackPanel>
                     </Border>
+                    </ScrollViewer>
                 </TabItem>
             </TabControl>
 
             <TextBlock Grid.Row="2" Text="Esc — скрыть в трей · настройки сохраняются автоматически"
                        Style="{StaticResource Hint}" HorizontalAlignment="Right" Margin="0,12,0,0" />
         </Grid>
-        </Viewbox>
     </Grid>
 </Window>

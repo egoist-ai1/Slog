@@ -87,41 +87,27 @@ public static partial class TranscriptNormalizer
     private static string NormalizeCommonOrthography(string text)
     {
         // в общем / вообщем
-        text = Regex.Replace(text, @"\bвообщем\b", match => PreserveCase(match.Value, "в общем"), RegexOptions.IgnoreCase);
+        text = OrthoVoobshemRegex().Replace(text, static match => PreserveCase(match.Value, "в общем"));
         // вкратце / в крации / вкрации
-        text = Regex.Replace(text, @"\b(?:в\s*крации|вкрации)\b", match => PreserveCase(match.Value, "вкратце"), RegexOptions.IgnoreCase);
+        text = OrthoVkratseRegex().Replace(text, static match => PreserveCase(match.Value, "вкратце"));
         // как будто (не через дефис)
-        text = Regex.Replace(text, @"\bкак-будто\b", match => PreserveCase(match.Value, "как будто"), RegexOptions.IgnoreCase);
+        text = OrthoKakBudtoRegex().Replace(text, static match => PreserveCase(match.Value, "как будто"));
         // приставки з-/с-
-        text = Regex.Replace(text, @"\bз(делать|делаю|делает|делаем|делаете|делают|делал|делала|делали|делано)\b", match =>
-            PreserveCase(match.Value, "с" + match.Groups[1].Value), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\bс(десь|дешний|дешняя|дешнее|дешние)\b", match =>
-            PreserveCase(match.Value, "з" + match.Groups[1].Value), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\bз(зади)\b", match =>
-            PreserveCase(match.Value, "с" + match.Groups[1].Value), RegexOptions.IgnoreCase);
+        text = OrthoSdelatRegex().Replace(text, static match => PreserveCase(match.Value, "с" + match.Groups[1].Value));
+        text = OrthoZdesRegex().Replace(text, static match => PreserveCase(match.Value, "з" + match.Groups[1].Value));
+        text = OrthoSzadiRegex().Replace(text, static match => PreserveCase(match.Value, "с" + match.Groups[1].Value));
         // частые акустические искажения и опечатки
-        text = Regex.Replace(text, @"\bпаралельн(о|ый|ая|ое|ые|ых|ым|ыми)\b", match =>
-            PreserveCase(match.Value, "параллельн" + match.Groups[1].Value), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\bраспознован(ие|ия|ием|ии|ию)\b", match =>
-            PreserveCase(match.Value, "распознаван" + match.Groups[1].Value), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\bграммотн(о|ый|ая|ое|ые|ых|ым|ыми)\b", match =>
-            PreserveCase(match.Value, "грамотн" + match.Groups[1].Value), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\bагенств(о|а|у|ом|е)\b", match =>
-            PreserveCase(match.Value, "агентств" + match.Groups[1].Value), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\bсимпотичн(о|ый|ая|ое|ые|ых|ым|ыми)\b", match =>
-            PreserveCase(match.Value, "симпатичн" + match.Groups[1].Value), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\bкоординальн(о|ый|ая|ое|ые|ых|ым|ыми)\b", match =>
-            PreserveCase(match.Value, "кардинальн" + match.Groups[1].Value), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\bбудующ(ий|ая|ее|ие|их|им|ими|ем|ую)\b", match =>
-            PreserveCase(match.Value, "будущ" + match.Groups[1].Value), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\bинциндент(а|у|ом|е|ы|ов|ам|ами|ах)?\b", match =>
-            PreserveCase(match.Value, "инцидент" + match.Groups[1].Value), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\bпрецендент(а|у|ом|е|ы|ов|ам|ами|ах)?\b", match =>
-            PreserveCase(match.Value, "прецедент" + match.Groups[1].Value), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\b(?:скрин\s+шот|скриптшот)\b", match =>
-            PreserveCase(match.Value, "скриншот"), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\bтрансгриб(атор(?:а|у|ом|е|ы|ов|ам|ами|ах)?|ац(?:ия|ии|ию|ией|ие|иям|иями|иях))\b", match =>
-            PreserveCase(match.Value, "транскриб" + match.Groups[1].Value), RegexOptions.IgnoreCase);
+        text = OrthoParallelRegex().Replace(text, static match => PreserveCase(match.Value, "параллельн" + match.Groups[1].Value));
+        text = OrthoRaspoznavRegex().Replace(text, static match => PreserveCase(match.Value, "распознаван" + match.Groups[1].Value));
+        text = OrthoGramotnRegex().Replace(text, static match => PreserveCase(match.Value, "грамотн" + match.Groups[1].Value));
+        text = OrthoAgentstvRegex().Replace(text, static match => PreserveCase(match.Value, "агентств" + match.Groups[1].Value));
+        text = OrthoSimpatichnRegex().Replace(text, static match => PreserveCase(match.Value, "симпатичн" + match.Groups[1].Value));
+        text = OrthoKardinalnRegex().Replace(text, static match => PreserveCase(match.Value, "кардинальн" + match.Groups[1].Value));
+        text = OrthoBudushRegex().Replace(text, static match => PreserveCase(match.Value, "будущ" + match.Groups[1].Value));
+        text = OrthoIncidentRegex().Replace(text, static match => PreserveCase(match.Value, "инцидент" + match.Groups[1].Value));
+        text = OrthoPrecedentRegex().Replace(text, static match => PreserveCase(match.Value, "прецедент" + match.Groups[1].Value));
+        text = OrthoScreenshotRegex().Replace(text, static match => PreserveCase(match.Value, "скриншот"));
+        text = OrthoTranskribRegex().Replace(text, static match => PreserveCase(match.Value, "транскриб" + match.Groups[1].Value));
 
         return text;
     }
@@ -129,65 +115,45 @@ public static partial class TranscriptNormalizer
     private static string NormalizeRussianHyphens(string text)
     {
         // из-за, из-под
-        text = Regex.Replace(text, @"\b(из)\s+(за|под)\b", match =>
-            PreserveCase(match.Value, $"{match.Groups[1].Value}-{match.Groups[2].Value}"),
-            RegexOptions.IgnoreCase);
+        text = HyphenIzRegex().Replace(text, static match =>
+            PreserveCase(match.Value, $"{match.Groups[1].Value}-{match.Groups[2].Value}"));
 
         // всё-таки / все-таки
-        text = Regex.Replace(text, @"\b(вс[её])\s+(таки)\b", match =>
-            PreserveCase(match.Value, "всё-таки"),
-            RegexOptions.IgnoreCase);
+        text = HyphenVseTakiRegex().Replace(text, static match => PreserveCase(match.Value, "всё-таки"));
 
         // по-русски, по-английски, по-немецки, по-французски
-        text = Regex.Replace(text, @"\b(по)\s+(русски|английски|немецки|французски)\b", match =>
-            PreserveCase(match.Value, $"{match.Groups[1].Value}-{match.Groups[2].Value}"),
-            RegexOptions.IgnoreCase);
+        text = HyphenPoLangRegex().Replace(text, static match =>
+            PreserveCase(match.Value, $"{match.Groups[1].Value}-{match.Groups[2].Value}"));
 
         // Формы на -ому/-ему бывают наречиями («сделай по-новому») и определениями
         // («по новому закону»). Склеиваем только перед границей фразы или в нескольких
         // синтаксически явных продолжениях; неизвестная именная группа остаётся нетронутой.
-        const string likelyAdverbContext = @"(?:(?=\s*(?:$|[,.;:!?]))|(?=\s+(?:я|ты|он|она|оно|мы|вы|они|это|так|жду|чуть)\b)|(?=\s+(?:сделать|поступить|работать|написать|сказать|объяснить|решить|оформить|настроить|проверить|попробовать)\b))";
-        text = Regex.Replace(text,
-            $@"\b(по)\s+(прежнему|видимому|моему|нашему|твоему|быстрому|новому|старому|настоящему|хорошему|простому|другому)\b{likelyAdverbContext}",
-            match => PreserveCase(match.Value, $"{match.Groups[1].Value}-{match.Groups[2].Value}"),
-            RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\b(по)\s+(человечески)\b", match =>
-            PreserveCase(match.Value, $"{match.Groups[1].Value}-{match.Groups[2].Value}"),
-            RegexOptions.IgnoreCase);
+        text = HyphenPoOmuRegex().Replace(text, static match =>
+            PreserveCase(match.Value, $"{match.Groups[1].Value}-{match.Groups[2].Value}"));
+        text = HyphenPoChelovechRegex().Replace(text, static match =>
+            PreserveCase(match.Value, $"{match.Groups[1].Value}-{match.Groups[2].Value}"));
 
-        // Парные и устойчивые наречия через дефис: чуть-чуть, давным-давно, мало-помалу, точь-в-точь, как-никак, де-факто, де-юре
-        text = Regex.Replace(text, @"\b(чуть)\s+(чуть)\b", match =>
-            PreserveCase(match.Value, "чуть-чуть"), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\b(давным)\s+(давно)\b", match =>
-            PreserveCase(match.Value, "давным-давно"), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\b(мало)\s+(помалу)\b", match =>
-            PreserveCase(match.Value, "мало-помалу"), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\b(точь)\s+(в)\s+(точь)\b", match =>
-            PreserveCase(match.Value, "точь-в-точь"), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\b(как)\s+(никак)\b", match =>
-            PreserveCase(match.Value, "как-никак"), RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\b(де)\s+(факто|юре)\b", match =>
-            PreserveCase(match.Value, $"{match.Groups[1].Value}-{match.Groups[2].Value}"), RegexOptions.IgnoreCase);
+        // Парные и устойчивые наречия через дефис
+        text = HyphenChutChutRegex().Replace(text, static match => PreserveCase(match.Value, "чуть-чуть"));
+        text = HyphenDavnymDavnoRegex().Replace(text, static match => PreserveCase(match.Value, "давным-давно"));
+        text = HyphenMaloPomaluRegex().Replace(text, static match => PreserveCase(match.Value, "мало-помалу"));
+        text = HyphenTochVTochRegex().Replace(text, static match => PreserveCase(match.Value, "точь-в-точь"));
+        text = HyphenKakNikakRegex().Replace(text, static match => PreserveCase(match.Value, "как-никак"));
+        text = HyphenDeFactoRegex().Replace(text, static match =>
+            PreserveCase(match.Value, $"{match.Groups[1].Value}-{match.Groups[2].Value}"));
 
-        // Постфикс -то
-        text = Regex.Replace(text, @"\b(как|что|где|куда|когда|кто|какой|какая|какое|какие|каком|каких|каким|какими|какую|почему|зачем|откуда|так)\s+(то)\b", match =>
-            $"{match.Groups[1].Value}-то",
-            RegexOptions.IgnoreCase);
+        // Постфикс -то (исключаем «если/раз так то», чтобы не ломать условное «если так, то...»)
+        text = HyphenPostfixToRegex().Replace(text, static match => $"{match.Groups[1].Value}-то");
+        text = HyphenTakToRegex().Replace(text, static match => $"{match.Groups[1].Value}-то");
 
         // Постфикс -нибудь
-        text = Regex.Replace(text, @"\b(кто|что|как|где|куда|когда|какой|какая|какое|какие|каком|каких|каким|какими|какую|почему)\s+(нибудь)\b", match =>
-            $"{match.Groups[1].Value}-нибудь",
-            RegexOptions.IgnoreCase);
+        text = HyphenPostfixNibudRegex().Replace(text, static match => $"{match.Groups[1].Value}-нибудь");
 
         // Постфикс -либо
-        text = Regex.Replace(text, @"\b(кто|что|как|где|куда|когда|какой|какая|какое|какие|каком|каких|каким|какими|какую)\s+(либо)\b", match =>
-            $"{match.Groups[1].Value}-либо",
-            RegexOptions.IgnoreCase);
+        text = HyphenPostfixLiboRegex().Replace(text, static match => $"{match.Groups[1].Value}-либо");
 
         // Префикс кое-
-        text = Regex.Replace(text, @"\b(кое)\s+(как|кто|что|где|куда)\b", match =>
-            $"{match.Groups[1].Value}-{match.Groups[2].Value}",
-            RegexOptions.IgnoreCase);
+        text = HyphenPrefixKoeRegex().Replace(text, static match => $"{match.Groups[1].Value}-{match.Groups[2].Value}");
 
         return text;
     }
@@ -195,10 +161,10 @@ public static partial class TranscriptNormalizer
     private static string NormalizeRussianPunctuation(string text)
     {
         // 1. Противительный союз «но» — в русском языке перед ним всегда ставится запятая
-        text = Regex.Replace(text, @"(?<=[\p{L}\p{N}])\s+но\b", ", но");
+        text = PunctBeforeNoRegex().Replace(text, ", но");
 
         // 2. Противительный союз «а» между словами (исключая обозначения вроде «план А», «витамин А»)
-        text = Regex.Replace(text, @"(?<=[\p{L}\p{N}])\s+а\s+(?=[\p{L}\p{N}])", match =>
+        text = PunctBeforeARegex().Replace(text, match =>
         {
             var index = match.Index;
             var wordStart = index - 1;
@@ -214,21 +180,19 @@ public static partial class TranscriptNormalizer
             return ", а ";
         });
 
-        // 3. Подчинительные союзы: потому что, так как, то есть, хотя, чтобы, если
-        text = Regex.Replace(text, @"(?<=[\p{L}\p{N}])\s+потому что\b", ", потому что");
-        text = Regex.Replace(text, @"(?<=[\p{L}\p{N}])\s+так как\b", ", так как");
-        text = Regex.Replace(text, @"(?<=[\p{L}\p{N}])\s+то есть\b", ", то есть");
-        text = Regex.Replace(text, @"(?<=[\p{L}\p{N}])\s+хотя\b(?!\s+б(?:ы)?\b)", ", хотя");
-        text = Regex.Replace(text, @"(?<=[\p{L}\p{N}])\s+чтобы\b", ", чтобы");
+        // 3. Подчинительные союзы: потому что, так как, то есть, хотя, чтобы, если.
+        // Не ставим запятую сразу после «не/и/но/а/только/лишь» (напр. «не потому что», «и если»).
+        text = PunctPotomuChtoRegex().Replace(text, ", потому что");
+        text = PunctTakKakRegex().Replace(text, ", так как");
+        text = PunctToEstRegex().Replace(text, ", то есть");
+        text = PunctHotyaRegex().Replace(text, ", хотя");
+        text = PunctChtobyRegex().Replace(text, ", чтобы");
         // «Даже если» образует цельный союз: запятая ставится перед ним, а не между словами.
-        text = Regex.Replace(text,
-            @"(?<=[\p{L}\p{N}])(?<!\bдаже)\s+((?:даже\s+)?если)\b", ", $1",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        text = PunctEsliRegex().Replace(text, ", $1");
 
-        // 4. Придаточные изъяснительные с союзом «что» после глаголов речи и мысли
-        text = Regex.Replace(text,
-            @"(?<=\b(?:знаю|знает|знаем|знаете|знают|думаю|думает|думаем|думаете|думают|сказал|сказала|сказали|говорю|говорит|вижу|видит|видим|слышу|понял|поняла|поняли|кажется|оказалось|помню|помнит|считаю|уверен|уверена|уверены|рад|рада|рады|надеюсь|боюсь|жаль|ясно|понятно|очевидно))\s+что\b",
-            ", что");
+        // 4. Придаточные изъяснительные с союзом «что» после глаголов речи и мысли.
+        // Отрицательный просмотр не даёт сработать на «что-то» / «что-нибудь» / «что-либо».
+        text = PunctChtoRegex().Replace(text, ", что");
 
         return text;
     }
@@ -360,7 +324,8 @@ public static partial class TranscriptNormalizer
     [GeneratedRegex(@"\s+")]
     private static partial Regex WhitespaceRegex();
 
-    [GeneratedRegex(@"\s+([,.;:!?])")]
+    // Не склеиваем точку перед буквой (dotfiles/расширения: «файл .env», «на .NET»).
+    [GeneratedRegex(@"\s+([,;:!?]|\.(?!\p{L}))")]
     private static partial Regex SpaceBeforePunctuationRegex();
 
     [GeneratedRegex(@"([\(\[«])\s+")]
@@ -371,5 +336,131 @@ public static partial class TranscriptNormalizer
 
     [GeneratedRegex(@"(?<=[.!?])\s+")]
     private static partial Regex SentenceBoundaryRegex();
+
+    [GeneratedRegex(@"\bвообщем\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoVoobshemRegex();
+
+    [GeneratedRegex(@"\b(?:в\s*крации|вкрации)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoVkratseRegex();
+
+    [GeneratedRegex(@"\bкак-будто\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoKakBudtoRegex();
+
+    [GeneratedRegex(@"\bз(делать|делаю|делает|делаем|делаете|делают|делал|делала|делали|делано)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoSdelatRegex();
+
+    [GeneratedRegex(@"\bс(десь|дешний|дешняя|дешнее|дешние)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoZdesRegex();
+
+    [GeneratedRegex(@"\bз(зади)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoSzadiRegex();
+
+    [GeneratedRegex(@"\bпаралельн(о|ый|ая|ое|ые|ых|ым|ыми)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoParallelRegex();
+
+    [GeneratedRegex(@"\bраспознован(ие|ия|ием|ии|ию)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoRaspoznavRegex();
+
+    [GeneratedRegex(@"\bграммотн(о|ый|ая|ое|ые|ых|ым|ыми)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoGramotnRegex();
+
+    [GeneratedRegex(@"\bагенств(о|а|у|ом|е)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoAgentstvRegex();
+
+    [GeneratedRegex(@"\bсимпотичн(о|ый|ая|ое|ые|ых|ым|ыми)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoSimpatichnRegex();
+
+    [GeneratedRegex(@"\bкоординальн(о|ый|ая|ое|ые|ых|ым|ыми)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoKardinalnRegex();
+
+    [GeneratedRegex(@"\bбудующ(ий|ая|ее|ие|их|им|ими|ем|ую)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoBudushRegex();
+
+    [GeneratedRegex(@"\bинциндент(а|у|ом|е|ы|ов|ам|ами|ах)?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoIncidentRegex();
+
+    [GeneratedRegex(@"\bпрецендент(а|у|ом|е|ы|ов|ам|ами|ах)?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoPrecedentRegex();
+
+    [GeneratedRegex(@"\b(?:скрин\s+шот|скриптшот)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoScreenshotRegex();
+
+    [GeneratedRegex(@"\bтрансгриб(атор(?:а|у|ом|е|ы|ов|ам|ами|ах)?|ац(?:ия|ии|ию|ией|ие|иям|иями|иях))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OrthoTranskribRegex();
+
+    [GeneratedRegex(@"\b(из)\s+(за|под)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenIzRegex();
+
+    [GeneratedRegex(@"\b(вс[её])\s+(таки)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenVseTakiRegex();
+
+    [GeneratedRegex(@"\b(по)\s+(русски|английски|немецки|французски)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenPoLangRegex();
+
+    [GeneratedRegex(@"\b(по)\s+(прежнему|видимому|моему|нашему|твоему|быстрому|новому|старому|настоящему|хорошему|простому|другому)\b(?:(?=\s*(?:$|[,.;:!?]))|(?=\s+(?:я|ты|он|она|оно|мы|вы|они|это|так|жду|чуть)\b)|(?=\s+(?:сделать|поступить|работать|написать|сказать|объяснить|решить|оформить|настроить|проверить|попробовать)\b))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenPoOmuRegex();
+
+    [GeneratedRegex(@"\b(по)\s+(человечески)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenPoChelovechRegex();
+
+    [GeneratedRegex(@"\b(чуть)\s+(чуть)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenChutChutRegex();
+
+    [GeneratedRegex(@"\b(давным)\s+(давно)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenDavnymDavnoRegex();
+
+    [GeneratedRegex(@"\b(мало)\s+(помалу)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenMaloPomaluRegex();
+
+    [GeneratedRegex(@"\b(точь)\s+(в)\s+(точь)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenTochVTochRegex();
+
+    [GeneratedRegex(@"\b(как)\s+(никак)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenKakNikakRegex();
+
+    [GeneratedRegex(@"\b(де)\s+(факто|юре)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenDeFactoRegex();
+
+    [GeneratedRegex(@"\b(как|что|где|куда|когда|кто|какой|какая|какое|какие|каком|каких|каким|какими|какую|почему|зачем|откуда)\s+(то)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenPostfixToRegex();
+
+    [GeneratedRegex(@"(?<!\b(?:если|раз|коли)\s+)\b(так)\s+(то)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenTakToRegex();
+
+    [GeneratedRegex(@"\b(кто|что|как|где|куда|когда|какой|какая|какое|какие|каком|каких|каким|какими|какую|почему)\s+(нибудь)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenPostfixNibudRegex();
+
+    [GeneratedRegex(@"\b(кто|что|как|где|куда|когда|какой|какая|какое|какие|каком|каких|каким|какими|какую)\s+(либо)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenPostfixLiboRegex();
+
+    [GeneratedRegex(@"\b(кое)\s+(как|кто|что|где|куда)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HyphenPrefixKoeRegex();
+
+    [GeneratedRegex(@"(?<=[\p{L}\p{N}])\s+но\b", RegexOptions.CultureInvariant)]
+    private static partial Regex PunctBeforeNoRegex();
+
+    [GeneratedRegex(@"(?<=[\p{L}\p{N}])\s+а\s+(?=[\p{L}\p{N}])", RegexOptions.CultureInvariant)]
+    private static partial Regex PunctBeforeARegex();
+
+    [GeneratedRegex(@"(?<=[\p{L}\p{N}])(?<!\b(?:не|и|но|а|только|лишь))\s+потому что\b", RegexOptions.CultureInvariant)]
+    private static partial Regex PunctPotomuChtoRegex();
+
+    [GeneratedRegex(@"(?<=[\p{L}\p{N}])(?<!\b(?:не|и|но|а))\s+так как\b", RegexOptions.CultureInvariant)]
+    private static partial Regex PunctTakKakRegex();
+
+    [GeneratedRegex(@"(?<=[\p{L}\p{N}])(?<!\b(?:и|но|а))\s+то есть\b", RegexOptions.CultureInvariant)]
+    private static partial Regex PunctToEstRegex();
+
+    [GeneratedRegex(@"(?<=[\p{L}\p{N}])(?<!\b(?:и|но|а))\s+хотя\b(?!\s+б(?:ы)?\b)", RegexOptions.CultureInvariant)]
+    private static partial Regex PunctHotyaRegex();
+
+    [GeneratedRegex(@"(?<=[\p{L}\p{N}])(?<!\b(?:не|и|но|а|только|лишь|для того))\s+чтобы\b", RegexOptions.CultureInvariant)]
+    private static partial Regex PunctChtobyRegex();
+
+    [GeneratedRegex(@"(?<=[\p{L}\p{N}])(?<!\b(?:даже|и|но|а|то|как))\s+((?:даже\s+)?если)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PunctEsliRegex();
+
+    [GeneratedRegex(@"(?<=\b(?:знаю|знает|знаем|знаете|знают|думаю|думает|думаем|думаете|думают|сказал|сказала|сказали|говорю|говорит|вижу|видит|видим|слышу|понял|поняла|поняли|кажется|оказалось|помню|помнит|считаю|уверен|уверена|уверены|рад|рада|рады|надеюсь|боюсь|жаль|ясно|понятно|очевидно))\s+что(?![\p{L}\p{N}-])", RegexOptions.CultureInvariant)]
+    private static partial Regex PunctChtoRegex();
 }
 

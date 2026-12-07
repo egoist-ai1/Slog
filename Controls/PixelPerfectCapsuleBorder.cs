@@ -69,7 +69,9 @@ public sealed class PixelPerfectCapsuleBorder : Decorator
         // curve on the caps keeps its 4x supersampled accuracy; the middle is uniform horizontally,
         // so stretching it loses nothing. All slice edges sit on whole device pixels (no seams).
         // Only a capsule narrower than two caps falls back to a full-width raster.
-        if (widthPixels < 2 * capPixels + 1 || capPixels < 1)
+        // Условие `< 2 * capPixels` (а не `2 * capPixels + 1`) позволяет кэшировать и круглую
+        // форму Arming (48x48 при радиусе 24) без сброса кэша и перерастеризации на каждом кадре.
+        if (widthPixels < 2 * capPixels || capPixels < 1)
         {
             DrawFullWidth(drawingContext, dpi);
             return;
@@ -94,6 +96,11 @@ public sealed class PixelPerfectCapsuleBorder : Decorator
 
         var capWidth = _capPixels / scaleX;
         var rightStart = (widthPixels - _capPixels) / scaleX;
+        var totalWidth = widthPixels / scaleX;
+        // GuidelineSet привязывает вертикальные швы к целым физическим пикселям и устраняет
+        // полупрозрачные вертикальные полоски-стыки при анимации прозрачности и дробном DPI.
+        var guidelines = new GuidelineSet([0, capWidth, rightStart, totalWidth], [0, ActualHeight]);
+        drawingContext.PushGuidelineSet(guidelines);
         drawingContext.DrawImage(_leftCap!, new Rect(0, 0, capWidth, ActualHeight));
         if (rightStart > capWidth)
         {
@@ -101,6 +108,7 @@ public sealed class PixelPerfectCapsuleBorder : Decorator
         }
 
         drawingContext.DrawImage(_rightCap!, new Rect(rightStart, 0, capWidth, ActualHeight));
+        drawingContext.Pop();
     }
 
     private void DrawFullWidth(DrawingContext drawingContext, DpiScale dpi)
@@ -114,14 +122,18 @@ public sealed class PixelPerfectCapsuleBorder : Decorator
     {
         var scaleX = Math.Max(1, dpi.DpiScaleX);
         var rasterScale = Math.Clamp(RasterScale, 1, 8);
-        // Canonical width: two caps plus one device-pixel column of straight middle.
-        var canonicalWidth = (2 * capPixels + 1) / scaleX;
+        // Берём 4 устройство-пикселя прямой середины и вырезаем центральные 2 столбца через CroppedBitmap:
+        // при BitmapScalingMode.HighQuality бикубический фильтр не подмешивает крайние пиксели торцов,
+        // а GuidelineSet на границах стыка гарантирует отсутствие вертикальной щели при любом DPI.
+        const int middleSpanPixels = 4;
+        var canonicalWidth = (2 * capPixels + middleSpanPixels) / scaleX;
         var bitmap = RasterizeChrome(dpi, canonicalWidth);
         var capRaster = capPixels * rasterScale;
+        var middleRaster = middleSpanPixels * rasterScale;
         var height = bitmap.PixelHeight;
         _leftCap = new CroppedBitmap(bitmap, new Int32Rect(0, 0, capRaster, height));
-        _middle = new CroppedBitmap(bitmap, new Int32Rect(capRaster, 0, rasterScale, height));
-        _rightCap = new CroppedBitmap(bitmap, new Int32Rect(capRaster + rasterScale, 0, capRaster, height));
+        _middle = new CroppedBitmap(bitmap, new Int32Rect(capRaster + rasterScale, 0, rasterScale * 2, height));
+        _rightCap = new CroppedBitmap(bitmap, new Int32Rect(capRaster + middleRaster, 0, capRaster, height));
         _leftCap.Freeze();
         _middle.Freeze();
         _rightCap.Freeze();

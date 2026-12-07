@@ -63,6 +63,36 @@
             <Setter Property="Foreground" Value="{DynamicResource AppAccentTextBrush}" />
             <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome" CornerRadius="7"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.9" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.78" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppTextPrimaryBrush}" />
+                                <Setter TargetName="Chrome" Property="BorderThickness" Value="2" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource AppTextDisabledBrush}" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppSurfaceRaisedBrush}" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style x:Key="IconButton" TargetType="Button">
@@ -122,10 +152,10 @@
                   MouseLeftButtonDown="Header_OnMouseLeftButtonDown">
                 <TextBlock Margin="18,0,0,0" VerticalAlignment="Center"
                            Text="Своя кнопка запуска" Foreground="{DynamicResource AppTextPrimaryBrush}"
-                           FontFamily="Segoe UI Variable Display" FontSize="13" FontWeight="SemiBold" />
+                           FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="13" FontWeight="SemiBold" />
                 <Button Width="34" Height="34" Margin="0,0,7,0" HorizontalAlignment="Right"
                         Style="{StaticResource IconButton}"
-                        FontFamily="Segoe Fluent Icons" FontSize="12" Content="&#xE711;"
+                        FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Content="&#xE711;"
                         Cursor="Hand" ToolTip="Закрыть"
                         AutomationProperties.Name="Закрыть диалог"
                         Click="Cancel_OnClick" />
@@ -151,12 +181,12 @@
                         PreviewKeyUp="CaptureSurface_OnPreviewKeyUp"
                         MouseLeftButtonDown="CaptureSurface_OnMouseLeftButtonDown">
                     <Grid>
-                        <TextBlock Text="&#xE765;" FontFamily="Segoe Fluent Icons" FontSize="15"
+                        <TextBlock Text="&#xE765;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15"
                                    Foreground="{DynamicResource AppSelectionIconBrush}" Margin="14,0,0,0"
                                    HorizontalAlignment="Left" VerticalAlignment="Center" />
-                        <TextBlock x:Name="ShortcutText" Text="Нажмите сочетание…"
+                        <TextBlock x:Name="ShortcutText" Text="Нажмите сочетание…" Margin="40,0"
                                    Foreground="{DynamicResource AppSelectionTextBrush}"
-                                   FontSize="13" FontWeight="SemiBold"
+                                   FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Grid>
                 </Border>
@@ -167,14 +197,14 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="HintText" Text="Esc — отмена"
-                               Foreground="{DynamicResource AppTextDisabledBrush}" FontSize="11.5"
+                               Foreground="{DynamicResource AppTextMutedBrush}" FontSize="11.5"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0" />
                     <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button Style="{StaticResource DialogButton}" Content="Отмена"
+                        <Button Style="{StaticResource DialogButton}" Content="Отмена" IsCancel="True"
                                 AutomationProperties.Name="Отменить выбор сочетания"
                                 Margin="0,0,8,0" Click="Cancel_OnClick" />
                         <Button x:Name="SaveButton" Style="{StaticResource PrimaryDialogButton}"
-                                Content="Сохранить" IsEnabled="False"
+                                Content="Сохранить" IsEnabled="False" IsDefault="True"
                                 AutomationProperties.Name="Сохранить сочетание"
                                 Click="Save_OnClick" />
                     </StackPanel>

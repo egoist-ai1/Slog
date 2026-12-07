@@ -59,6 +59,7 @@ public partial class MainWindow
         try
         {
             await _transcription.WarmUpAsync(progress, _lifetimeCancellation.Token);
+            ScheduleIdleWorkingSetCheck();
             if (!_disposed && showProgress && !_isRecording && !_isProcessing)
             {
                 SetReadyState();

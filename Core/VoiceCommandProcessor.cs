@@ -160,7 +160,16 @@ public sealed class VoiceCommandProcessor
         }
 
         var tail = text[afterMatch..].TrimStart();
-        return InlinePointNounPrefixes.Any(prefix => tail.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        if (InlinePointNounPrefixes.Any(prefix => tail.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        var beforeEnd = Math.Max(0, afterMatch - spoken.Length);
+        var head = text[..beforeEnd].TrimEnd();
+        return InlinePointLeadingAdjectives.Any(adj =>
+            head.EndsWith(adj, StringComparison.OrdinalIgnoreCase) &&
+            (head.Length == adj.Length || !char.IsLetterOrDigit(head[head.Length - adj.Length - 1])));
     }
 
     private static bool EndsWithPunctuation(string value)
@@ -171,7 +180,7 @@ public sealed class VoiceCommandProcessor
             {
                 continue;
             }
-            return value[index] is ',' or '.' or ';' or ':' or '?' or '!';
+            return value[index] is ',' or '.' or ';' or ':' or '?' or '!' or '…';
         }
         return false;
     }
@@ -271,7 +280,14 @@ public sealed class VoiceCommandProcessor
     private static readonly string[] InlinePointNounPrefixes =
     [
         "вход", "зрени", "доступ", "опор", "рос", "кипени", "пересечени",
-        "назначени", "отсчет", "отсчёт", "на карте", "маршрут"
+        "назначени", "отсчет", "отсчёт", "на карте", "маршрут",
+        "невозврат", "соприкосновени", "продаж", "выдач", "сбор", "контрол"
+    ];
+
+    private static readonly string[] InlinePointLeadingAdjectives =
+    [
+        "отправная", "болевая", "высшая", "крайняя", "конечная", "начальная",
+        "слабая", "сильная", "горячая", "мёртвая", "мертвая", "жирная", "пятая"
     ];
 
     private sealed record InlineCommand(Regex Expression, string Spoken, VoiceCommand Command);

@@ -14,7 +14,9 @@ public sealed class CapsuleWaveform : FrameworkElement
     private readonly double[] _levels = new double[CapsuleWaveformProfile.BarCount];
     private readonly double[] _drawnLevels = new double[CapsuleWaveformProfile.BarCount];
     private bool _highContrast;
+    private bool _reducedMotion;
     internal int RedrawRequestCount { get; private set; }
+    internal ReadOnlySpan<double> DrawnLevels => _drawnLevels;
     private const int Bars = 44;
     private readonly double[] _peaks = new double[Bars];
     private double _drift;
@@ -24,6 +26,26 @@ public sealed class CapsuleWaveform : FrameworkElement
     private readonly System.Windows.Point[] _tops = new System.Windows.Point[Bars];
     private const double DriftPerSecond = 3.0;
     private const double PeakFallPixelsPerSecond = 33.0;
+
+    // Предвычисленная огибающая краёв (убирает 44 × Math.Pow/Math.Sin на каждый кадр до 144 Гц).
+    private static readonly double[] EdgeWeights = BuildEdgeWeights();
+    private static readonly double[] BarPositions = BuildBarPositions();
+
+    private static double[] BuildEdgeWeights()
+    {
+        var weights = new double[Bars];
+        for (var bar = 0; bar < Bars; bar++)
+            weights[bar] = Math.Pow(Math.Sin(Math.PI * (bar + 0.5) / Bars), 0.55);
+        return weights;
+    }
+
+    private static double[] BuildBarPositions()
+    {
+        var positions = new double[Bars];
+        for (var bar = 0; bar < Bars; bar++)
+            positions[bar] = bar / (double)(Bars - 1) * (CapsuleWaveformProfile.BarCount - 1);
+        return positions;
+    }
 
     public CapsuleWaveform()
     {
@@ -47,13 +69,17 @@ public sealed class CapsuleWaveform : FrameworkElement
     public void SetUniformScale(double scale)
     {
         Array.Fill(_levels, Math.Clamp(scale, CapsuleWaveformProfile.MinimumScale, 1));
+        Array.Clear(_peaks);
+        _peaksFalling = false;
         RequestRedrawIfChanged();
     }
 
     public void Advance(double level, double phase, double deltaSeconds, bool reducedMotion,
         double bass = 0, double mid = 0, double treble = 0, VoiceSpectrum spectrum = default)
     {
-        _elapsedSinceRender = Math.Min(_elapsedSinceRender + deltaSeconds, 1.0);
+        _reducedMotion = reducedMotion;
+        // Ограничиваем шаг 50 мс, чтобы после паузы в тишине не было скачка пиков и фазы.
+        _elapsedSinceRender = Math.Min(_elapsedSinceRender + Math.Clamp(deltaSeconds, 0, 0.05), 0.05);
         for (var index = 0; index < _levels.Length; index++)
         {
             var target = CapsuleWaveformProfile.TargetScale(
@@ -66,9 +92,10 @@ public sealed class CapsuleWaveform : FrameworkElement
 
     private void RequestRedrawIfChanged()
     {
-        // Пики ещё опускаются: нужен кадр, даже если уровни уже осели.
+        // Пики ещё опускаются: обновляем и _drawnLevels, чтобы столбики продолжали живо реагировать на речь.
         if (_peaksFalling)
         {
+            Array.Copy(_levels, _drawnLevels, _levels.Length);
             RedrawRequestCount++;
             InvalidateVisual();
             return;
@@ -92,7 +119,7 @@ public sealed class CapsuleWaveform : FrameworkElement
     private static readonly Brush BarBrush = Freeze(new SolidColorBrush(System.Windows.Media.Color.FromRgb(168, 255, 0)));
     private static readonly Brush TipBrush = Freeze(new SolidColorBrush(System.Windows.Media.Color.FromRgb(232, 255, 140)));
     private static readonly Brush PeakBrush = Freeze(new SolidColorBrush(System.Windows.Media.Color.FromArgb(215, 214, 255, 92)));
-    private static readonly Pen ContourPen = CreatePen(System.Windows.Media.Color.FromArgb(120, 190, 255, 40), 0.9);
+    private static readonly Pen ContourPen = CreatePen(System.Windows.Media.Color.FromArgb(115, 190, 255, 40), 0.9);
     private static readonly Pen AxisPen = CreatePen(System.Windows.Media.Color.FromArgb(70, 168, 255, 0), 0.8);
 
     private static T Freeze<T>(T freezable) where T : Freezable { freezable.Freeze(); return freezable; }
@@ -103,14 +130,15 @@ public sealed class CapsuleWaveform : FrameworkElement
     /// <summary>Fifteen smoothed bands are interpolated across the bars; a slow phase adds fine structure.</summary>
     private double BarLevel(int bar)
     {
-        var position = bar / (double)(Bars - 1) * (_drawnLevels.Length - 1);
-        var lower = (int)Math.Floor(position);
-        var upper = Math.Min(lower + 1, _drawnLevels.Length - 1);
+        var position = BarPositions[bar];
+        var lower = (int)position;
+        var upper = lower + 1 < _drawnLevels.Length ? lower + 1 : lower;
         var blend = position - lower;
         var level = _drawnLevels[lower] * (1 - blend) + _drawnLevels[upper] * blend;
-        var fine = 0.8 + 0.2 * Math.Sin(bar * 2.1 + _drift * 2.6) * Math.Cos(bar * 0.9 - _drift * 1.5);
-        var edge = Math.Pow(Math.Sin(Math.PI * (bar + 0.5) / Bars), 0.55);
-        return Math.Clamp(level * fine * edge, 0, 1);
+        var fine = _reducedMotion
+            ? 0.92
+            : 0.82 + 0.18 * Math.Sin(bar * 2.1 + _drift * 2.6) * Math.Cos(bar * 0.9 - _drift * 1.5);
+        return Math.Clamp(level * fine * EdgeWeights[bar], 0, 1);
     }
 
     protected override void OnRender(DrawingContext drawingContext)
@@ -118,43 +146,64 @@ public sealed class CapsuleWaveform : FrameworkElement
         if (ActualWidth <= 0 || ActualHeight <= 0) return;
         var elapsed = _elapsedSinceRender;
         _elapsedSinceRender = 0;
-        _drift += DriftPerSecond * elapsed;
+        if (!_reducedMotion) _drift += DriftPerSecond * elapsed;
         var peakFall = PeakFallPixelsPerSecond * elapsed;
         var peaksFalling = false;
         var cell = ActualWidth / Bars;
         var centre = ActualHeight / 2;
         var width = _highContrast ? Math.Min(4, cell * 0.6) : Math.Max(1.8, cell * 0.58);
+        var radius = width / 2;
         var contrast = _highContrast ? System.Windows.SystemColors.WindowTextBrush : BarBrush;
         var tops = _tops;
         var loudest = 0d;
         for (var bar = 0; bar < Bars; bar++)
         {
             var level = BarLevel(bar);
-            loudest = Math.Max(loudest, level);
-            var half = Math.Max(1.1, level * ActualHeight / 2);
+            if (level > loudest) loudest = level;
+            var half = Math.Max(1.1, level * centre);
             var x = cell * (bar + 0.5);
+            var left = x - radius;
             tops[bar] = new System.Windows.Point(x, centre - half);
-            _peaks[bar] = Math.Max(half, _peaks[bar] - peakFall);
-            if (_peaks[bar] - half > 0.05) peaksFalling = true;
-            drawingContext.DrawRoundedRectangle(contrast, null,
-                new Rect(x - width / 2, centre - half, width, half * 2), width / 2, width / 2);
-            if (_highContrast) continue;
-            if (half > 3)
+            if (_reducedMotion)
             {
-                drawingContext.DrawRectangle(TipBrush, null, new Rect(x - width / 2, centre - half, width, Math.Min(2.2, half * 0.5)));
-                drawingContext.DrawRectangle(TipBrush, null, new Rect(x - width / 2, centre + half - Math.Min(2.2, half * 0.5), width, Math.Min(2.2, half * 0.5)));
+                _peaks[bar] = half;
             }
-            if (_peaks[bar] - half > 1.5)
+            else
             {
-                var peak = _peaks[bar] + 2;
-                drawingContext.DrawRectangle(PeakBrush, null, new Rect(x - width / 2, centre - peak - 1.2, width, 1.2));
-                drawingContext.DrawRectangle(PeakBrush, null, new Rect(x - width / 2, centre + peak, width, 1.2));
+                _peaks[bar] = Math.Max(half, _peaks[bar] - peakFall);
+                if (_peaks[bar] - half > 0.05) peaksFalling = true;
+            }
+            drawingContext.DrawRoundedRectangle(contrast, null,
+                new Rect(left, centre - half, width, half * 2), radius, radius);
+            if (_highContrast) continue;
+            if (half > 3.2)
+            {
+                var tipHeight = Math.Min(2.4, half * 0.45);
+                drawingContext.DrawRoundedRectangle(TipBrush, null,
+                    new Rect(left, centre - half, width, tipHeight), radius, radius);
+                drawingContext.DrawRoundedRectangle(TipBrush, null,
+                    new Rect(left, centre + half - tipHeight, width, tipHeight), radius, radius);
+            }
+            if (!_reducedMotion && _peaks[bar] - half > 1.5)
+            {
+                var peak = Math.Min(centre - 1.4, _peaks[bar] + 2);
+                drawingContext.DrawRoundedRectangle(PeakBrush, null,
+                    new Rect(left, centre - peak - 1.2, width, 1.2), 0.6, 0.6);
+                drawingContext.DrawRoundedRectangle(PeakBrush, null,
+                    new Rect(left, centre + peak, width, 1.2), 0.6, 0.6);
             }
         }
-        _peaksFalling = peaksFalling && !_highContrast;
+        _peaksFalling = peaksFalling && !_highContrast && !_reducedMotion;
         if (_highContrast) return;
-        if (loudest < 0.2) drawingContext.DrawLine(AxisPen, new System.Windows.Point(cell * 0.5, centre), new System.Windows.Point(ActualWidth - cell * 0.5, centre));
-        DrawContour(drawingContext, tops, centre);
+        // Плавное затухание центральной оси при переходе от тишины к речи (без резкого щелчка).
+        if (loudest < 0.24)
+        {
+            var axisOpacity = Math.Clamp((0.24 - loudest) / 0.16, 0, 1);
+            drawingContext.PushOpacity(axisOpacity);
+            drawingContext.DrawLine(AxisPen, new System.Windows.Point(cell * 0.5, centre), new System.Windows.Point(ActualWidth - cell * 0.5, centre));
+            drawingContext.Pop();
+        }
+        if (loudest > 0.04) DrawContour(drawingContext, tops, centre);
     }
 
     /// <summary>

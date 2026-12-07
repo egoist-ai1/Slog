@@ -147,7 +147,11 @@ public static class BuiltInVocabulary
             "Claude Code",
             Profiles: EntityProfile.Technology,
             BlockWhenTextContains: ["google cloud", "гугл клауд", "cloud function", "облачн"]),
-        new(["клауд"], "Claude", Profiles: EntityProfile.Technology),
+        new(
+            ["клауд"],
+            "Claude",
+            Profiles: EntityProfile.Technology,
+            BlockWhenTextContains: ["google cloud", "гугл клауд", "яндекс клауд", "yandex cloud", "vk cloud", "mail cloud", "icloud", "nextcloud", "cloud function", "облачн"]),
         new(
             ["кодекс", "codex"],
             "Codex",

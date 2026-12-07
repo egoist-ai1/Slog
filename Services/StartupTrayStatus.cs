@@ -10,6 +10,8 @@ namespace Egoist.Voice.Services;
 internal sealed class StartupTrayStatus : IDisposable
 {
     private Forms.NotifyIcon? _icon;
+    private Icon? _ownedIcon;
+    private Forms.ContextMenuStrip? _ownedMenu;
     private bool _detached;
 
     internal void ShowWaiting(int retry) =>
@@ -22,7 +24,11 @@ internal sealed class StartupTrayStatus : IDisposable
     internal IDisposable Detach()
     {
         _detached = true;
-        return new Owner(_icon);
+        var owner = new Owner(_icon, _ownedIcon, _ownedMenu);
+        _icon = null;
+        _ownedIcon = null;
+        _ownedMenu = null;
+        return owner;
     }
 
     private void Show(string text, Action? exit)
@@ -31,15 +37,17 @@ internal sealed class StartupTrayStatus : IDisposable
         {
             if (_icon is null)
             {
-                Icon? icon = null;
-                try { icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? ""); } catch { }
-                _icon = new Forms.NotifyIcon { Icon = icon ?? SystemIcons.Application, Visible = true };
+                try { _ownedIcon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? ""); } catch { }
+                _icon = new Forms.NotifyIcon { Icon = _ownedIcon ?? SystemIcons.Application, Visible = true };
             }
             _icon.Text = text.Length > 63 ? text[..63] : text;
             if (exit is not null)
             {
+                _icon.ContextMenuStrip = null;
+                _ownedMenu?.Dispose();
                 var menu = new Forms.ContextMenuStrip();
                 menu.Items.Add("Выход", null, (_, _) => exit());
+                _ownedMenu = menu;
                 _icon.ContextMenuStrip = menu;
             }
         }
@@ -48,18 +56,36 @@ internal sealed class StartupTrayStatus : IDisposable
 
     public void Dispose()
     {
-        if (!_detached) Owner.Close(_icon);
+        if (!_detached)
+        {
+            Owner.Close(_icon, _ownedIcon, _ownedMenu);
+        }
+        _icon = null;
+        _ownedIcon = null;
+        _ownedMenu = null;
     }
 
-    private sealed class Owner(Forms.NotifyIcon? icon) : IDisposable
+    private sealed class Owner(Forms.NotifyIcon? icon, Icon? ownedIcon, Forms.ContextMenuStrip? ownedMenu) : IDisposable
     {
-        public void Dispose() => Close(icon);
+        private int _disposed;
 
-        internal static void Close(Forms.NotifyIcon? target)
+        public void Dispose()
         {
-            if (target is null) return;
-            target.Visible = false;
-            target.Dispose();
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+            Close(icon, ownedIcon, ownedMenu);
+        }
+
+        internal static void Close(Forms.NotifyIcon? target, Icon? gdiIcon, Forms.ContextMenuStrip? menu)
+        {
+            if (target is not null)
+            {
+                target.Visible = false;
+                target.ContextMenuStrip = null;
+                target.Dispose();
+            }
+            menu?.Dispose();
+            gdiIcon?.Dispose();
         }
     }
 }

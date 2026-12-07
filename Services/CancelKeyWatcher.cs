@@ -27,6 +27,8 @@ public sealed class CancelKeyWatcher : IDisposable
     private const int WmSysKeyDown = 0x0104;
     private const int WmQuit = 0x0012;
     private const int WmUser = 0x0400;
+    private const uint WmArm = WmUser + 1;
+    private const uint WmDisarm = WmUser + 2;
     private const uint PmNoRemove = 0x0000;
 
     private readonly LowLevelKeyboardProc _callback;
@@ -58,11 +60,22 @@ public sealed class CancelKeyWatcher : IDisposable
 
     public event EventHandler? Cancelled;
 
-    /// <summary>Starts listening. Called when a dictation begins.</summary>
-    public void Arm() => _armed = true;
+    /// <summary>Starts listening. Installs WH_KEYBOARD_LL only for the active dictation.</summary>
+    public void Arm()
+    {
+        if (_disposed) return;
+        _armed = true;
+        var threadId = Volatile.Read(ref _threadId);
+        if (threadId != 0) PostThreadMessage(threadId, WmArm, 0, 0);
+    }
 
-    /// <summary>Stops listening. Called as soon as the dictation ends, successfully or not.</summary>
-    public void Disarm() => _armed = false;
+    /// <summary>Stops listening and immediately removes WH_KEYBOARD_LL so idle typing has zero overhead.</summary>
+    public void Disarm()
+    {
+        _armed = false;
+        var threadId = Volatile.Read(ref _threadId);
+        if (threadId != 0) PostThreadMessage(threadId, WmDisarm, 0, 0);
+    }
 
     private void RunLoop()
     {
@@ -70,16 +83,14 @@ public sealed class CancelKeyWatcher : IDisposable
         {
             PeekMessage(out _, 0, WmUser, WmUser, PmNoRemove);
             Volatile.Write(ref _threadId, GetCurrentThreadId());
-            _hook = SetWindowsHookEx(WhKeyboardLl, _callback, GetModuleHandle(null), 0);
-            if (_hook == 0)
-            {
-                AppLog.Write("Cancel key watcher unavailable", new Win32Exception(Marshal.GetLastWin32Error()));
-            }
         }
         finally
         {
             TrySignalReady();
         }
+
+        // Если Arm() пришёл раньше готовности очереди, ставим хук сразу.
+        if (_armed && !_disposed) InstallHook();
 
         while (!_disposed)
         {
@@ -88,15 +99,38 @@ public sealed class CancelKeyWatcher : IDisposable
             {
                 break;
             }
+            if (message.Message == WmArm)
+            {
+                if (_armed && !_disposed) InstallHook();
+                continue;
+            }
+            if (message.Message == WmDisarm)
+            {
+                if (!_armed) RemoveHook();
+                continue;
+            }
             TranslateMessage(ref message);
             DispatchMessage(ref message);
         }
 
-        if (_hook != 0)
+        RemoveHook();
+    }
+
+    private void InstallHook()
+    {
+        if (_hook != 0) return;
+        _hook = SetWindowsHookEx(WhKeyboardLl, _callback, GetModuleHandle(null), 0);
+        if (_hook == 0)
         {
-            UnhookWindowsHookEx(_hook);
-            _hook = 0;
+            AppLog.Write("Cancel key watcher unavailable", new Win32Exception(Marshal.GetLastWin32Error()));
         }
+    }
+
+    private void RemoveHook()
+    {
+        if (_hook == 0) return;
+        UnhookWindowsHookEx(_hook);
+        _hook = 0;
     }
 
     private nint HookCallback(int code, nint message, nint data)
@@ -109,6 +143,9 @@ public sealed class CancelKeyWatcher : IDisposable
                 if (input.VirtualKey == VirtualKey && input.ExtraInfo != TextInsertionService.InjectionSignature)
                 {
                     _armed = false;
+                    // Снимаем хук отложенно в message loop, чтобы не вызывать Unhook внутри CallNextHookEx.
+                    var threadId = Volatile.Read(ref _threadId);
+                    if (threadId != 0) PostThreadMessage(threadId, WmDisarm, 0, 0);
                     Raise();
 
                     // Deliberately not swallowed. The user pressed Escape at whatever they were

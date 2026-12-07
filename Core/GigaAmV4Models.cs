@@ -8,6 +8,9 @@ internal static class GigaAmV4Models
     internal const string EngineName = "GigaAM v4 RNNT";
     internal const int MaxChunkSeconds = 20;
 
+    /// <summary>Оптимальное число потоков энкодера: половина логических ядер, но в пределах 2..6 (по замерам на корпусе).</summary>
+    internal static int GetDefaultThreads(int processorCount) => Math.Clamp(processorCount / 2, 2, 6);
+
     internal static readonly ModelDescriptor Frontend = Asset(
         "frontend", "признаки", "ctc-e2e/preprocessor.onnx", "gigaam_v4_preprocessor.onnx",
         456_066, "16766f24ee0b35f680854a1798e65dfc011fe818094b3e29c9fc3a86871d3a7b");

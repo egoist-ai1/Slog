@@ -33,6 +33,32 @@ public sealed class DualHeadRussianSpeechTests
         Assert.Equal("проверь docker", result.Text);
     }
 
+    [Fact]
+    public async Task Punctuation_head_cannot_remove_a_word_from_the_raw_head()
+    {
+        using var service = new RussianSpeechQualityService(new FakeDualHeadEngine
+        {
+            Raw = "я видел новый проект",
+            Formatted = "Я видел проект."
+        });
+
+        var result = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
+        Assert.Equal("Я видел новый проект.", result.Text);
+    }
+
+    [Fact]
+    public async Task An_empty_raw_head_uses_the_formatted_head()
+    {
+        using var service = new RussianSpeechQualityService(new FakeDualHeadEngine
+        {
+            Raw = "",
+            Formatted = "У нас двадцать два билета."
+        });
+
+        var result = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
+        Assert.Equal("У нас 22 билета.", result.Text);
+    }
+
     [Theory]
     [InlineData(true, "Закажи 22 билета.")]
     [InlineData(false, "закажи 22 билета")]

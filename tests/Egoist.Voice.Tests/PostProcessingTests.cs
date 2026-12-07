@@ -101,6 +101,10 @@ public sealed class PostProcessingTests
     [InlineData("сто двадцать три", "123")]
     [InlineData("две тысячи двадцать шесть", "2026")]
     [InlineData("пятнадцать", "15")]
+    [InlineData("пятнадцать шесть", "15 6")]
+    [InlineData("сто пятнадцать шесть", "115 6")]
+    [InlineData("сто пятнадцать тысяч шесть", "115006")]
+    [InlineData("двадцать пятнадцать", "20 15")]
     [InlineData("сорок", "40")]
     [InlineData("три миллиона", "3000000")]
     public void Numbers_become_digits(string spoken, string expected) =>
@@ -131,6 +135,38 @@ public sealed class PostProcessingTests
     [Fact]
     public void An_ordinal_day_before_a_month_becomes_a_digit() =>
         Assert.Equal("Встреча 5 июля.", RussianNumberNormalizer.Normalize("Встреча пятое июля."));
+
+    [Theory]
+    [InlineData("Встреча двадцать девятое февраля.", "Встреча 29 февраля.")]
+    [InlineData("Встреча тридцатое апреля.", "Встреча 30 апреля.")]
+    [InlineData("Встреча тридцать первое января.", "Встреча 31 января.")]
+    [InlineData("Встреча тридцать второе января в пять.", "Встреча тридцать второе января в 5.")]
+    [InlineData("Встреча тридцать  первое апреля.", "Встреча тридцать  первое апреля.")]
+    [InlineData("Встреча тридцатое февраля.", "Встреча тридцатое февраля.")]
+    public void Only_possible_calendar_days_become_digits(string spoken, string expected) =>
+        Assert.Equal(expected, RussianNumberNormalizer.Normalize(spoken));
+
+    [Theory]
+    [InlineData("три целых пять десятых", "3,5")]
+    [InlineData("одна целая одна сотая", "1,01")]
+    [InlineData("одна целая одна тысячная процента", "1,001 %")]
+    [InlineData("минус ноль целых семь тысячных", "-0,007")]
+    [InlineData("плюс две целых двадцать пять сотых", "+2,25")]
+    [InlineData("три целых одиннадцать десятых", "три целых одиннадцать десятых")]
+    [InlineData("три целых яблока", "3 целых яблока")]
+    public void Explicit_decimal_fractions_get_comma_and_keep_precision(string spoken, string expected) =>
+        Assert.Equal(expected, RussianNumberNormalizer.Normalize(spoken));
+
+    [Theory]
+    [InlineData("Код семь семь три ноль.", "Код 7730.")]
+    [InlineData("Код ноль ноль семь.", "Код 007.")]
+    [InlineData("код один два три", "код 123")]
+    [InlineData("семь семь три ноль", "7 7 3 0")]
+    [InlineData("код семь три", "код 7 3")]
+    [InlineData("код пятнадцать шесть", "код 15 6")]
+    [InlineData("код ноль семь семь\nчетыре письма", "код 077\n4 письма")]
+    public void Only_explicit_codes_group_at_least_three_digit_words(string spoken, string expected) =>
+        Assert.Equal(expected, RussianNumberNormalizer.Normalize(spoken));
 
     [Fact]
     public void An_ordinal_without_a_month_is_left_alone() =>

@@ -176,6 +176,13 @@ public interface IRestorableClipboardService : IClipboardService
 {
     Task<ClipboardSnapshot> CopyAsync(string text, bool captureSnapshot, CancellationToken cancellationToken);
     Task<bool> TryRestoreAsync(ClipboardSnapshot snapshot, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Проверяет, лежит ли в буфере обмена всё ещё указанный снимок диктовки (а не новое содержимое,
+    /// которое пользователь успел скопировать через Ctrl+C). По умолчанию false (безопасный режим).
+    /// </summary>
+    Task<bool> IsSnapshotStillActiveAsync(ClipboardSnapshot snapshot, CancellationToken cancellationToken) =>
+        Task.FromResult(false);
 }
 
 public interface IModelManager : IDisposable

@@ -1,0 +1,261 @@
+using System.IO;
+using System.Runtime.ExceptionServices;
+using System.Text;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Egoist.Voice.Controls;
+using Egoist.Voice.Core;
+using Egoist.Voice.Services;
+using NAudio.Wave;
+
+namespace Egoist.Voice.Tests;
+
+public sealed class SlogUpgradeRegressionTests
+{
+    [Theory]
+    [InlineData("я вижу что то странное", "Я вижу что-то странное")]
+    [InlineData("он сказал что нибудь полезное", "Он сказал что-нибудь полезное")]
+    [InlineData("открой файл .env и проект на .NET", "Открой файл .env и проект на .NET")]
+    [InlineData("это не потому что поздно", "Это не потому что поздно")]
+    [InlineData("и если всё готово", "И если всё готово")]
+    [InlineData("если так то ладно", "Если так то ладно")]
+    public void Normalizer_avoids_false_commas_hyphens_and_dotfile_corruption(string input, string expected) =>
+        Assert.Equal(expected, TranscriptNormalizer.Normalize(input));
+
+    [Theory]
+    [InlineData("Это точка невозврата для проекта.")]
+    [InlineData("Это отправная точка разговора.")]
+    public void Voice_commands_preserve_idiomatic_point_phrases(string input)
+    {
+        var processor = new VoiceCommandProcessor();
+        Assert.Equal(input, processor.Apply(input));
+    }
+
+    [Theory]
+    [InlineData("тысяча двести", "1200")]
+    [InlineData("миллион пятьсот тысяч", "1500000")]
+    [InlineData("два миллиона три миллиона", "2000000 3000000")]
+    [InlineData("встреча пятого мая", "встреча 5 мая")]
+    [InlineData("двадцать третьего февраля", "23 февраля")]
+    [InlineData("двадцать первый век", "двадцать первый век")]
+    [InlineData("двадцать третья версия", "двадцать третья версия")]
+    [InlineData("к двадцать третьей минуте", "к двадцать третьей минуте")]
+    [InlineData("миллион раз повторял", "миллион раз повторял")]
+    [InlineData("тысяча извинений", "тысяча извинений")]
+    [InlineData("в тысячу раз быстрее", "в тысячу раз быстрее")]
+    public void Number_normalizer_handles_standalone_scales_genitive_dates_and_ordinals(string input, string expected) =>
+        Assert.Equal(expected, RussianNumberNormalizer.Normalize(input));
+
+    [Fact]
+    public void Quiet_speech_with_single_mouse_click_is_still_amplified()
+    {
+        var samples = new float[16_000]; // 1 секунда тихой речи (-32 dBFS)
+        var quietAmp = (float)Math.Pow(10, -32.0 / 20.0);
+        for (var i = 0; i < samples.Length; i++)
+            samples[i] = quietAmp * MathF.Sin(i * 0.2f);
+        // Одиночный громкий 1-мс щелчок мыши (-3 dBFS).
+        samples[400] = 0.7f;
+
+        var normalized = QuietSpeechNormalizer.Apply(samples);
+
+        Assert.NotSame(samples, normalized);
+        // Усиление должно поднять тихую речь, а не остаться отключённым из-за одиночного щелчка.
+        var speechSample = Math.Abs(normalized[8000]);
+        Assert.True(speechSample > quietAmp * 3f);
+    }
+
+    [Theory]
+    [InlineData("разверни в яндекс клауд")]
+    [InlineData("перенеси в гугл клауд")]
+    public void BuiltIn_vocabulary_does_not_turn_cloud_providers_into_Claude(string phrase)
+    {
+        var result = UserDictionary.BuiltIn.Apply(phrase, EntityProfile.Technology);
+        Assert.DoesNotContain("Claude", result, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Stereo_meter_downmixes_channels_before_treble_filter()
+    {
+        // Одноканальный XLR-микрофон в стерео-буфере: L = чистый низкий тон 200 Гц, R = 0.
+        // Без сведения в моно чередование L/0 порождало паразитный сигнал на частоте Найквиста.
+        var format = WaveFormat.CreateIeeeFloatWaveFormat(48_000, 2);
+        const int frames = 960; // 20 мс
+        var bytes = new byte[frames * 2 * sizeof(float)];
+        for (var i = 0; i < frames; i++)
+        {
+            var sample = 0.25f * MathF.Sin(2 * MathF.PI * 200f * i / 48_000f);
+            BitConverter.TryWriteBytes(bytes.AsSpan(i * 8, 4), sample);
+            // Правый канал = 0.
+        }
+
+        Assert.True(PcmLevelMeter.TryMeasureTimbre(bytes, bytes.Length, format,
+            out var rms, out _, out var bass, out _, out var treble));
+        Assert.True(rms > 0.05);
+        Assert.True(bass > treble * 2.0, $"Низкий тон 200 Гц не должен давать паразитный treble (bass={bass:F4}, treble={treble:F4}).");
+    }
+
+    [Fact]
+    public void Putty_uses_ShiftInsert_paste_method() =>
+        Assert.Equal(PasteMethod.ShiftInsert, PasteTargetPolicy.Resolve("putty").Method);
+
+    [Fact]
+    public void Session_marker_decodes_utf16_memory_stream_from_win32_clipboard()
+    {
+        const string expected = "abc123session";
+        using var stream = new MemoryStream(Encoding.Unicode.GetBytes(expected + "\0"));
+        Assert.Equal(expected, ClipboardService.TryDecodeSessionMarker(stream));
+    }
+
+    [Theory]
+    [InlineData(2, 2)]
+    [InlineData(4, 2)]
+    [InlineData(8, 4)]
+    [InlineData(16, 6)]
+    [InlineData(32, 6)]
+    public void GigaAm_v4_default_threads_stay_in_optimal_bounds(int logicalCores, int expected) =>
+        Assert.Equal(expected, GigaAmV4Models.GetDefaultThreads(logicalCores));
+
+    [Fact]
+    public void Arming_and_expansion_widths_rasterize_capsule_chrome_once() => RunSta(() =>
+    {
+        var border = new PixelPerfectCapsuleBorder
+        {
+            Background = Brushes.Black,
+            BorderBrush = Brushes.DimGray,
+            CornerRadius = 24,
+            PhysicalStroke = 1,
+            Height = 48
+        };
+
+        foreach (var width in new double[] { 48, 48, 96, 160, 256 })
+        {
+            border.Width = width;
+            border.Measure(new Size(300, 80));
+            border.Arrange(new Rect(0, 0, width, 48));
+            var bitmap = new RenderTargetBitmap(260, 52, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(border);
+        }
+
+        Assert.Equal(1, border.RasterizationCount);
+    });
+
+    [Fact]
+    public void Capsule_waveform_keeps_updating_bars_while_peaks_are_falling() => RunSta(() =>
+    {
+        var waveform = new CapsuleWaveform { Width = 156, Height = 34 };
+        waveform.Measure(new Size(156, 34));
+        waveform.Arrange(new Rect(0, 0, 156, 34));
+
+        // Громкий импульс поднимает пики.
+        for (var i = 0; i < 4; i++)
+            waveform.Advance(0.95, 1.0 + i * 0.1, 1d / 60d, reducedMotion: false);
+        var bmp1 = new RenderTargetBitmap(156, 34, 96, 96, PixelFormats.Pbgra32);
+        bmp1.Render(waveform);
+        var peakCenter = waveform.DrawnLevels[CapsuleWaveformProfile.BarCount / 2];
+
+        // Резкий спад: пики ещё падают, но _drawnLevels обязаны обновляться на каждом кадре.
+        for (var frame = 0; frame < 12; frame++)
+        {
+            waveform.Advance(0.05, 1.5 + frame * 0.1, 1d / 60d, reducedMotion: false);
+            var bmp = new RenderTargetBitmap(156, 34, 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(waveform);
+        }
+
+        var settledCenter = waveform.DrawnLevels[CapsuleWaveformProfile.BarCount / 2];
+        Assert.True(settledCenter < peakCenter * 0.7,
+            $"Столбики не должны замерзать во время падения пиков (peak={peakCenter:F3}, after={settledCenter:F3}).");
+    });
+
+    [Fact]
+    public async Task Rapid_dictation_inherits_snapshot_only_when_marker_still_active_and_recovers_on_copy_failure()
+    {
+        var clipboard = new MarkerAwareClipboard();
+        var service = new DictationDeliveryService(clipboard, new NoOpInsertion());
+
+        // 1-я диктовка: снимает исходный буфер ("user-1").
+        var r1 = await service.DeliverAsync("первая", 0, CancellationToken.None);
+        Assert.Equal(DictationDeliveryStatus.Inserted, r1.Status);
+        Assert.Equal(1, clipboard.SnapshotCaptures);
+
+        // 2-я диктовка сразу следом, пока в буфере всё ещё наша 1-я диктовка: наследует "user-1".
+        clipboard.MarkerStillActive = true;
+        var r2 = await service.DeliverAsync("вторая", 0, CancellationToken.None);
+        Assert.Equal(DictationDeliveryStatus.Inserted, r2.Status);
+        Assert.Equal(1, clipboard.SnapshotCaptures);
+
+        // 3-я диктовка: пользователь успел нажать Ctrl+C (маркер больше не наш) → обязаны снять новый буфер!
+        clipboard.MarkerStillActive = false;
+        var r3 = await service.DeliverAsync("третья", 0, CancellationToken.None);
+        Assert.Equal(DictationDeliveryStatus.Inserted, r3.Status);
+        Assert.Equal(2, clipboard.SnapshotCaptures);
+
+        // 4-я диктовка: CopyAsync падает → не должно залипнуть, а 3-я диктовка должна восстановить буфер.
+        clipboard.MarkerStillActive = true;
+        clipboard.FailNextCopy = true;
+        var r4 = await service.DeliverAsync("четвёртая", 0, CancellationToken.None);
+        Assert.Equal(DictationDeliveryStatus.ClipboardFailed, r4.Status);
+
+        var restored = await clipboard.WaitForRestoreAsync();
+        Assert.Equal("user-2", restored);
+    }
+
+    private sealed class NoOpInsertion : ITextInsertionService
+    {
+        public Task InsertAsync(string text, nint targetWindow, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class MarkerAwareClipboard : IRestorableClipboardService
+    {
+        private readonly TaskCompletionSource<string> _restored = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _captureIndex;
+        public int SnapshotCaptures => _captureIndex;
+        public bool MarkerStillActive { get; set; }
+        public bool FailNextCopy { get; set; }
+
+        public Task<string> WaitForRestoreAsync() => _restored.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        public Task CopyAsync(string text, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<bool> IsSnapshotStillActiveAsync(ClipboardSnapshot snapshot, CancellationToken cancellationToken) =>
+            Task.FromResult(MarkerStillActive);
+
+        public Task<ClipboardSnapshot> CopyAsync(string text, bool captureSnapshot, CancellationToken cancellationToken)
+        {
+            if (FailNextCopy)
+            {
+                FailNextCopy = false;
+                throw new InvalidOperationException("clipboard busy");
+            }
+            System.Windows.DataObject? data = null;
+            if (captureSnapshot)
+            {
+                var idx = Interlocked.Increment(ref _captureIndex);
+                data = new System.Windows.DataObject();
+                data.SetData(System.Windows.DataFormats.UnicodeText, $"user-{idx}");
+            }
+            return Task.FromResult(new ClipboardSnapshot(data, Guid.NewGuid().ToString("N"), text));
+        }
+
+        public Task<bool> TryRestoreAsync(ClipboardSnapshot snapshot, CancellationToken cancellationToken)
+        {
+            var text = snapshot.Data?.GetData(System.Windows.DataFormats.UnicodeText) as string ?? "";
+            _restored.TrySetResult(text);
+            return Task.FromResult(true);
+        }
+    }
+
+    private static void RunSta(Action action)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try { action(); }
+            catch (Exception exception) { failure = exception; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(10)), "WPF test dispatcher timed out.");
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+}

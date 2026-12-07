@@ -118,7 +118,9 @@ internal sealed class TakeSequencer
     {
         lock (_gate)
         {
-            var turn = new TakeTurn(_tail);
+            // Обрываем ссылку на уже завершённый хвост, чтобы Task.WhenAll не копил цепочку через весь аптайм.
+            var previous = _tail.IsCompleted ? Task.CompletedTask : _tail;
+            var turn = new TakeTurn(previous);
             _tail = turn.Completion;
             return turn;
         }

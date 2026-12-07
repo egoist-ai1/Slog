@@ -25,8 +25,13 @@ public sealed class ClipboardService : IRestorableClipboardService
     /// this marker makes "is it still ours?" answerable instead of assumed.
     /// </summary>
     internal const string SessionFormat = "EgoistVoice.DictationSession";
+    // Стандартные форматы Windows 10/11: диктовка Слога не попадает в Win+V и облачный буфер.
+    private const string ExcludeMonitorFormat = "ExcludeClipboardContentFromMonitorProcessing";
+    private const string CanIncludeInHistoryFormat = "CanIncludeInClipboardHistory";
+    private const string CanUploadToCloudFormat = "CanUploadToCloudClipboard";
 
     private const int Attempts = 6;
+    private const int RestoreAttempts = 4;
     private const uint CfUnicodeText = 13;
     private const uint GmemMoveable = 0x0002;
     private const uint GmemZeroInit = 0x0040;
@@ -75,13 +80,43 @@ public sealed class ClipboardService : IRestorableClipboardService
             return false;
         }
 
+        for (var attempt = 1; attempt <= RestoreAttempts; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                return await RunOnStaAsync(() => Restore(snapshot), cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (IsTransientClipboardFailure(exception, cancellationToken) && attempt < RestoreAttempts)
+            {
+                await Task.Delay(25 * attempt, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                AppLog.Write("Clipboard restore failed; leaving the transcript in place", exception);
+                return false;
+            }
+        }
+        return false;
+    }
+
+    public async Task<bool> IsSnapshotStillActiveAsync(ClipboardSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        if (snapshot.Data is null || snapshot.SessionId.Length == 0)
+        {
+            return false;
+        }
+
         try
         {
-            return await RunOnStaAsync(() => Restore(snapshot), cancellationToken).ConfigureAwait(false);
+            return await RunOnStaAsync(() =>
+            {
+                var current = Clipboard.GetDataObject();
+                return current is not null && IsStillOurs(current, snapshot);
+            }, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            AppLog.Write("Clipboard restore failed; leaving the transcript in place", exception);
             return false;
         }
     }
@@ -108,6 +143,9 @@ public sealed class ClipboardService : IRestorableClipboardService
     {
         var textHandle = AllocateUnicodeClipboardData(text);
         var sessionHandle = AllocateUnicodeClipboardData(sessionId);
+        var excludeMonitorHandle = AllocateDwordClipboardData(0);
+        var excludeHistoryHandle = AllocateDwordClipboardData(0);
+        var excludeCloudHandle = AllocateDwordClipboardData(0);
 
         try
         {
@@ -134,6 +172,10 @@ public sealed class ClipboardService : IRestorableClipboardService
                 {
                     sessionHandle = nint.Zero; // Marker is advisory; text comparison is the fallback.
                 }
+
+                TrySetAdvisoryFormat(ExcludeMonitorFormat, ref excludeMonitorHandle);
+                TrySetAdvisoryFormat(CanIncludeInHistoryFormat, ref excludeHistoryHandle);
+                TrySetAdvisoryFormat(CanUploadToCloudFormat, ref excludeCloudHandle);
             }
             finally
             {
@@ -142,15 +184,48 @@ public sealed class ClipboardService : IRestorableClipboardService
         }
         finally
         {
-            if (textHandle != nint.Zero)
-            {
-                GlobalFree(textHandle);
-            }
-            if (sessionHandle != nint.Zero)
-            {
-                GlobalFree(sessionHandle);
-            }
+            FreeIfAllocated(textHandle);
+            FreeIfAllocated(sessionHandle);
+            FreeIfAllocated(excludeMonitorHandle);
+            FreeIfAllocated(excludeHistoryHandle);
+            FreeIfAllocated(excludeCloudHandle);
         }
+    }
+
+    private static void TrySetAdvisoryFormat(string formatName, ref nint handle)
+    {
+        if (handle == nint.Zero) return;
+        var format = RegisterClipboardFormat(formatName);
+        if (format != 0 && SetClipboardData(format, handle) != nint.Zero)
+        {
+            handle = nint.Zero;
+        }
+    }
+
+    private static void FreeIfAllocated(nint handle)
+    {
+        if (handle != nint.Zero) GlobalFree(handle);
+    }
+
+    private static nint AllocateDwordClipboardData(uint value)
+    {
+        var handle = GlobalAlloc(GmemMoveable | GmemZeroInit, sizeof(uint));
+        if (handle == nint.Zero) return nint.Zero;
+        var pointer = GlobalLock(handle);
+        if (pointer == nint.Zero)
+        {
+            GlobalFree(handle);
+            return nint.Zero;
+        }
+        try
+        {
+            Marshal.WriteInt32(pointer, unchecked((int)value));
+        }
+        finally
+        {
+            GlobalUnlock(handle);
+        }
+        return handle;
     }
 
     private static nint AllocateUnicodeClipboardData(string value)
@@ -279,10 +354,13 @@ public sealed class ClipboardService : IRestorableClipboardService
     {
         try
         {
-            if (current.GetDataPresent(SessionFormat) &&
-                current.GetData(SessionFormat) as string == snapshot.SessionId)
+            if (current.GetDataPresent(SessionFormat))
             {
-                return true;
+                var raw = current.GetData(SessionFormat);
+                if (TryDecodeSessionMarker(raw) == snapshot.SessionId)
+                {
+                    return true;
+                }
             }
         }
         catch (Exception exception)
@@ -292,6 +370,18 @@ public sealed class ClipboardService : IRestorableClipboardService
 
         return current.GetDataPresent(System.Windows.DataFormats.UnicodeText) &&
             current.GetData(System.Windows.DataFormats.UnicodeText) as string == snapshot.OwnText;
+    }
+
+    internal static string? TryDecodeSessionMarker(object? raw)
+    {
+        if (raw is string text) return text.TrimEnd('\0');
+        if (raw is System.IO.MemoryStream stream)
+        {
+            var bytes = stream.ToArray();
+            if (bytes.Length < 2) return null;
+            return System.Text.Encoding.Unicode.GetString(bytes).TrimEnd('\0');
+        }
+        return null;
     }
 
     /// <summary>

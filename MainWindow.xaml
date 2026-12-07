@@ -35,50 +35,50 @@
         <Storyboard x:Key="ProcessingStoryboard" RepeatBehavior="Forever">
             <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot1" Storyboard.TargetProperty="Opacity">
                 <SplineDoubleKeyFrame KeyTime="0:0:0" Value="0.25" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.22" Value="1.0" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.48" Value="0.25" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.22" Value="1.0" KeySpline="0.4,0.0 0.2,1.0" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.48" Value="0.25" KeySpline="0.4,0.0 0.2,1.0" />
             </DoubleAnimationUsingKeyFrames>
             <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot1Scale" Storyboard.TargetProperty="ScaleY">
                 <SplineDoubleKeyFrame KeyTime="0:0:0" Value="0.85" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.22" Value="1.25" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.48" Value="0.85" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.22" Value="1.25" KeySpline="0.4,0.0 0.2,1.0" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.48" Value="0.85" KeySpline="0.4,0.0 0.2,1.0" />
             </DoubleAnimationUsingKeyFrames>
             <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot1Scale" Storyboard.TargetProperty="ScaleX">
                 <SplineDoubleKeyFrame KeyTime="0:0:0" Value="0.85" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.22" Value="1.25" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.48" Value="0.85" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.22" Value="1.25" KeySpline="0.4,0.0 0.2,1.0" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.48" Value="0.85" KeySpline="0.4,0.0 0.2,1.0" />
             </DoubleAnimationUsingKeyFrames>
 
             <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot2" Storyboard.TargetProperty="Opacity">
                 <SplineDoubleKeyFrame KeyTime="0:0:0.16" Value="0.25" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.38" Value="1.0" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.64" Value="0.25" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.38" Value="1.0" KeySpline="0.4,0.0 0.2,1.0" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.64" Value="0.25" KeySpline="0.4,0.0 0.2,1.0" />
             </DoubleAnimationUsingKeyFrames>
             <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot2Scale" Storyboard.TargetProperty="ScaleY">
                 <SplineDoubleKeyFrame KeyTime="0:0:0.16" Value="0.85" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.38" Value="1.25" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.64" Value="0.85" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.38" Value="1.25" KeySpline="0.4,0.0 0.2,1.0" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.64" Value="0.85" KeySpline="0.4,0.0 0.2,1.0" />
             </DoubleAnimationUsingKeyFrames>
             <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot2Scale" Storyboard.TargetProperty="ScaleX">
                 <SplineDoubleKeyFrame KeyTime="0:0:0.16" Value="0.85" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.38" Value="1.25" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.64" Value="0.85" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.38" Value="1.25" KeySpline="0.4,0.0 0.2,1.0" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.64" Value="0.85" KeySpline="0.4,0.0 0.2,1.0" />
             </DoubleAnimationUsingKeyFrames>
 
             <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot3" Storyboard.TargetProperty="Opacity">
                 <SplineDoubleKeyFrame KeyTime="0:0:0.32" Value="0.25" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.54" Value="1.0" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.80" Value="0.25" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.54" Value="1.0" KeySpline="0.4,0.0 0.2,1.0" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.80" Value="0.25" KeySpline="0.4,0.0 0.2,1.0" />
             </DoubleAnimationUsingKeyFrames>
             <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot3Scale" Storyboard.TargetProperty="ScaleY">
                 <SplineDoubleKeyFrame KeyTime="0:0:0.32" Value="0.85" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.54" Value="1.25" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.80" Value="0.85" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.54" Value="1.25" KeySpline="0.4,0.0 0.2,1.0" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.80" Value="0.85" KeySpline="0.4,0.0 0.2,1.0" />
             </DoubleAnimationUsingKeyFrames>
             <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot3Scale" Storyboard.TargetProperty="ScaleX">
                 <SplineDoubleKeyFrame KeyTime="0:0:0.32" Value="0.85" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.54" Value="1.25" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.80" Value="0.85" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.54" Value="1.25" KeySpline="0.4,0.0 0.2,1.0" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.80" Value="0.85" KeySpline="0.4,0.0 0.2,1.0" />
             </DoubleAnimationUsingKeyFrames>
         </Storyboard>
 
@@ -165,28 +165,28 @@
 
         <Storyboard x:Key="StateTransitionStoryboard">
             <DoubleAnimation Storyboard.TargetName="CenterContent" Storyboard.TargetProperty="Opacity"
-                             From="0.20" To="1" Duration="{StaticResource MotionContent}"
+                             From="0.45" To="1" Duration="{StaticResource MotionContent}"
                              EasingFunction="{StaticResource MotionEaseOut}" />
             <DoubleAnimation Storyboard.TargetName="StateContentTranslate" Storyboard.TargetProperty="X"
-                             From="4" To="0" Duration="{StaticResource MotionDisc}"
+                             From="3" To="0" Duration="{StaticResource MotionDisc}"
                              EasingFunction="{StaticResource MotionEaseOut}" />
             <DoubleAnimation Storyboard.TargetName="StateDisc" Storyboard.TargetProperty="Opacity"
-                             From="0.25" To="1" Duration="{StaticResource MotionDisc}"
+                             From="0.55" To="1" Duration="{StaticResource MotionDisc}"
                              EasingFunction="{StaticResource MotionEaseOut}" />
             <DoubleAnimationUsingKeyFrames Storyboard.TargetName="StateDiscScale" Storyboard.TargetProperty="ScaleX">
-                <SplineDoubleKeyFrame KeyTime="0:0:0" Value="0.86" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0" Value="0.90" />
                 <SplineDoubleKeyFrame KeyTime="0:0:0.18" Value="1" KeySpline="{StaticResource MotionDecelerateSpline}" />
             </DoubleAnimationUsingKeyFrames>
             <DoubleAnimationUsingKeyFrames Storyboard.TargetName="StateDiscScale" Storyboard.TargetProperty="ScaleY">
-                <SplineDoubleKeyFrame KeyTime="0:0:0" Value="0.86" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0" Value="0.90" />
                 <SplineDoubleKeyFrame KeyTime="0:0:0.18" Value="1" KeySpline="{StaticResource MotionDecelerateSpline}" />
             </DoubleAnimationUsingKeyFrames>
         </Storyboard>
 
-        <!-- 21st.dev / Windows 11 Fluent 2 Floating Dark Context Menu -->
+        <!-- Theme-aware Context Menu (читаемо в Тёмной, Светлой и Высококонтрастной темах) -->
         <Style TargetType="ContextMenu">
-            <Setter Property="Background" Value="#14141B" />
-            <Setter Property="BorderBrush" Value="#2C2C38" />
+            <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderStrongBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
             <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
@@ -201,7 +201,7 @@
                                 CornerRadius="10" Padding="{TemplateBinding Padding}">
                             <Border.Effect>
                                 <DropShadowEffect BlurRadius="22" ShadowDepth="6" Direction="270"
-                                                  Color="#000000" Opacity="0.55" />
+                                                  Color="#000000" Opacity="0.4" />
                             </Border.Effect>
                             <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
                         </Border>
@@ -246,7 +246,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="ItemBorder" Property="Background" Value="#22FFFFFF" />
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource AppControlHoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AppSelectionTextBrush}" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
@@ -264,7 +265,7 @@
 
         <Style TargetType="Separator">
             <Setter Property="Margin" Value="6,4" />
-            <Setter Property="Background" Value="#242430" />
+            <Setter Property="Background" Value="{DynamicResource AppBorderBrush}" />
             <Setter Property="Height" Value="1" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -305,12 +306,12 @@
                     <ContextMenu x:Name="CapsuleContextMenu" Opened="CapsuleContextMenu_OnOpened">
                         <MenuItem Header="Центр управления и настройки" Click="MenuSettings_OnClick">
                             <MenuItem.Icon>
-                                <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons" FontSize="13" Foreground="{DynamicResource AppTextPrimaryBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}" VerticalAlignment="Center" />
                             </MenuItem.Icon>
                         </MenuItem>
                         <MenuItem Header="История записей" Click="MenuHistory_OnClick">
                             <MenuItem.Icon>
-                                <TextBlock Text="&#xE81C;" FontFamily="Segoe Fluent Icons" FontSize="13" Foreground="{DynamicResource AppTextPrimaryBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="&#xE81C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}" VerticalAlignment="Center" />
                             </MenuItem.Icon>
                         </MenuItem>
                         <Separator />
@@ -322,12 +323,23 @@
                         <Separator />
                         <MenuItem Header="Скрыть капсулу" Click="MenuHide_OnClick">
                             <MenuItem.Icon>
-                                <TextBlock Text="&#xE76C;" FontFamily="Segoe Fluent Icons" FontSize="13" Foreground="{DynamicResource AppTextMutedBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}" Opacity="0.78" VerticalAlignment="Center" />
                             </MenuItem.Icon>
                         </MenuItem>
                         <MenuItem Header="Выход" Click="MenuExit_OnClick">
                             <MenuItem.Icon>
-                                <TextBlock Text="&#xE711;" FontFamily="Segoe Fluent Icons" FontSize="13" Foreground="{DynamicResource AppDangerBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource AppDangerBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsHighlighted, RelativeSource={RelativeSource AncestorType=MenuItem}}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource AppSelectionTextBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                             </MenuItem.Icon>
                         </MenuItem>
                     </ContextMenu>
@@ -387,7 +399,7 @@
                                               Data="M 4.2,9.4 L 7.6,12.9 L 13.8,5.6" />
                                     </Canvas>
                                     <TextBlock x:Name="ClipboardIcon" Visibility="Collapsed" Text="&#xE77F;"
-                                               FontFamily="Segoe Fluent Icons" Foreground="{DynamicResource AppTextPrimaryBrush}" FontSize="14"
+                                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource AppTextPrimaryBrush}" FontSize="14"
                                                TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     <Grid x:Name="SpinnerIcon" Visibility="Collapsed" Width="18" Height="18">
                                         <Path Stroke="#A8FF00" StrokeThickness="1.9"
@@ -398,7 +410,7 @@
                                         </Path>
                                     </Grid>
                                     <TextBlock x:Name="DownloadIcon" Visibility="Collapsed" Text="&#xE896;"
-                                               FontFamily="Segoe Fluent Icons" Foreground="#A8FF00" FontSize="15"
+                                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="#A8FF00" FontSize="15"
                                                TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <TextBlock.RenderTransform><TranslateTransform x:Name="DownloadArrowOffset" /></TextBlock.RenderTransform>
                                     </TextBlock>
@@ -480,12 +492,12 @@
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="ButtonBorder" Property="Background" Value="#22FFFFFF" />
+                                            <Setter TargetName="ButtonBorder" Property="Background" Value="#24FFFFFF" />
                                             <Setter TargetName="CrossPath" Property="Stroke" Value="{DynamicResource AppDangerBrush}" />
                                         </Trigger>
                                         <Trigger Property="IsPressed" Value="True">
-                                            <Setter TargetName="ButtonBorder" Property="Background" Value="#35FFFFFF" />
-                                            <Setter TargetName="CrossPath" Property="Stroke" Value="#A8FF00" />
+                                            <Setter TargetName="ButtonBorder" Property="Background" Value="#3AFF6672" />
+                                            <Setter TargetName="CrossPath" Property="Stroke" Value="{DynamicResource AppDangerBrush}" />
                                         </Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>

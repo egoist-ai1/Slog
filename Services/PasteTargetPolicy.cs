@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace Egoist.Voice.Services;
 
@@ -40,8 +41,14 @@ public static class PasteTargetPolicy
     private static readonly HashSet<string> ConsoleHosts = new(StringComparer.OrdinalIgnoreCase)
     {
         "windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh",
-        "mintty", "putty", "alacritty", "wezterm-gui", "wezterm", "kitty",
+        "mintty", "alacritty", "wezterm-gui", "wezterm", "kitty",
         "hyper", "mobaxterm", "conemu", "conemu64", "cmder", "tabby", "warp"
+    };
+
+    /// <summary>Клиенты, которые не принимают Ctrl+Shift+V и вставляют через Shift+Insert.</summary>
+    private static readonly HashSet<string> ShiftInsertHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "putty"
     };
 
     /// <summary>
@@ -69,6 +76,11 @@ public static class PasteTargetPolicy
             return new PasteTargetDecision(PasteMethod.ClipboardOnly, true, normalized);
         }
 
+        if (ShiftInsertHosts.Contains(normalized))
+        {
+            return new PasteTargetDecision(PasteMethod.ShiftInsert, false, normalized);
+        }
+
         return ConsoleHosts.Contains(normalized)
             ? new PasteTargetDecision(PasteMethod.ControlShiftV, false, normalized)
             : new PasteTargetDecision(PasteMethod.ControlV, false, normalized);
@@ -83,6 +95,43 @@ public static class PasteTargetPolicy
             return PasteTargetDecision.Default;
         }
 
-        return Resolve(GameForegroundPolicy.Describe(processId).ProcessName);
+        var processName = GameForegroundPolicy.Describe(processId).ProcessName;
+        // UWP-приложения живут внутри контейнера ApplicationFrameHost.exe; ищем дочерний CoreWindow.
+        if (string.Equals(processName, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
+        {
+            var childProcessId = ResolveUwpChildProcessId(window, processId);
+            if (childProcessId != 0)
+            {
+                var childName = GameForegroundPolicy.Describe(childProcessId).ProcessName;
+                if (childName.Length > 0)
+                {
+                    processName = childName;
+                }
+            }
+        }
+
+        return Resolve(processName);
     }
+
+    private static uint ResolveUwpChildProcessId(nint frameWindow, uint frameProcessId)
+    {
+        uint found = 0;
+        EnumChildWindows(frameWindow, (child, _) =>
+        {
+            if (GameForegroundPolicy.GetWindowThreadProcessId(child, out var childPid) != 0 &&
+                childPid != 0 && childPid != frameProcessId)
+            {
+                found = childPid;
+                return false;
+            }
+            return true;
+        }, nint.Zero);
+        return found;
+    }
+
+    private delegate bool EnumWindowsProc(nint hwnd, nint lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumChildWindows(nint hWndParent, EnumWindowsProc lpEnumFunc, nint lParam);
 }

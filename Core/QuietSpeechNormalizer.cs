@@ -19,12 +19,7 @@ public static class QuietSpeechNormalizer
     public static float[] Apply(float[] samples)
     {
         ArgumentNullException.ThrowIfNull(samples);
-        var peak = 0f;
-        foreach (var sample in samples)
-        {
-            var magnitude = Math.Abs(sample);
-            if (magnitude > peak) peak = magnitude;
-        }
+        var peak = MeasureRobustPeak(samples);
 
         if (peak <= 0f) return samples;
         var peakDb = 20 * Math.Log10(peak);
@@ -36,5 +31,47 @@ public static class QuietSpeechNormalizer
         for (var index = 0; index < samples.Length; index++)
             result[index] = Math.Clamp(samples[index] * gain, -1f, 1f);
         return result;
+    }
+
+    // Для записей >= 0.4 с используем 98-й перцентиль 20-мс оконных пиков, чтобы одиночный щелчок
+    // мыши/клавиши в тихой диктовке не отключал подъём громкости. Для коротких фрагментов — точный пик.
+    private static float MeasureRobustPeak(float[] samples)
+    {
+        const int frameSize = 320; // 20 мс при 16 кГц
+        var frameCount = samples.Length / frameSize;
+        if (frameCount < 20)
+        {
+            var max = 0f;
+            foreach (var sample in samples)
+            {
+                var magnitude = Math.Abs(sample);
+                if (magnitude > max) max = magnitude;
+            }
+            return max;
+        }
+
+        var peaks = System.Buffers.ArrayPool<float>.Shared.Rent(frameCount);
+        try
+        {
+            for (var frame = 0; frame < frameCount; frame++)
+            {
+                var framePeak = 0f;
+                var start = frame * frameSize;
+                for (var i = 0; i < frameSize; i++)
+                {
+                    var magnitude = Math.Abs(samples[start + i]);
+                    if (magnitude > framePeak) framePeak = magnitude;
+                }
+                peaks[frame] = framePeak;
+            }
+            Array.Sort(peaks, 0, frameCount);
+            // Пропускаем не более 1–2% самых громких кадров (щелчки), оставаясь в верху речевой энергии.
+            var percentileIndex = Math.Clamp((int)Math.Floor((frameCount - 1) * 0.98), 0, frameCount - 1);
+            return peaks[percentileIndex];
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<float>.Shared.Return(peaks);
+        }
     }
 }

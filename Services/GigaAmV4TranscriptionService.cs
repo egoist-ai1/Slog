@@ -3,8 +3,9 @@ using Egoist.Voice.Core;
 
 namespace Egoist.Voice.Services;
 
-internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, int threads = 4) : IRussianDualHeadEngine
+internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, int? threads = null) : IRussianDualHeadEngine
 {
+    private readonly int _threads = Math.Clamp(threads ?? GigaAmV4Models.GetDefaultThreads(Environment.ProcessorCount), 1, 12);
     private readonly SemaphoreSlim _initialization = new(1, 1);
     private readonly object _inferenceLock = new();
     private GigaAmV4Inference? _inference;
@@ -42,7 +43,7 @@ internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, i
     private void Initialize(Dictionary<ModelDescriptor, string> paths, CancellationToken cancellationToken)
     {
         var inference = new GigaAmV4Inference(paths[GigaAmV4Models.Frontend], paths[GigaAmV4Models.Encoder],
-            paths[GigaAmV4Models.Decoder], paths[GigaAmV4Models.RawVocabulary], paths[GigaAmV4Models.FormattedVocabulary], threads);
+            paths[GigaAmV4Models.Decoder], paths[GigaAmV4Models.RawVocabulary], paths[GigaAmV4Models.FormattedVocabulary], _threads);
         try
         {
             // Негромкий синтетический сигнал прогревает все три графа без доступа к микрофону.

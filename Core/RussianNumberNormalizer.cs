@@ -40,10 +40,11 @@ public static class RussianNumberNormalizer
 
     private static readonly Dictionary<string, long> OrdinalDays = BuildOrdinalDays();
 
-    private static readonly HashSet<string> Months = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, int> LastDayByMonth = new(StringComparer.Ordinal)
     {
-        "января", "февраля", "марта", "апреля", "мая", "июня",
-        "июля", "августа", "сентября", "октября", "ноября", "декабря"
+        ["января"] = 31, ["февраля"] = 29, ["марта"] = 31, ["апреля"] = 30,
+        ["мая"] = 31, ["июня"] = 30, ["июля"] = 31, ["августа"] = 31,
+        ["сентября"] = 30, ["октября"] = 31, ["ноября"] = 30, ["декабря"] = 31
     };
 
     private static readonly HashSet<string> PercentWords = new(StringComparer.Ordinal)
@@ -81,10 +82,16 @@ public static class RussianNumberNormalizer
                 continue;
             }
 
-            if (TryReadOrdinalDate(tokens, index, out var dayText, out var dayLength))
+            if (TryAppendOrdinalDate(tokens, index, builder, out var dayLength))
             {
-                builder.Append(dayText);
                 index += dayLength;
+                continue;
+            }
+
+            if (TryAppendExplicitDecimal(tokens, index, builder, out var expressionLength) ||
+                TryAppendExplicitCode(tokens, index, builder, out expressionLength))
+            {
+                index += expressionLength;
                 continue;
             }
 
@@ -108,7 +115,18 @@ public static class RussianNumberNormalizer
         return builder.ToString();
     }
 
-    private static bool TryReadCardinal(IReadOnlyList<Token> tokens, int start, out long value, out int length)
+    private static readonly HashSet<string> StandaloneScales = new(StringComparer.Ordinal)
+    {
+        "тысяча", "тысячу", "миллион", "миллиард"
+    };
+
+    private static readonly HashSet<string> OrdinalUnitPrefixes = new(StringComparer.Ordinal)
+    {
+        "перв", "втор", "трет", "четверт", "пят", "шест", "седьм", "восьм", "девят"
+    };
+
+    private static bool TryReadCardinal(
+        IReadOnlyList<Token> tokens, int start, out long value, out int length, bool allowAmbiguousOne = false)
     {
         value = 0;
         length = 0;
@@ -116,9 +134,11 @@ public static class RussianNumberNormalizer
         long total = 0;
         long group = 0;
         var consumed = 0;
+        var consumedBeforeGroup = 0;
         var sawNumber = false;
         var wordCount = 0;
         var lastMagnitude = long.MaxValue;
+        var lastScale = long.MaxValue;
 
         for (var index = start; index < tokens.Count; index++)
         {
@@ -144,7 +164,8 @@ public static class RussianNumberNormalizer
                     break;
                 }
 
-                lastMagnitude = magnitude;
+                // Числа от 10 до 19 уже содержат единицы и закрывают группу разрядов.
+                lastMagnitude = unit is >= 10 and < 20 ? 1 : magnitude;
                 group += unit;
                 sawNumber = true;
                 wordCount++;
@@ -152,15 +173,36 @@ public static class RussianNumberNormalizer
                 continue;
             }
 
-            if (Scales.TryGetValue(word, out var scale) && sawNumber)
+            if (Scales.TryGetValue(word, out var scale))
             {
-                group = group == 0 ? 1 : group;
-                total += group * scale;
-                group = 0;
-                lastMagnitude = long.MaxValue;
-                wordCount++;
-                consumed = index - start + 1;
-                continue;
+                if (scale < lastScale && (sawNumber || StandaloneScales.Contains(word)))
+                {
+                    group = group == 0 ? 1 : group;
+                    total += group * scale;
+                    group = 0;
+                    lastMagnitude = long.MaxValue;
+                    lastScale = scale;
+                    sawNumber = true;
+                    wordCount++;
+                    consumed = index - start + 1;
+                    consumedBeforeGroup = consumed;
+                    continue;
+                }
+
+                // Неубывающий масштаб («два миллиона три миллиона»): начатая группа относится к
+                // следующему числу, откатываем её до границы предыдущего масштаба.
+                if (total > 0 && group > 0)
+                {
+                    group = 0;
+                    consumed = consumedBeforeGroup;
+                }
+                break;
+            }
+
+            // Не обрываем составные порядковые вне дат («двадцать первый век» → не «20 первый век»).
+            if (sawNumber && lastMagnitude == 10 && group >= 20 && IsOrdinalUnitWord(word))
+            {
+                return false;
             }
 
             break;
@@ -171,7 +213,8 @@ public static class RussianNumberNormalizer
             return false;
         }
 
-        if (wordCount == 1 && AmbiguousAlone.Contains(tokens[start].Normalized))
+        if (!allowAmbiguousOne && wordCount == 1 &&
+            (AmbiguousAlone.Contains(tokens[start].Normalized) || StandaloneScales.Contains(tokens[start].Normalized)))
         {
             return false;
         }
@@ -181,25 +224,150 @@ public static class RussianNumberNormalizer
         return true;
     }
 
+    private static bool IsOrdinalUnitWord(string normalizedWord)
+    {
+        if (normalizedWord.Length < 5 || Units.ContainsKey(normalizedWord))
+            return false;
+        foreach (var prefix in OrdinalUnitPrefixes)
+        {
+            if (!normalizedWord.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            var suffix = normalizedWord.AsSpan(prefix.Length);
+            if (suffix is "ый" or "ой" or "ий" or "ая" or "ья" or "ое" or "ье" or "ого" or "его" or "ьего"
+                or "ому" or "ему" or "ьему" or "ым" or "им" or "ьим" or "ом" or "ем" or "ьем"
+                or "ую" or "ью" or "ьей" or "ьею" or "ые" or "ие" or "ьи" or "ых" or "их" or "ьих")
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>Order of magnitude of a numeral: 900 → 100, 40 → 10, 7 → 1.</summary>
     private static long Magnitude(long unit) => unit switch
     {
         >= 100 => 100,
-        >= 20 => 10,
-
-        // Teens occupy the units slot but cannot be followed by another unit — "пятнадцать шесть"
-        // is not a number — so they claim the tens magnitude and close the group.
         >= 10 => 10,
         _ => 1
     };
 
-    private static bool TryReadOrdinalDate(
+    private static bool TryAppendExplicitDecimal(
+        IReadOnlyList<Token> tokens, int start, StringBuilder output, out int length)
+    {
+        length = 0;
+        var sign = tokens[start].Normalized switch
+        {
+            "минус" => "-",
+            "плюс" => "+",
+            _ => string.Empty
+        };
+        var wholeIndex = sign.Length == 0 ? start : SkipWhitespace(tokens, start + 1);
+        if (!TryReadCardinal(tokens, wholeIndex, out var whole, out var wholeLength, allowAmbiguousOne: true))
+        {
+            return false;
+        }
+
+        var separator = SkipWhitespace(tokens, wholeIndex + wholeLength);
+        if (separator >= tokens.Count || tokens[separator].Normalized is not ("целая" or "целых"))
+        {
+            return false;
+        }
+
+        var numeratorIndex = SkipWhitespace(tokens, separator + 1);
+        if (!TryReadCardinal(tokens, numeratorIndex, out var numerator, out var numeratorLength, allowAmbiguousOne: true))
+        {
+            return false;
+        }
+
+        var denominatorIndex = SkipWhitespace(tokens, numeratorIndex + numeratorLength);
+        if (denominatorIndex >= tokens.Count)
+        {
+            return false;
+        }
+
+        var (denominator, precision) = tokens[denominatorIndex].Normalized switch
+        {
+            "десятая" or "десятых" => (10, "D1"),
+            "сотая" or "сотых" => (100, "D2"),
+            "тысячная" or "тысячных" => (1000, "D3"),
+            _ => (0, string.Empty)
+        };
+        if (denominator == 0)
+        {
+            return false;
+        }
+
+        length = denominatorIndex - start + 1;
+        if (numerator >= 0 && numerator < denominator)
+        {
+            output.Append(sign).Append(whole.ToString(CultureInfo.InvariantCulture)).Append(',')
+                .Append(numerator.ToString(precision, CultureInfo.InvariantCulture));
+            if (TryReadPercent(tokens, start + length, out var percentLength))
+            {
+                output.Append(" %");
+                length += percentLength;
+            }
+        }
+        else
+        {
+            AppendOriginal(tokens, start, denominatorIndex + 1, output);
+        }
+        return true;
+    }
+
+    private static bool TryAppendExplicitCode(
+        IReadOnlyList<Token> tokens, int start, StringBuilder output, out int length)
+    {
+        length = 0;
+        if (tokens[start].Normalized != "код")
+        {
+            return false;
+        }
+
+        var first = SkipWhitespace(tokens, start + 1, acrossLines: false);
+        var digits = new StringBuilder();
+        var end = first;
+        for (var index = first;
+             index < tokens.Count && Units.TryGetValue(tokens[index].Normalized, out var value) && value < 10;
+             index = SkipWhitespace(tokens, end, acrossLines: false))
+        {
+            digits.Append((char)('0' + value));
+            end = index + 1;
+        }
+        if (digits.Length < 3)
+        {
+            return false;
+        }
+
+        AppendOriginal(tokens, start, first, output);
+        output.Append(digits);
+        length = end - start;
+        return true;
+    }
+
+    private static int SkipWhitespace(IReadOnlyList<Token> tokens, int index, bool acrossLines = true)
+    {
+        while (index < tokens.Count && !tokens[index].IsWord && tokens[index].Text.Trim().Length == 0 &&
+            (acrossLines || tokens[index].Text.AsSpan().IndexOfAny("\r\n\u0085\u2028\u2029".AsSpan()) < 0))
+        {
+            index++;
+        }
+        return index;
+    }
+
+    private static void AppendOriginal(IReadOnlyList<Token> tokens, int start, int end, StringBuilder output)
+    {
+        for (var index = start; index < end; index++)
+        {
+            output.Append(tokens[index].Text);
+        }
+    }
+
+    private static bool TryAppendOrdinalDate(
         IReadOnlyList<Token> tokens,
         int start,
-        out string replacement,
+        StringBuilder output,
         out int length)
     {
-        replacement = string.Empty;
         length = 0;
 
         var day = ReadOrdinalDay(tokens, start, out var dayTokens);
@@ -214,15 +382,22 @@ public static class RussianNumberNormalizer
             next++;
         }
 
-        if (next >= tokens.Count || !tokens[next].IsWord || !Months.Contains(tokens[next].Normalized))
+        if (next >= tokens.Count || !tokens[next].IsWord ||
+            !LastDayByMonth.TryGetValue(tokens[next].Normalized, out var lastDay))
         {
             return false;
         }
 
-        // "5 июля" and not "05.07": the month stays a word because that is how the phrase reads,
-        // and a numeric date would silently change the register of the sentence.
-        replacement = day.ToString(CultureInfo.InvariantCulture) + " " + tokens[next].Text;
         length = next - start + 1;
+        if (day <= lastDay)
+        {
+            output.Append(day.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(tokens[next].Text);
+        }
+        else
+        {
+            // Сохраняем ошибочную дату целиком, включая пробелы и исходный регистр.
+            AppendOriginal(tokens, start, next + 1, output);
+        }
         return true;
     }
 
@@ -298,23 +473,35 @@ public static class RussianNumberNormalizer
 
     private static Dictionary<string, long> BuildOrdinalDays()
     {
-        var names = new[]
+        var entries = new (string Word, long Value)[]
         {
-            "первое", "второе", "третье", "четвёртое", "пятое", "шестое", "седьмое", "восьмое",
-            "девятое", "десятое", "одиннадцатое", "двенадцатое", "тринадцатое", "четырнадцатое",
-            "пятнадцатое", "шестнадцатое", "семнадцатое", "восемнадцатое", "девятнадцатое",
-            "двадцатое", "двадцать первое", "тридцатое", "тридцать первое"
+            ("первое", 1), ("первого", 1),
+            ("второе", 2), ("второго", 2),
+            ("третье", 3), ("третьего", 3),
+            ("четвёртое", 4), ("четвёртого", 4),
+            ("пятое", 5), ("пятого", 5),
+            ("шестое", 6), ("шестого", 6),
+            ("седьмое", 7), ("седьмого", 7),
+            ("восьмое", 8), ("восьмого", 8),
+            ("девятое", 9), ("девятого", 9),
+            ("десятое", 10), ("десятого", 10),
+            ("одиннадцатое", 11), ("одиннадцатого", 11),
+            ("двенадцатое", 12), ("двенадцатого", 12),
+            ("тринадцатое", 13), ("тринадцатого", 13),
+            ("четырнадцатое", 14), ("четырнадцатого", 14),
+            ("пятнадцатое", 15), ("пятнадцатого", 15),
+            ("шестнадцатое", 16), ("шестнадцатого", 16),
+            ("семнадцатое", 17), ("семнадцатого", 17),
+            ("восемнадцатое", 18), ("восемнадцатого", 18),
+            ("девятнадцатое", 19), ("девятнадцатого", 19),
+            ("двадцатое", 20), ("двадцатого", 20),
+            ("тридцатое", 30), ("тридцатого", 30)
         };
 
         var map = new Dictionary<string, long>(StringComparer.Ordinal);
-        long[] values = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 30, 31];
-        for (var index = 0; index < names.Length; index++)
+        foreach (var (word, value) in entries)
         {
-            var key = Fold(names[index]);
-            if (!key.Contains(' '))
-            {
-                map[key] = values[index];
-            }
+            map[Fold(word)] = value;
         }
         return map;
     }

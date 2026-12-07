@@ -21,7 +21,13 @@ internal sealed class MicrophoneDeviceCatalog : IMicrophoneDeviceCatalog, IMMNot
     private readonly object _sync = new();
     private readonly MMDeviceEnumerator _enumerator = new();
     private readonly DeviceNotificationDispatcher _notifications;
+    private IReadOnlyList<MicrophoneDeviceInfo>? _cachedDevices;
+    private HashSet<string>? _knownCaptureIds;
     private volatile bool _disposed;
+
+    // PKEY_Device_FriendlyName {A45C254E-DF1C-4EFD-8020-67D146A850E0}, pid 14
+    private static readonly Guid FriendlyNameFmtId = new("A45C254E-DF1C-4EFD-8020-67D146A850E0");
+    private const int FriendlyNamePid = 14;
 
     internal MicrophoneDeviceCatalog()
     {
@@ -46,6 +52,10 @@ internal sealed class MicrophoneDeviceCatalog : IMicrophoneDeviceCatalog, IMMNot
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_cachedDevices is { } cached)
+            {
+                return cached;
+            }
             string? defaultId = null;
             try
             {
@@ -65,9 +75,12 @@ internal sealed class MicrophoneDeviceCatalog : IMicrophoneDeviceCatalog, IMMNot
             var devices = _enumerator.EnumerateAudioEndPoints(
                 DataFlow.Capture,
                 DeviceState.Active);
-            return MicrophoneInventoryReader.Read(devices, device => new MicrophoneDeviceInfo(
+            var list = MicrophoneInventoryReader.Read(devices, device => new MicrophoneDeviceInfo(
                 device.ID, NormalizeName(device.FriendlyName),
                 string.Equals(device.ID, defaultId, StringComparison.Ordinal)));
+            _cachedDevices = list;
+            _knownCaptureIds = new HashSet<string>(list.Select(d => d.Id), StringComparer.OrdinalIgnoreCase);
+            return list;
         }
     }
 
@@ -103,22 +116,42 @@ internal sealed class MicrophoneDeviceCatalog : IMicrophoneDeviceCatalog, IMMNot
         }
     }
 
-    public void OnDeviceStateChanged(string deviceId, DeviceState newState) => RaiseDevicesChanged();
-    public void OnDeviceAdded(string pwstrDeviceId) => RaiseDevicesChanged();
-    public void OnDeviceRemoved(string deviceId) => RaiseDevicesChanged();
+    public void OnDeviceStateChanged(string deviceId, DeviceState newState) => InvalidateAndRaise();
+    public void OnDeviceAdded(string pwstrDeviceId) => InvalidateAndRaise();
+    public void OnDeviceRemoved(string deviceId) => InvalidateAndRaise();
 
     public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
     {
         if ((flow is DataFlow.Capture or DataFlow.All) && role == Role.Multimedia)
         {
-            RaiseDevicesChanged();
+            InvalidateAndRaise();
         }
     }
 
-    public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key) => RaiseDevicesChanged();
-
-    private void RaiseDevicesChanged()
+    public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key)
     {
+        // Игнорируем шумные системные события (громкость колонок и др.), перечисляем только при
+        // переименовании известного микрофона.
+        if (key.formatId != FriendlyNameFmtId || key.propertyId != FriendlyNamePid)
+        {
+            return;
+        }
+        lock (_sync)
+        {
+            if (_knownCaptureIds is not null && !string.IsNullOrEmpty(pwstrDeviceId) && !_knownCaptureIds.Contains(pwstrDeviceId))
+            {
+                return;
+            }
+        }
+        InvalidateAndRaise();
+    }
+
+    private void InvalidateAndRaise()
+    {
+        lock (_sync)
+        {
+            _cachedDevices = null;
+        }
         if (!_disposed) _notifications.Request();
     }
 

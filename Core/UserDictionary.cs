@@ -216,6 +216,9 @@ public sealed partial class UserDictionary
         "ам", "ям", "ах", "ую", "юю", "ее", "ие", "а", "у", "е", "ы", "и", "о", "я", "ю", "й", "ь"
     ];
 
+    private static readonly Lazy<string> CaseEndingsPattern =
+        new(() => string.Join('|', CaseEndings.Distinct().Select(Regex.Escape)));
+
     private static readonly TimeSpan PatternTimeout = TimeSpan.FromMilliseconds(50);
 
     private static Regex BuildRegex(string spoken, bool wholeWord)
@@ -245,7 +248,7 @@ public sealed partial class UserDictionary
         if (wholeWord)
         {
             builder.Append("(?:");
-            builder.Append(string.Join('|', CaseEndings.Distinct().Select(Regex.Escape)));
+            builder.Append(CaseEndingsPattern.Value);
             // A spoken name may be repaired in prose, but never inside a path, email,
             // snake_case identifier or filename. A sentence-ending period remains valid.
             builder.Append(@")?(?![\p{L}\p{N}_/\\@]|\.[\p{L}\p{N}])");

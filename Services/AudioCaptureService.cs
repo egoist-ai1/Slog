@@ -71,7 +71,20 @@ public sealed class AudioCaptureService : IAudioCaptureService
     // Оценка шума (дБ): падает мгновенно, растёт только вне записи, чтобы речь не поднимала порог.
     private double? _noiseFloorDb;
     private double? _trebleFloorDb;
+    private int _idleMeasureCounter;
+    private bool _lastIdleSilent;
+    private volatile bool _emitIdleLevels = true;
     private TaskCompletionSource? _tailWait;
+
+    /// <summary>
+    /// В простое (вне записи) можно отключить 50 Гц рассылку LevelChanged/TimbreChanged и проредить
+    /// замер шумового пола до 10 Гц, сохраняя полный pre-roll в кольце.
+    /// </summary>
+    internal bool EmitIdleLevels
+    {
+        get => _emitIdleLevels;
+        set => _emitIdleLevels = value;
+    }
     private long _tailRelease;
     // Нажатие следующей записи, пришедшее раньше, чем у буфера появилась сессия (см. CapTail).
     private long? _pendingTailCap;
@@ -730,21 +743,33 @@ public sealed class AudioCaptureService : IAudioCaptureService
             measureSpectrum = _buffer?.IsSessionActive == true;
         }
 
+        var emitIdle = _emitIdleLevels;
+        var measureTimbre = measureSpectrum || (emitIdle && TimbreChanged is not null);
+        var shouldMeasure = measureSpectrum || emitIdle || (Interlocked.Increment(ref _idleMeasureCounter) % 5 == 0);
         double rms = 0, peak = 0, rawBass = 0, rawMid = 0, rawTreble = 0;
-        var measured = format is not null && PcmLevelMeter.TryMeasureTimbre(
+        var measured = shouldMeasure && format is not null && PcmLevelMeter.TryMeasureTimbre(
             args.Buffer, args.BytesRecorded, format,
-            out rms, out peak, out rawBass, out rawMid, out rawTreble);
+            out rms, out peak, out rawBass, out rawMid, out rawTreble, measureBands: measureTimbre);
         lock (_sync)
         {
             if (!IsCurrentCaptureCallback(sender, _capture, _disposed, args.BytesRecorded))
             {
                 return;
             }
-            var silent = measured && ClassifyChunkLocked(rms, rawTreble);
+            bool silent;
+            if (measured)
+            {
+                silent = ClassifyChunkLocked(rms, rawTreble);
+                _lastIdleSilent = silent;
+            }
+            else
+            {
+                silent = !measureSpectrum && _lastIdleSilent;
+            }
             _buffer?.Append(args.Buffer.AsSpan(0, args.BytesRecorded), timestamp, silent);
             CheckTailLocked();
         }
-        if (!measured)
+        if (!measured || (!measureSpectrum && !emitIdle))
         {
             return;
         }
@@ -754,10 +779,6 @@ public sealed class AudioCaptureService : IAudioCaptureService
             ? _spectrum.Measure(args.Buffer, args.BytesRecorded, format) : default;
         var peakLevel = DbToLevel(peak, -56, -7);
         var level = (float)Math.Clamp((rmsLevel * 0.76) + (peakLevel * 0.24), 0, 1);
-
-        var bassLevel = (float)Math.Clamp(DbToLevel(rawBass, -60, -16), 0, 1);
-        var midLevel = (float)Math.Clamp(DbToLevel(rawMid, -62, -18), 0, 1);
-        var trebleLevel = (float)Math.Clamp(DbToLevel(rawTreble, -58, -12), 0, 1);
 
         float smoothedLevel;
         float smoothedBass;
@@ -772,9 +793,15 @@ public sealed class AudioCaptureService : IAudioCaptureService
             }
             var smoothing = level > _smoothedLevel ? 0.62f : 0.20f;
             _smoothedLevel += (level - _smoothedLevel) * smoothing;
-            _smoothedBass += (bassLevel - _smoothedBass) * smoothing;
-            _smoothedMid += (midLevel - _smoothedMid) * smoothing;
-            _smoothedTreble += (trebleLevel - _smoothedTreble) * (level > _smoothedLevel ? 0.75f : 0.25f);
+            if (measureTimbre)
+            {
+                var bassLevel = (float)Math.Clamp(DbToLevel(rawBass, -60, -16), 0, 1);
+                var midLevel = (float)Math.Clamp(DbToLevel(rawMid, -62, -18), 0, 1);
+                var trebleLevel = (float)Math.Clamp(DbToLevel(rawTreble, -58, -12), 0, 1);
+                _smoothedBass += (bassLevel - _smoothedBass) * smoothing;
+                _smoothedMid += (midLevel - _smoothedMid) * smoothing;
+                _smoothedTreble += (trebleLevel - _smoothedTreble) * (level > _smoothedLevel ? 0.75f : 0.25f);
+            }
 
             smoothedLevel = _smoothedLevel;
             smoothedBass = _smoothedBass;
@@ -784,8 +811,11 @@ public sealed class AudioCaptureService : IAudioCaptureService
         try
         {
             LevelChanged?.Invoke(this, smoothedLevel);
-            TimbreChanged?.Invoke(this, new VoiceTimbreLevel(smoothedLevel, smoothedBass, smoothedMid, smoothedTreble)
-                { Spectrum = spectrum });
+            if (measureTimbre)
+            {
+                TimbreChanged?.Invoke(this, new VoiceTimbreLevel(smoothedLevel, smoothedBass, smoothedMid, smoothedTreble)
+                    { Spectrum = spectrum });
+            }
         }
         catch (Exception exception)
         {
@@ -1232,6 +1262,9 @@ public sealed class AudioCaptureService : IAudioCaptureService
             _buffer?.Clear();
         }
         _buffer = null;
+        _noiseFloorDb = null;
+        _trebleFloorDb = null;
+        _lastIdleSilent = false;
         return retired;
     }
 
@@ -1472,28 +1505,23 @@ internal sealed class CaptureSessionBuffer
         {
             throw new InvalidOperationException("Session already active.");
         }
-        var prefix = _preRoll.Snapshot(fromOffset);
-        try
+        var preRollLength = _preRoll.GetReadableSegments(fromOffset, out var first, out var second);
+        if (_format is not null)
         {
-            if (_format is not null)
-            {
-                _converter = new StreamingCaptureConverter(_format);
-                _converter.Append(prefix);
-            }
-            else
-            {
-                _session = new MemoryStream(Math.Max(initialCapacity, prefix.Length + 4096));
-                _session.Write(prefix);
-            }
-            _sessionPreRollBytes = prefix.Length;
-            _sessionEnd = _preRoll.TotalWritten;
-            _sessionStart = _sessionEnd - prefix.Length;
-            _capReached = false;
+            _converter = new StreamingCaptureConverter(_format);
+            if (!first.IsEmpty) _converter.Append(first);
+            if (!second.IsEmpty) _converter.Append(second);
         }
-        finally
+        else
         {
-            Array.Clear(prefix);
+            _session = new MemoryStream(Math.Max(initialCapacity, preRollLength + 4096));
+            if (!first.IsEmpty) _session.Write(first);
+            if (!second.IsEmpty) _session.Write(second);
         }
+        _sessionPreRollBytes = preRollLength;
+        _sessionEnd = _preRoll.TotalWritten;
+        _sessionStart = _sessionEnd - preRollLength;
+        _capReached = false;
     }
 
     internal void Append(ReadOnlySpan<byte> bytes) =>
@@ -1804,6 +1832,26 @@ internal sealed class PcmByteRingBuffer
         return result;
     }
 
+    internal int GetReadableSegments(long fromOffset, out ReadOnlySpan<byte> first, out ReadOnlySpan<byte> second)
+    {
+        var skip = (int)Math.Clamp(fromOffset - OldestOffset, 0, _count);
+        skip -= skip % _blockAlign;
+        var length = _count - skip;
+        if (length <= 0)
+        {
+            first = default;
+            second = default;
+            return 0;
+        }
+        var offset = OldestOffset + skip;
+        var back = checked((int)(_totalWritten - offset));
+        var start = (_writeOffset - back + _buffer.Length) % _buffer.Length;
+        var firstLen = Math.Min(length, _buffer.Length - start);
+        first = _buffer.AsSpan(start, firstLen);
+        second = length > firstLen ? _buffer.AsSpan(0, length - firstLen) : default;
+        return length;
+    }
+
     internal void CopyFrom(long offset, Span<byte> destination)
     {
         var back = checked((int)(_totalWritten - offset));
@@ -1894,7 +1942,7 @@ internal sealed class DownmixToMonoSampleProvider : ISampleProvider
 internal static class PcmLevelMeter
 {
     internal static bool TryMeasure(byte[] buffer, int bytesRecorded, WaveFormat format, out double rms, out double peak) =>
-        TryMeasureTimbre(buffer, bytesRecorded, format, out rms, out peak, out _, out _, out _);
+        TryMeasureTimbre(buffer, bytesRecorded, format, out rms, out peak, out _, out _, out _, measureBands: false);
 
     internal static bool TryMeasureTimbre(
         byte[] buffer,
@@ -1904,7 +1952,8 @@ internal static class PcmLevelMeter
         out double peak,
         out double bass,
         out double mid,
-        out double treble)
+        out double treble,
+        bool measureBands = true)
     {
         rms = 0;
         peak = 0;
@@ -1919,6 +1968,13 @@ internal static class PcmLevelMeter
         }
 
         var sampleRate = readable.SampleRate > 0 ? readable.SampleRate : 16000;
+        var channels = Math.Max(1, readable.Channels);
+        var frameBytes = bytesPerSample * channels;
+        if (bytesRecorded < frameBytes)
+        {
+            return false;
+        }
+
         // 1-pole low-pass cutoff at ~300 Hz
         var alphaLow = Math.Clamp(2 * Math.PI * 300 / sampleRate, 0.01, 0.4);
         // 1-pole high-pass cutoff at ~2800 Hz
@@ -1932,49 +1988,92 @@ internal static class PcmLevelMeter
         double trebleSum = 0;
         var count = 0;
 
-        for (var offset = 0; offset + bytesPerSample <= bytesRecorded; offset += bytesPerSample)
+        var isFloat32 = readable.Encoding == WaveFormatEncoding.IeeeFloat && readable.BitsPerSample == 32;
+        var isPcm16 = readable.Encoding == WaveFormatEncoding.Pcm && readable.BitsPerSample == 16;
+        var isPcm24 = readable.Encoding == WaveFormatEncoding.Pcm && readable.BitsPerSample == 24;
+        var isPcm32 = readable.Encoding == WaveFormatEncoding.Pcm && readable.BitsPerSample == 32;
+        if (!isFloat32 && !isPcm16 && !isPcm24 && !isPcm32)
         {
-            double sample;
-            if (readable.Encoding == WaveFormatEncoding.IeeeFloat && readable.BitsPerSample == 32)
-            {
-                sample = BitConverter.ToSingle(buffer, offset);
-            }
-            else if (readable.Encoding == WaveFormatEncoding.Pcm && readable.BitsPerSample == 16)
-            {
-                sample = BitConverter.ToInt16(buffer, offset) / 32768d;
-            }
-            else if (readable.Encoding == WaveFormatEncoding.Pcm && readable.BitsPerSample == 24)
-            {
-                var value = buffer[offset] | (buffer[offset + 1] << 8) | (buffer[offset + 2] << 16);
-                if ((value & 0x800000) != 0) value |= unchecked((int)0xFF000000);
-                sample = value / 8388608d;
-            }
-            else if (readable.Encoding == WaveFormatEncoding.Pcm && readable.BitsPerSample == 32)
-            {
-                sample = BitConverter.ToInt32(buffer, offset) / 2147483648d;
-            }
-            else
-            {
-                return false;
-            }
-
-            if (!double.IsFinite(sample))
-            {
-                continue;
-            }
-
-            lowState += alphaLow * (sample - lowState);
-            highState += alphaHigh * (sample - highState);
-            var highSample = sample - highState;
-            var midSample = highState - lowState;
-
-            sum += sample * sample;
-            bassSum += lowState * lowState;
-            midSum += midSample * midSample;
-            trebleSum += highSample * highSample;
-            peak = Math.Max(peak, Math.Abs(sample));
-            count++;
+            return false;
         }
+
+        var invChannels = 1d / channels;
+
+        if (isFloat32)
+        {
+            var floatSamples = MemoryMarshal.Cast<byte, float>(buffer.AsSpan(0, bytesRecorded - (bytesRecorded % frameBytes)));
+            var frameCount = floatSamples.Length / channels;
+            for (var frame = 0; frame < frameCount; frame++)
+            {
+                double sample;
+                if (channels == 1)
+                {
+                    sample = floatSamples[frame];
+                }
+                else
+                {
+                    double acc = 0;
+                    var valid = 0;
+                    var baseIdx = frame * channels;
+                    for (var ch = 0; ch < channels; ch++)
+                    {
+                        var v = floatSamples[baseIdx + ch];
+                        if (float.IsFinite(v)) { acc += v; valid++; }
+                    }
+                    if (valid == 0) continue;
+                    sample = valid == channels ? acc * invChannels : acc / valid;
+                }
+                if (!double.IsFinite(sample)) continue;
+                AccumulateTimbre(sample, alphaLow, alphaHigh, measureBands, ref lowState, ref highState, ref sum, ref bassSum, ref midSum, ref trebleSum, ref peak);
+                count++;
+            }
+        }
+        else if (isPcm16)
+        {
+            var shortSamples = MemoryMarshal.Cast<byte, short>(buffer.AsSpan(0, bytesRecorded - (bytesRecorded % frameBytes)));
+            var frameCount = shortSamples.Length / channels;
+            for (var frame = 0; frame < frameCount; frame++)
+            {
+                double acc = 0;
+                var baseIdx = frame * channels;
+                for (var ch = 0; ch < channels; ch++) acc += shortSamples[baseIdx + ch];
+                var sample = acc * (invChannels / 32768d);
+                AccumulateTimbre(sample, alphaLow, alphaHigh, measureBands, ref lowState, ref highState, ref sum, ref bassSum, ref midSum, ref trebleSum, ref peak);
+                count++;
+            }
+        }
+        else if (isPcm24)
+        {
+            for (var offset = 0; offset + frameBytes <= bytesRecorded; offset += frameBytes)
+            {
+                double acc = 0;
+                for (var ch = 0; ch < channels; ch++)
+                {
+                    var at = offset + ch * 3;
+                    var value = buffer[at] | (buffer[at + 1] << 8) | (buffer[at + 2] << 16);
+                    if ((value & 0x800000) != 0) value |= unchecked((int)0xFF000000);
+                    acc += value;
+                }
+                var sample = acc * (invChannels / 8388608d);
+                AccumulateTimbre(sample, alphaLow, alphaHigh, measureBands, ref lowState, ref highState, ref sum, ref bassSum, ref midSum, ref trebleSum, ref peak);
+                count++;
+            }
+        }
+        else
+        {
+            var intSamples = MemoryMarshal.Cast<byte, int>(buffer.AsSpan(0, bytesRecorded - (bytesRecorded % frameBytes)));
+            var frameCount = intSamples.Length / channels;
+            for (var frame = 0; frame < frameCount; frame++)
+            {
+                double acc = 0;
+                var baseIdx = frame * channels;
+                for (var ch = 0; ch < channels; ch++) acc += intSamples[baseIdx + ch];
+                var sample = acc * (invChannels / 2147483648d);
+                AccumulateTimbre(sample, alphaLow, alphaHigh, measureBands, ref lowState, ref highState, ref sum, ref bassSum, ref midSum, ref trebleSum, ref peak);
+                count++;
+            }
+        }
+
         if (count == 0)
         {
             return false;
@@ -1984,5 +2083,34 @@ internal static class PcmLevelMeter
         mid = Math.Sqrt(midSum / count);
         treble = Math.Sqrt(trebleSum / count);
         return true;
+    }
+
+    private static void AccumulateTimbre(
+        double sample,
+        double alphaLow,
+        double alphaHigh,
+        bool measureBands,
+        ref double lowState,
+        ref double highState,
+        ref double sum,
+        ref double bassSum,
+        ref double midSum,
+        ref double trebleSum,
+        ref double peak)
+    {
+        highState += alphaHigh * (sample - highState);
+        var highSample = sample - highState;
+        if (measureBands)
+        {
+            lowState += alphaLow * (sample - lowState);
+            var midSample = highState - lowState;
+            bassSum += lowState * lowState;
+            midSum += midSample * midSample;
+        }
+
+        sum += sample * sample;
+        trebleSum += highSample * highSample;
+        var abs = Math.Abs(sample);
+        if (abs > peak) peak = abs;
     }
 }

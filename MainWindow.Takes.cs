@@ -73,6 +73,7 @@ public partial class MainWindow
         _forceHideAfterCancellation = false;
         _hideTimer.Stop();
         _idleMemoryTimer.Stop();
+        _idleWorkingSetTimer.Stop();
         _recordingStartedUtc = take.StartedUtc;
         _isRecording = true;
         _interactionHooks.ArmCancel();

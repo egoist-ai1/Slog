@@ -19,6 +19,7 @@ public sealed class GlobalHotkeyService : IDisposable
     private readonly HwndSource _source;
     private readonly DispatcherTimer _releasePoller;
     private readonly KeyboardShortcut _shortcut;
+    private readonly int[] _heldVirtualKeys;
     private readonly int _hotkeyId;
     // Отпускание применяется с задержкой ReleaseDebounceMs: повторное WM_HOTKEY за это время — дребезг.
     private readonly ButtonDebounce _debounce = new();
@@ -33,6 +34,7 @@ public sealed class GlobalHotkeyService : IDisposable
 
         _windowHandle = windowHandle;
         _shortcut = shortcut;
+        _heldVirtualKeys = shortcut.HeldVirtualKeys().ToArray();
         _hotkeyId = Interlocked.Increment(ref _nextHotkeyId);
         AppLog.Write($"Registering hotkey {_shortcut.DisplayName}, hwnd=0x{windowHandle:X}, id=0x{_hotkeyId:X}");
         _source = HwndSource.FromHwnd(windowHandle)
@@ -106,9 +108,9 @@ public sealed class GlobalHotkeyService : IDisposable
 
         // Wait until the whole configured chord is released. This prevents a
         // still-held modifier from changing the automatic Ctrl+V delivery.
-        if (_shortcut.HeldVirtualKeys().Any(IsKeyDown))
+        for (var i = 0; i < _heldVirtualKeys.Length; i++)
         {
-            return;
+            if (IsKeyDown(_heldVirtualKeys[i])) return;
         }
 
         // Опрос идёт каждые 16 мс, поэтому отметка отпускания отстаёт от реального не больше чем на это.

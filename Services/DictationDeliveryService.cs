@@ -32,6 +32,12 @@ public sealed class DictationDeliveryService(
     /// </summary>
     public bool RestoreClipboard { get; set; } = true;
 
+    // Если новая диктовка стартует, пока отложенное восстановление предыдущей ещё не сработало,
+    // наследуем исходный снимок пользователя вместо снимка собственной прошлой диктовки.
+    private readonly object _pendingRestoreGate = new();
+    private ClipboardSnapshot? _pendingOriginalSnapshot;
+    private long _restoreGeneration;
+
     /// <summary>
     /// Inserts one phrase of a live dictation without disturbing the clipboard afterwards.
     /// </summary>
@@ -148,22 +154,59 @@ public sealed class DictationDeliveryService(
 
         var restorable = RestoreClipboard ? clipboard as IRestorableClipboardService : null;
         var snapshot = ClipboardSnapshot.None;
+        ClipboardSnapshot? inheritedOriginal = null;
 
         try
         {
             if (restorable is not null)
             {
-                snapshot = await restorable
-                    .CopyAsync(text, captureSnapshot: true, cancellationToken)
+                ClipboardSnapshot? pendingSnapshot = null;
+                lock (_pendingRestoreGate)
+                {
+                    if (_pendingOriginalSnapshot is { Data: not null })
+                    {
+                        pendingSnapshot = _pendingOriginalSnapshot;
+                        _pendingOriginalSnapshot = null;
+                        _restoreGeneration++;
+                    }
+                }
+
+                // Наследуем снимок только если в буфере всё ещё лежит наша прошлая диктовка;
+                // если пользователь успел нажать Ctrl+C, снимаем его новый буфер как обычно.
+                if (pendingSnapshot is not null &&
+                    await restorable.IsSnapshotStillActiveAsync(pendingSnapshot, cancellationToken).ConfigureAwait(false))
+                {
+                    inheritedOriginal = pendingSnapshot;
+                }
+
+                var captured = await restorable
+                    .CopyAsync(text, captureSnapshot: inheritedOriginal is null, cancellationToken)
                     .ConfigureAwait(false);
+                snapshot = inheritedOriginal is not null
+                    ? captured with { Data = inheritedOriginal.Data }
+                    : captured;
             }
             else
             {
                 await clipboard.CopyAsync(text, cancellationToken).ConfigureAwait(false);
             }
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (OperationCanceledException)
         {
+            // Копирование новой диктовки отменено, но предыдущая диктовка всё ещё в буфере —
+            // возвращаем её отложенное восстановление, чтобы не оставить буфер пользователя потерянным.
+            if (inheritedOriginal is not null)
+            {
+                ScheduleRestore(restorable, inheritedOriginal);
+            }
+            throw;
+        }
+        catch (Exception exception)
+        {
+            if (inheritedOriginal is not null)
+            {
+                ScheduleRestore(restorable, inheritedOriginal);
+            }
             AppLog.Write("Clipboard copy failed", exception);
             return new DictationDeliveryResult(DictationDeliveryStatus.ClipboardFailed, exception.Message);
         }
@@ -189,25 +232,46 @@ public sealed class DictationDeliveryService(
         {
             // The transcript stays on the clipboard on purpose: the user is about to press Ctrl+V
             // themselves, so restoring the previous contents now would take it away from them.
+            lock (_pendingRestoreGate)
+            {
+                _pendingOriginalSnapshot = null;
+                _restoreGeneration++;
+            }
             AppLog.Write("Direct insertion failed; clipboard fallback is ready", exception);
             return new DictationDeliveryResult(DictationDeliveryStatus.ClipboardFallback, exception.Message);
         }
     }
 
-    private static void ScheduleRestore(IRestorableClipboardService? restorable, ClipboardSnapshot snapshot)
+    private void ScheduleRestore(IRestorableClipboardService? restorable, ClipboardSnapshot snapshot)
     {
         if (restorable is null || snapshot.Data is null)
         {
             return;
         }
 
+        long generation;
+        lock (_pendingRestoreGate)
+        {
+            _pendingOriginalSnapshot = snapshot;
+            generation = ++_restoreGeneration;
+        }
+
         _ = Task.Run(async () =>
         {
             try
             {
-                // Settle first: restoring before the target has actually read the clipboard makes
-                // the paste land on the previous contents, which is the classic failure here.
+                // Settle first: Electron/Chromium/IDE/RDP под нагрузкой могут обрабатывать Ctrl+V
+                // 150–250 мс. Задержка идёт в фоне и не влияет на время отклика диктовки.
                 await Task.Delay(ClipboardSettleMilliseconds).ConfigureAwait(false);
+                lock (_pendingRestoreGate)
+                {
+                    if (_restoreGeneration != generation)
+                    {
+                        // Более новая диктовка уже перехватила исходный снимок пользователя.
+                        return;
+                    }
+                    _pendingOriginalSnapshot = null;
+                }
                 await restorable.TryRestoreAsync(snapshot, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception exception)
@@ -217,5 +281,5 @@ public sealed class DictationDeliveryService(
         });
     }
 
-    private const int ClipboardSettleMilliseconds = 120;
+    private const int ClipboardSettleMilliseconds = 280;
 }

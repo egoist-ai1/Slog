@@ -1,12 +1,15 @@
 using System.Diagnostics;
 using System.Runtime;
+using System.Text.RegularExpressions;
 using Egoist.Voice.Core;
 
 namespace Egoist.Voice.Services;
 
 /// <summary>Russian lexical recognition followed by audio-derived punctuation, without replacing words.</summary>
-public sealed class RussianSpeechQualityService : ITranscriptionService, ISampleTranscriptionService
+public sealed partial class RussianSpeechQualityService : ITranscriptionService, ISampleTranscriptionService
 {
+    [GeneratedRegex(@"[-+]?[0-9]+(?:[.,:/-][0-9]+)*", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
+    private static partial Regex NumberLiteralRegex();
     private readonly ITranscriptionEngine _primary;
     private readonly ITranscriptionEngine? _formatter;
     private readonly SemaphoreSlim _operation = new(1, 1);
@@ -358,16 +361,30 @@ public sealed class RussianSpeechQualityService : ITranscriptionService, ISample
     {
         var rawWithDigits = RussianNumberNormalizer.Normalize(raw);
         if (!format || string.IsNullOrWhiteSpace(formatted)) return rawWithDigits;
+        if (string.IsNullOrWhiteSpace(raw)) return RussianNumberNormalizer.Normalize(formatted);
 
-        var formattedWithDigits = RussianNumberNormalizer.Normalize(formatted);
-        var rawDigits = new string(rawWithDigits.Where(char.IsAsciiDigit).ToArray());
-        if (rawDigits.Length == 0 || rawDigits.AsSpan().SequenceEqual(
-                formattedWithDigits.Where(char.IsAsciiDigit).ToArray()))
-            return formattedWithDigits;
-
-        // При расхождении в цифрах сохраняем числительные из дословного выхода и знаки по аудио.
+        // Слова берём из дословной головы. Из второй берём знаки и подтверждённые имена.
         var composed = AudioTranscriptComposer.Compose(raw, formatted);
-        return RussianNumberNormalizer.Normalize(AudioConfirmedNameFormatter.Apply(composed, formatted));
+        var composedWithDigits = RussianNumberNormalizer.Normalize(AudioConfirmedNameFormatter.Apply(composed, formatted));
+        if (SameNumberLiterals(rawWithDigits, composedWithDigits)) return composedWithDigits;
+
+        // Запятая внутри числительного может помешать нормализации. Проверяем и границы, и значение.
+        var formattedWithDigits = RussianNumberNormalizer.Normalize(formatted);
+        return SameNumberLiterals(rawWithDigits, formattedWithDigits) ? formattedWithDigits : rawWithDigits;
+    }
+
+    private static bool SameNumberLiterals(string expected, string candidate)
+    {
+        var regex = NumberLiteralRegex();
+        var left = regex.EnumerateMatches(expected.AsSpan());
+        var right = regex.EnumerateMatches(candidate.AsSpan());
+        while (left.MoveNext())
+        {
+            if (!right.MoveNext() || !expected.AsSpan(left.Current.Index, left.Current.Length)
+                    .SequenceEqual(candidate.AsSpan(right.Current.Index, right.Current.Length)))
+                return false;
+        }
+        return !right.MoveNext();
     }
 
     /// <summary>Waits for a result that will not be used so its exception is never left unobserved.</summary>

@@ -72,9 +72,9 @@ internal static class GameForegroundPolicy
             return DescribeByNameOnly(processId);
         }
 
+        var buffer = System.Buffers.ArrayPool<char>.Shared.Rent(1024);
         try
         {
-            var buffer = new char[1024];
             var length = buffer.Length;
             if (!QueryFullProcessImageName(handle, 0, buffer, ref length) || length <= 0)
             {
@@ -86,6 +86,7 @@ internal static class GameForegroundPolicy
         }
         finally
         {
+            System.Buffers.ArrayPool<char>.Shared.Return(buffer);
             CloseHandle(handle);
         }
     }

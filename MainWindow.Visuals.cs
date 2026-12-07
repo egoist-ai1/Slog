@@ -403,6 +403,12 @@ public partial class MainWindow
 
         _lastAnnouncement = announcement;
         System.Windows.Automation.AutomationProperties.SetName(CapsuleShell, announcement);
+        // Не инициализируем UIA-провайдер в процессе, пока нет активного слушателя (скринридера).
+        if (!System.Windows.Automation.Peers.AutomationPeer.ListenerExists(
+                System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged))
+        {
+            return;
+        }
         var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(CapsuleShell)
             ?? System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(CapsuleShell);
         peer?.RaiseAutomationEvent(
@@ -536,8 +542,9 @@ public partial class MainWindow
         ProcessingDot3Scale.ScaleX = ProcessingDot3Scale.ScaleY = 1;
 
         CapsuleBody.BeginAnimation(FrameworkElement.WidthProperty, null);
-        CapsuleBody.Width = 256;
-        _capsuleWidthTarget = 256;
+        var reducedWidth = _lastVisualStateKind == CapsuleVisualStateKind.Arming ? ArmingWidth : 256;
+        CapsuleBody.Width = reducedWidth;
+        _capsuleWidthTarget = reducedWidth;
         _capsuleWidthVersion++;
 
         if (_hideRequested)
@@ -602,7 +609,7 @@ public partial class MainWindow
                 : PrimaryTextBrush;
             RecordingTimerText.Foreground = CapsuleMutedBrush;
             RootBorder.PhysicalStroke = _lastVisualStateKind == CapsuleVisualStateKind.Error ||
-                _lastVisualStateKind == CapsuleVisualStateKind.Downloading && _lastTransferStage == ModelTransferStage.Failed ? 1.25 : 0;
+                _lastVisualStateKind == CapsuleVisualStateKind.Downloading && _lastTransferStage == ModelTransferStage.Failed ? 1.25 : 1.0;
 
         }
     }
@@ -714,9 +721,20 @@ public partial class MainWindow
         CapsuleBody.Width = _capsuleWidthTarget;
     }
 
+    /// <summary>Снимает локальные анимации оболочки, чтобы базовые значения и Storyboard не перебивались.</summary>
+    private void ClearShellLocalAnimations()
+    {
+        CapsuleShell.BeginAnimation(OpacityProperty, null);
+        ShellScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        ShellScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        ShellTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+        ShellTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+    }
+
     /// <summary>Начальное состояние входа: прозрачно, масштаб 0,94, сдвиг 6 (как From в EnterStoryboard).</summary>
     private void PrepareShellForEnter()
     {
+        ClearShellLocalAnimations();
         CapsuleShell.Opacity = 0;
         var reduced = IsReducedMotion;
         ShellScale.ScaleX = ShellScale.ScaleY = reduced ? 1 : 0.94;
@@ -727,8 +745,10 @@ public partial class MainWindow
     /// <summary>Состояние покоя оболочки; вызывается, когда вход завершён или остановлен.</summary>
     private void RestoreShellRest()
     {
+        ClearShellLocalAnimations();
         CapsuleShell.Opacity = 1;
         ShellScale.ScaleX = ShellScale.ScaleY = 1;
+        ShellTranslate.X = 0;
         ShellTranslate.Y = 0;
     }
 

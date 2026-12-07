@@ -13,6 +13,7 @@ internal sealed class VoiceSpectrumAnalyzer
     private static readonly float[] Window = Enumerable.Range(0, Size)
         .Select(index => (float)FastFourierTransform.HannWindow(index, Size)).ToArray();
     private static readonly int[] Edges = [70, 180, 350, 650, 1100, 1800, 2800, 4200, 8000];
+    private readonly int[] _binToBand = new int[Size / 2];
     private int _position;
     private int _sampleRate;
 
@@ -30,6 +31,7 @@ internal sealed class VoiceSpectrumAnalyzer
                 Array.Clear(_samples);
                 _position = 0;
                 _sampleRate = readable.SampleRate;
+                RebuildBinMap(_sampleRate);
             }
             var stride = width * readable.Channels;
             var length = Math.Clamp(byteCount, 0, bytes.Length);
@@ -53,18 +55,32 @@ internal sealed class VoiceSpectrumAnalyzer
             Span<double> energy = stackalloc double[8];
             for (var bin = 1; bin < Size / 2; bin++)
             {
-                var frequency = (double)bin * _sampleRate / Size;
-                for (var band = 0; band < 8; band++)
-                {
-                    if (frequency < Edges[band] || frequency >= Edges[band + 1]) continue;
+                var band = _binToBand[bin];
+                if (band >= 0)
                     energy[band] += _fft[bin].X * _fft[bin].X + _fft[bin].Y * _fft[bin].Y;
-                    break;
-                }
             }
             Span<float> levels = stackalloc float[8];
             for (var band = 0; band < 8; band++)
                 levels[band] = AudioCaptureService.DbToLevel(Math.Sqrt(energy[band] * (2 / 0.375)), -66, -24);
             return new(levels[0], levels[1], levels[2], levels[3], levels[4], levels[5], levels[6], levels[7]);
+        }
+    }
+
+    private void RebuildBinMap(int sampleRate)
+    {
+        for (var bin = 0; bin < _binToBand.Length; bin++)
+        {
+            var frequency = (double)bin * sampleRate / Size;
+            var matched = -1;
+            for (var band = 0; band < 8; band++)
+            {
+                if (frequency >= Edges[band] && frequency < Edges[band + 1])
+                {
+                    matched = band;
+                    break;
+                }
+            }
+            _binToBand[bin] = matched;
         }
     }
 

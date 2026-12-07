@@ -50,9 +50,14 @@ public partial class MainWindow
         {
             var result = await _transcription.TranscribeAsync(path, progress, operation.Token);
             operation.Token.ThrowIfCancellationRequested();
-            return new(_postProcessor.Process(result.Text), clock.Elapsed);
+            var profile = EntityProfilePolicy.Resolve(result.Text, processName: null, isGame: false, technologyRequested: false);
+            return new(_postProcessor.Process(result.Text, profile), clock.Elapsed);
         }
-        finally { _isProcessing = false; }
+        finally
+        {
+            _isProcessing = false;
+            ScheduleIdleWorkingSetCheck();
+        }
     }
 
     public Task<IReadOnlyList<string>> GetTextModelsAsync(string endpoint, CancellationToken cancellationToken) =>
@@ -73,9 +78,14 @@ public partial class MainWindow
             var samples = await _recentRecordings.ReadSamplesForTranscriptionAsync(recordingId, operation.Token);
             var result = await engine.TranscribeSamplesAsync(samples, 16_000, operation.Token);
             operation.Token.ThrowIfCancellationRequested();
-            return new(_postProcessor.Process(result.Text), clock.Elapsed);
+            var profile = EntityProfilePolicy.Resolve(result.Text, processName: null, isGame: false, technologyRequested: false);
+            return new(_postProcessor.Process(result.Text, profile), clock.Elapsed);
         }
-        finally { _isProcessing = false; }
+        finally
+        {
+            _isProcessing = false;
+            ScheduleIdleWorkingSetCheck();
+        }
     }
 
     public Task<TextFormattingResult> EditTextAsync(string text, string endpoint, string model,

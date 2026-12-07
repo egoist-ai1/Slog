@@ -42,33 +42,29 @@ internal sealed class GigaAmV4Inference : IDisposable
         _rawVocabulary = LoadVocabulary(rawVocabularyPath);
         _formattedVocabulary = LoadVocabulary(formattedVocabularyPath);
 
-        using var options = new SessionOptions
-        {
-            IntraOpNumThreads = threads,
-            InterOpNumThreads = 1,
-            ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
-            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
-        };
-        options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
+        using var encoderOptions = CreateSessionOptions(threads);
+        // Лёгкий препроцессор (456 КБ) быстрее на 1 потоке без лишнего пула; энкодер и декодер
+        // используют заданное число потоков и разделяют общую CPU-арену (`session.use_env_allocators`).
+        using var frontendOptions = CreateSessionOptions(1);
 
         InferenceSession? frontend = null;
         InferenceSession? encoder = null;
         InferenceSession? decoder = null;
         try
         {
-            frontend = new InferenceSession(frontendPath, options);
+            frontend = new InferenceSession(frontendPath, frontendOptions);
             CheckPort(frontend.InputMetadata, FrontendInputs[0], typeof(float), -1, -1);
             CheckPort(frontend.InputMetadata, FrontendInputs[1], typeof(long), -1);
             CheckPort(frontend.OutputMetadata, FrontendOutputs[0], typeof(float), -1, MelBands, -1);
             CheckPort(frontend.OutputMetadata, FrontendOutputs[1], typeof(long), -1);
 
-            encoder = new InferenceSession(encoderPath, options);
+            encoder = new InferenceSession(encoderPath, encoderOptions);
             CheckPort(encoder.InputMetadata, EncoderInputs[0], typeof(float), -1, MelBands, -1);
             CheckPort(encoder.InputMetadata, EncoderInputs[1], typeof(long), -1);
             CheckPort(encoder.OutputMetadata, EncoderOutputs[0], typeof(float), HeadCount, -1, -1, HeadWidth);
             CheckPort(encoder.OutputMetadata, EncoderOutputs[1], typeof(long), -1);
 
-            decoder = new InferenceSession(decoderPath, options);
+            decoder = new InferenceSession(decoderPath, encoderOptions);
             CheckPort(decoder.InputMetadata, DecoderInputs[0], typeof(float), HeadCount, -1, -1, HeadWidth);
             CheckPort(decoder.InputMetadata, DecoderInputs[1], typeof(long), -1);
             // При экспорте ось двух голов Loop получила динамическую размерность.
@@ -87,6 +83,24 @@ internal sealed class GigaAmV4Inference : IDisposable
         }
     }
 
+    private static SessionOptions CreateSessionOptions(int intraOpThreads)
+    {
+        var options = new SessionOptions
+        {
+            IntraOpNumThreads = Math.Max(1, intraOpThreads),
+            InterOpNumThreads = 1,
+            ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
+            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
+        };
+        options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
+        options.AddSessionConfigEntry("session.use_env_allocators", "1");
+        options.AddSessionConfigEntry("session.set_denormal_as_zero", "1");
+        return options;
+    }
+
+    // После длинного чанка (>= 5 с) сжимаем CPU-арену активаций обратно в ОС, не выгружая веса.
+    private const int ArenaShrinkThresholdSamples = 80_000;
+
     internal (string Raw, string Formatted) Decode(
         float[] samples, bool includeFormatting, CancellationToken cancellationToken)
     {
@@ -96,11 +110,25 @@ internal sealed class GigaAmV4Inference : IDisposable
             return (string.Empty, string.Empty);
 
         using var runOptions = new RunOptions();
+        if (samples.Length >= ArenaShrinkThresholdSamples)
+            runOptions.AddRunConfigEntry("memory.enable_memory_arena_shrinkage", "cpu:0");
+
+        using var cancelRegistration = cancellationToken.CanBeCanceled
+            ? cancellationToken.Register(static state =>
+            {
+                try { ((RunOptions)state!).Terminate = true; }
+                catch (ObjectDisposedException) { }
+            }, runOptions)
+            : default;
+
         using var waveform = OrtValue.CreateTensorValueFromMemory(samples, [1, samples.Length]);
         using var sampleCount = OrtValue.CreateTensorValueFromMemory(new long[] { samples.Length }, [1]);
 
         // OrtValue передаёт результаты между графами без копирования тензоров в управляемую память.
-        using var features = _frontend.Run(runOptions, FrontendInputs, [waveform, sampleCount], FrontendOutputs);
+        // При отмене runOptions.Terminate = true заставляет ONNX Runtime бросить OnnxRuntimeException —
+        // переводим его в OperationCanceledException, чтобы отмена не выглядела как ошибка распознавания.
+        using var features = RunCancellable(
+            _frontend, runOptions, FrontendInputs, [waveform, sampleCount], FrontendOutputs, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
         var featureShape = features.First().GetTensorTypeAndShape().Shape;
@@ -112,10 +140,12 @@ internal sealed class GigaAmV4Inference : IDisposable
             throw new InvalidDataException("Несовместимый результат препроцессора GigaAM v4.");
         }
 
-        using var encoded = _encoder.Run(runOptions, EncoderInputs, features, EncoderOutputs);
+        using var encoded = RunCancellable(
+            _encoder, runOptions, EncoderInputs, features, EncoderOutputs, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
-        using var decoded = _decoder.Run(runOptions, DecoderInputs, encoded, DecoderOutputs);
+        using var decoded = RunCancellable(
+            _decoder, runOptions, DecoderInputs, encoded, DecoderOutputs, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
         var tokens = decoded.Single();
@@ -126,10 +156,30 @@ internal sealed class GigaAmV4Inference : IDisposable
 
         var tokenIds = tokens.GetTensorDataAsSpan<long>();
         var raw = DecodeHead(tokenIds, RawHead, _rawVocabulary, " ");
+        // Не пропускаем служебный символ \u2047 (⁇) в готовый текст при редком <unk>.
         var formatted = includeFormatting
-            ? DecodeHead(tokenIds, FormattedHead, _formattedVocabulary, " \u2047 ")
+            ? DecodeHead(tokenIds, FormattedHead, _formattedVocabulary, " ")
             : string.Empty;
         return (raw, formatted);
+    }
+
+    private static IDisposableReadOnlyCollection<OrtValue> RunCancellable(
+        InferenceSession session,
+        RunOptions runOptions,
+        IReadOnlyCollection<string> inputNames,
+        IReadOnlyCollection<OrtValue> inputValues,
+        IReadOnlyCollection<string> outputNames,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return session.Run(runOptions, inputNames, inputValues, outputNames);
+        }
+        catch (OnnxRuntimeException) when (cancellationToken.IsCancellationRequested)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw;
+        }
     }
 
     public void Dispose()
