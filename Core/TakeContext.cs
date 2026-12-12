@@ -62,17 +62,7 @@ internal sealed class TakeContext
 
     internal Task? StopTask { get; set; }
 
-    internal Task<bool>? InitialPasswordCheck { get; set; }
-
-    /// <summary>Параллельная проверка пароля, запускаемая одновременно с распознаванием речи.</summary>
-    internal Task<bool>? DeliveryPasswordCheck { get; set; }
-
-    /// <summary>Дочерний HWND фокуса в момент запуска DeliveryPasswordCheck.</summary>
-    internal nint DeliveryFocusWindow { get; set; }
-
-    /// <summary>Тик последнего физического ввода (GetLastInputInfo) и время запуска DeliveryPasswordCheck.</summary>
-    internal uint DeliveryCheckLastInputTick { get; set; }
-    internal long DeliveryCheckStartedTimestamp { get; set; }
+    internal Task<DictationField>? InitialFieldCheck { get; set; }
 
     /// <summary>Место этой записи в очереди доставки; задаётся при отпускании.</summary>
     internal TakeTurn? Turn { get; set; }

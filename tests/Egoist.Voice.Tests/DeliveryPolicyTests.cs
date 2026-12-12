@@ -124,6 +124,23 @@ public sealed class DeliveryPolicyTests
         Assert.False(clipboard.SnapshotRequested);
     }
 
+    [Theory]
+    [InlineData(true, DictationDeliveryStatus.SuppressedForSensitiveTarget)]
+    [InlineData(false, DictationDeliveryStatus.UnverifiedTarget)]
+    public async Task A_last_moment_protection_change_restores_the_original_clipboard(bool sensitive,
+        DictationDeliveryStatus expected)
+    {
+        var clipboard = new FakeRestorableClipboard();
+        var service = new DictationDeliveryService(clipboard, new FakeInsertion { Fail = true });
+        var field = new DictationField(FieldAccess.Writable, 123, [5, 6]);
+        var result = await service.DeliverToFieldAsync("Проверка", 42, field, () => true, CancellationToken.None,
+            _ => Task.FromResult(clipboard.Values.Count == 0 ? field :
+                field with { Access = sensitive ? FieldAccess.Sensitive : FieldAccess.Unknown }));
+        Assert.Equal(expected, result.Status);
+        Assert.Equal(1, clipboard.RestoreCalls);
+        Assert.True(clipboard.LastRestoreSucceeded);
+    }
+
     private sealed class FakeRestorableClipboard : IRestorableClipboardService
     {
         private readonly TaskCompletionSource<int> _restored =

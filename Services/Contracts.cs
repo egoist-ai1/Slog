@@ -177,6 +177,19 @@ public interface IRestorableClipboardService : IClipboardService
     Task<ClipboardSnapshot> CopyAsync(string text, bool captureSnapshot, CancellationToken cancellationToken);
     Task<bool> TryRestoreAsync(ClipboardSnapshot snapshot, CancellationToken cancellationToken);
 
+    // Одна попытка. Подготовка после чтения старого буфера может запретить запись, вернув null.
+    async Task<ClipboardSnapshot> CopyOnceAsync(Func<Task<string?>> prepare, bool captureSnapshot,
+        CancellationToken cancellationToken)
+    {
+        var text = await prepare().ConfigureAwait(false);
+        return text is null ? ClipboardSnapshot.None :
+            await CopyAsync(text, captureSnapshot, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Заменять разрешено только собственный текст, пока метка и номер буфера не изменились.
+    Task<bool> TryReplaceAsync(ClipboardSnapshot snapshot, string text, CancellationToken cancellationToken) =>
+        Task.FromResult(false);
+
     /// <summary>
     /// Проверяет, лежит ли в буфере обмена всё ещё указанный снимок диктовки (а не новое содержимое,
     /// которое пользователь успел скопировать через Ctrl+C). По умолчанию false (безопасный режим).

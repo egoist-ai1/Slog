@@ -195,11 +195,13 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         dispatcher.RunAsync(async () =>
         {
             var insertion = new RecordingInsertion();
-            await using var f = new WindowFixture(delivery: new(new NullClipboard(), insertion));
+            await using var f = new WindowFixture(delivery: new(new NullClipboard(), insertion),
+                inspect: (_, _, _) => Task.FromResult(new DictationField(FieldAccess.Writable, RuntimeId: [1])));
             await f.ReadyAsync();
             var take = new TakeContext(900, System.Diagnostics.Stopwatch.GetTimestamp(), f.Foreground, CancellationToken.None)
             {
-                InitialPasswordCheck = Task.FromResult(sensitive)
+                InitialFieldCheck = Task.FromResult(new DictationField(
+                    sensitive ? FieldAccess.Sensitive : FieldAccess.Writable, RuntimeId: [1]))
             };
             try
             {

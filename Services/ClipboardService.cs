@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Com = System.Runtime.InteropServices.ComTypes;
 using System.ComponentModel;
 using System.Windows.Threading;
 using Application = System.Windows.Application;
@@ -15,6 +16,8 @@ namespace Egoist.Voice.Services;
 public sealed record ClipboardSnapshot(IDataObject? Data, string SessionId, string OwnText)
 {
     public static ClipboardSnapshot None { get; } = new(null, string.Empty, string.Empty);
+    internal uint Sequence { get; init; }
+    internal bool IsCurrent => Sequence == 0 || Sequence == ClipboardService.GetClipboardSequenceNumber();
 }
 
 public sealed class ClipboardService : IRestorableClipboardService
@@ -44,22 +47,22 @@ public sealed class ClipboardService : IRestorableClipboardService
     public async Task CopyAsync(string text, CancellationToken cancellationToken) =>
         await CopyAsync(text, captureSnapshot: false, cancellationToken).ConfigureAwait(false);
 
-    public async Task<ClipboardSnapshot> CopyAsync(
+    public Task<ClipboardSnapshot> CopyAsync(
         string text,
         bool captureSnapshot,
+        CancellationToken cancellationToken) =>
+        WithRetriesAsync(() => CopyOnceAsync(() => Task.FromResult<string?>(text), captureSnapshot,
+            cancellationToken), cancellationToken);
+
+    internal static async Task<T> WithRetriesAsync<T>(Func<Task<T>> write,
         CancellationToken cancellationToken)
     {
-        var sessionId = Guid.NewGuid().ToString("N");
-        for (var attempt = 1; attempt <= Attempts; attempt++)
+        for (var attempt = 1; ; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var snapshot = await RunOnStaAsync(
-                    () => WriteWithMarker(text, sessionId, captureSnapshot),
-                    cancellationToken).ConfigureAwait(false);
-                AppLog.Write($"Transcript copied to clipboard, characters={text.Length}");
-                return snapshot;
+                return await write().ConfigureAwait(false);
             }
             catch (Exception exception) when (IsTransientClipboardFailure(exception, cancellationToken))
             {
@@ -70,8 +73,6 @@ public sealed class ClipboardService : IRestorableClipboardService
                 await Task.Delay(35 * attempt, cancellationToken).ConfigureAwait(false);
             }
         }
-
-        return ClipboardSnapshot.None;
     }
 
     /// <summary>
@@ -163,20 +164,66 @@ public sealed class ClipboardService : IRestorableClipboardService
         }
     }
 
-    private ClipboardSnapshot WriteWithMarker(string text, string sessionId, bool captureSnapshot)
+    public async Task<ClipboardSnapshot> CopyOnceAsync(Func<Task<string?>> prepare, bool captureSnapshot,
+        CancellationToken cancellationToken)
     {
         DataObject? previous = null;
+        var sequence = GetClipboardSequenceNumber();
         if (captureSnapshot)
         {
-            previous = TryConsumePreCapturedSnapshot(out var cached) ? cached : CaptureSnapshot();
+            previous = TryConsumePreCapturedSnapshot(out var cached) ? cached :
+                await RunOnStaAsync(() => CaptureSnapshot(), cancellationToken).ConfigureAwait(false);
         }
         else
         {
             ClearPreCapturedSnapshot();
         }
 
-        WriteNativeClipboard(text, sessionId);
-        return new ClipboardSnapshot(previous, sessionId, text);
+        // OLE может ждать владельца буфера. Проверяем поле после ожидания, в том числе при повторе.
+        var text = await prepare().ConfigureAwait(false);
+        if (text is null) return ClipboardSnapshot.None;
+        cancellationToken.ThrowIfCancellationRequested();
+        var sessionId = Guid.NewGuid().ToString("N");
+        using var owner = new ClipboardOwner();
+        var written = WriteNativeClipboard(owner.Handle, text, sessionId, sequence)
+            ?? throw new InvalidOperationException("Содержимое буфера обмена изменилось.");
+        // При CloseClipboard Windows может добавить производные текстовые форматы.
+        // Принимаем новый номер только вместе с собственной меткой под блокировкой.
+        if (written != GetClipboardSequenceNumber() && OpenClipboard(owner.Handle))
+        {
+            try
+            {
+                if (HasSessionMarker(sessionId)) written = GetClipboardSequenceNumber();
+            }
+            finally { CloseClipboard(); }
+        }
+        AppLog.Write($"Transcript copied to clipboard, characters={text.Length}");
+        return new ClipboardSnapshot(previous, sessionId, text) { Sequence = written };
+    }
+
+    // Только под OpenClipboard. Чужая запись с совпадающим текстом не считается нашей.
+    private static bool HasSessionMarker(string sessionId)
+    {
+        var format = RegisterClipboardFormat(SessionFormat);
+        var handle = format == 0 ? 0 : GetClipboardData(format);
+        if (handle == 0 || GlobalSize(handle) < (nuint)((sessionId.Length + 1) * sizeof(char))) return false;
+        var view = GlobalLock(handle);
+        if (view == 0) return false;
+        try
+        {
+            return Marshal.ReadInt16(view, sessionId.Length * sizeof(char)) == 0 &&
+                Marshal.PtrToStringUni(view, sessionId.Length) == sessionId;
+        }
+        finally { GlobalUnlock(handle); }
+    }
+
+    public Task<bool> TryReplaceAsync(ClipboardSnapshot snapshot, string text, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (snapshot.SessionId.Length == 0 || snapshot.Sequence == 0) return Task.FromResult(false);
+        using var owner = new ClipboardOwner();
+        return Task.FromResult(WriteNativeClipboard(owner.Handle, text, snapshot.SessionId, snapshot.Sequence,
+            requireMarker: true).HasValue);
     }
 
     private bool TryConsumePreCapturedSnapshot(out DataObject? data)
@@ -211,7 +258,7 @@ public sealed class ClipboardService : IRestorableClipboardService
     /// clipboard owner and dropping every dictation. A Win32-owned global-memory block is already
     /// durable after <see cref="SetClipboardData"/>, so it has no second flush phase to deadlock.
     /// </remarks>
-    private static void WriteNativeClipboard(string text, string sessionId)
+    private static uint? WriteNativeClipboard(nint owner, string text, string sessionId, uint sequence, bool requireMarker = false)
     {
         var textHandle = AllocateUnicodeClipboardData(text);
         var sessionHandle = AllocateUnicodeClipboardData(sessionId);
@@ -221,13 +268,15 @@ public sealed class ClipboardService : IRestorableClipboardService
 
         try
         {
-            if (!OpenClipboard(nint.Zero))
+            if (!OpenClipboard(owner))
             {
                 throw CreateClipboardException("OpenClipboard");
             }
 
             try
             {
+                if (sequence != GetClipboardSequenceNumber() || (requireMarker && !HasSessionMarker(sessionId)))
+                    return null;
                 if (!EmptyClipboard())
                 {
                     throw CreateClipboardException("EmptyClipboard");
@@ -248,6 +297,8 @@ public sealed class ClipboardService : IRestorableClipboardService
                 TrySetAdvisoryFormat(ExcludeMonitorFormat, ref excludeMonitorHandle);
                 TrySetAdvisoryFormat(CanIncludeInHistoryFormat, ref excludeHistoryHandle);
                 TrySetAdvisoryFormat(CanUploadToCloudFormat, ref excludeCloudHandle);
+                // Считываем номер до CloseClipboard, пока чужой процесс не может подменить текст.
+                return GetClipboardSequenceNumber();
             }
             finally
             {
@@ -398,41 +449,73 @@ public sealed class ClipboardService : IRestorableClipboardService
 
     private static bool Restore(ClipboardSnapshot snapshot)
     {
-        var current = Clipboard.GetDataObject();
-        if (current is null)
-        {
+        if (snapshot.Sequence == 0 || !snapshot.IsCurrent || snapshot.Data is not Com.IDataObject data)
             return false;
-        }
-
-        if (!IsStillOurs(current, snapshot))
+        // Материализуем сохранённые форматы до захвата. Внутри OpenClipboard нельзя
+        // обращаться к OLE: это может потребовать повторного открытия буфера.
+        var media = new Com.STGMEDIUM[PreservedFormats.Length];
+        var formats = new uint[media.Length];
+        var count = 0;
+        try
         {
-            AppLog.Write("Clipboard changed during dictation; user content preserved");
-            return false;
-        }
+            foreach (var name in PreservedFormats)
+            {
+                if (!snapshot.Data.GetDataPresent(name, autoConvert: false)) continue;
+                if (name == System.Windows.DataFormats.Text && formats[0] == CfUnicodeText) continue;
+                var id = System.Windows.DataFormats.GetDataFormat(name).Id;
+                var format = new Com.FORMATETC
+                {
+                    cfFormat = unchecked((short)id), dwAspect = Com.DVASPECT.DVASPECT_CONTENT, lindex = -1,
+                    tymed = name == System.Windows.DataFormats.Bitmap ? Com.TYMED.TYMED_GDI : Com.TYMED.TYMED_HGLOBAL
+                };
+                data.GetData(ref format, out media[count]);
+                formats[count++] = (uint)id;
+                ref var item = ref media[count - 1];
+                if (item.unionmember == 0 || item.tymed != format.tymed || item.pUnkForRelease is not null)
+                    return false;
+            }
 
-        // The same OLE flush that broke transcript delivery also breaks restoration after it has
-        // already made this process the owner. Keeping the materialized snapshot owned by this
-        // long-running tray process preserves every captured format without the failing flush.
-        Clipboard.SetDataObject(snapshot.Data!, copy: false);
-        return true;
+            using var owner = new ClipboardOwner();
+            if (!OpenClipboard(owner.Handle)) throw CreateClipboardException("OpenClipboard");
+            try
+            {
+                // Номер, метку и замену проверяем за один захват, в том числе для пустого отката.
+                if (!snapshot.IsCurrent || !HasSessionMarker(snapshot.SessionId)) return false;
+                if (!EmptyClipboard()) throw CreateClipboardException("EmptyClipboard");
+                var complete = true;
+                for (var i = 0; i < count; i++)
+                {
+                    if (SetClipboardData(formats[i], media[i].unionmember) == 0) complete = false;
+                    else media[i] = default; // Владение успешно передано Windows.
+                }
+                return complete;
+            }
+            finally { CloseClipboard(); }
+        }
+        finally
+        {
+            for (var i = 0; i < count; i++)
+                if (media[i].unionmember != 0) ReleaseStgMedium(ref media[i]);
+        }
     }
+
+    [DllImport("ole32.dll")]
+    private static extern void ReleaseStgMedium(ref Com.STGMEDIUM medium);
 
     /// <summary>
     /// Two independent checks. The private session format is the precise one, but custom formats do
     /// not always survive the OLE flush on every Windows build; comparing the text we wrote is the
-    /// fallback that always works. Either matching means the clipboard is still ours.
+    /// fallback if the marker is unavailable. A newer sequence or a different marker takes priority.
     /// </summary>
     private static bool IsStillOurs(IDataObject current, ClipboardSnapshot snapshot)
     {
+        if (!snapshot.IsCurrent) return false;
         try
         {
             if (current.GetDataPresent(SessionFormat))
             {
                 var raw = current.GetData(SessionFormat);
-                if (TryDecodeSessionMarker(raw) == snapshot.SessionId)
-                {
-                    return true;
-                }
+                if (TryDecodeSessionMarker(raw) is { } marker) return marker == snapshot.SessionId;
             }
         }
         catch (Exception exception)
@@ -520,7 +603,28 @@ public sealed class ClipboardService : IRestorableClipboardService
         };
 
     [DllImport("user32.dll")]
-    private static extern uint GetClipboardSequenceNumber();
+    internal static extern uint GetClipboardSequenceNumber();
+
+    // У каждой короткой операции свой HWND_MESSAGE. При совпадающем HWND (включая NULL)
+    // Windows может разрешить повторный захват уже открытого буфера. В простое окон нет.
+    private sealed class ClipboardOwner : IDisposable
+    {
+        public nint Handle { get; } = CreateWindowEx(0, "STATIC", "", 0, 0, 0, 0, 0, -3, 0, 0, 0);
+
+        public ClipboardOwner()
+        {
+            if (Handle == 0) throw CreateClipboardException("CreateWindowEx");
+        }
+
+        public void Dispose() => DestroyWindow(Handle);
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint CreateWindowEx(uint extendedStyle, string className, string name, uint style,
+        int x, int y, int width, int height, nint parent, nint menu, nint instance, nint parameter);
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyWindow(nint window);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -536,6 +640,12 @@ public sealed class ClipboardService : IRestorableClipboardService
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern nint SetClipboardData(uint format, nint memoryHandle);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetClipboardData(uint format);
+
+    [DllImport("kernel32.dll")]
+    private static extern nuint GlobalSize(nint memoryHandle);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint RegisterClipboardFormat(string format);

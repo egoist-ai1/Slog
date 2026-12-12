@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Windows.Automation;
 using Egoist.Voice.Core;
 using Egoist.Voice.Services;
@@ -9,115 +8,88 @@ public partial class MainWindow
 {
     // Ограничиваем число одновременных UIA-вызовов, но не блокируем все будущие диктовки,
     // если одно целевое окно зависло и ушло за бюджет.
-    private static int _inFlightPasswordChecks;
-    private const int MaxInFlightPasswordChecks = 4;
-    private static readonly TimeSpan PasswordCheckBudget = TimeSpan.FromMilliseconds(160);
+    private static readonly FieldProbeLimiter FieldChecks = new();
 
     private async Task<DictationDeliveryResult> DeliverTakeAsync(TakeContext take, string text, CancellationToken token)
     {
-        if (take.InitialPasswordCheck is { } initialCheck)
+        if (take.InitialFieldCheck is not { } initialCheck)
+            return await _delivery.DeliverAsync(text, take.TargetWindow, token);
+        var initial = await initialCheck.WaitAsync(token);
+        if (initial.Access == FieldAccess.Sensitive) return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
+        if (initial.Access == FieldAccess.Unknown) return new(DictationDeliveryStatus.UnverifiedTarget);
+        var active = _interactionHooks.CaptureForegroundTarget();
+        var focus = GetFocusedChildWindow(active);
+        var inspect = _interactionHooks.InspectField ?? InspectFieldAsync;
+        Task<DictationField> Confirm(CancellationToken ct)
         {
-            if (await initialCheck.WaitAsync(token))
-                return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
-            if (_interactionHooks.CaptureForegroundTarget() != take.TargetWindow)
-                return await _delivery.CopyWithoutInsertionAsync(text, take.TargetWindow, token);
-
-            // Переиспользуем параллельную проверку пароля (выполненную во время инференса) ТОЛЬКО если:
-            // 1) не прошло больше 300 мс, 2) пользователь не делал никакого ввода (Tab/клик) по GetLastInputInfo,
-            // 3) дочерний hwndFocus (если доступен) не изменился. Это исключает обход в Chromium/Electron/WPF/UWP.
-            var lastInputNow = TryGetLastInputTick(out var currentInputTick);
-            var canReusePreflight = take.DeliveryPasswordCheck is not null
-                && take.DeliveryCheckStartedTimestamp != 0
-                && System.Diagnostics.Stopwatch.GetElapsedTime(take.DeliveryCheckStartedTimestamp) < TimeSpan.FromMilliseconds(300)
-                && lastInputNow && currentInputTick == take.DeliveryCheckLastInputTick
-                && GetFocusedChildWindow(take.TargetWindow) == take.DeliveryFocusWindow;
-            var secondCheck = canReusePreflight
-                ? await take.DeliveryPasswordCheck!.WaitAsync(token)
-                : await CheckPasswordFieldAsync(take.TargetWindow, token);
-            if (secondCheck)
-                return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
-            if (_interactionHooks.CaptureForegroundTarget() != take.TargetWindow)
-                return await _delivery.CopyWithoutInsertionAsync(text, take.TargetWindow, token);
+            var window = _interactionHooks.CaptureForegroundTarget();
+            return inspect(window, GetFocusedChildWindow(window), ct);
         }
-        return await _delivery.DeliverAsync(text, take.TargetWindow, token);
+
+        bool StillFocused() => active == take.TargetWindow && _interactionHooks.CaptureForegroundTarget() == take.TargetWindow &&
+            GetFocusedChildWindow(take.TargetWindow) == focus;
+        // Подтверждение свежего UIA-элемента выполняется после подготовки буфера, перед каждой записью.
+        return await _delivery.DeliverToFieldAsync(text, take.TargetWindow, initial, StillFocused, token, Confirm);
     }
 
-    internal static bool TryGetLastInputTick(out uint tick)
+    private static nint GetFocusedChildWindow(nint targetWindow) => NativeLiveEditTarget.FocusForWindow(targetWindow);
+
+    internal static async Task<DictationField> InspectFieldAsync(nint targetWindow, nint focus, CancellationToken token)
     {
-        var info = new LastInputInfo { CbSize = (uint)Marshal.SizeOf<LastInputInfo>() };
-        if (GetLastInputInfo(ref info))
+        if (targetWindow == 0 || token.IsCancellationRequested || NativeMethods.GetForegroundWindow() != targetWindow)
+            return default;
+        var policy = PasteTargetPolicy.ResolveForWindow(targetWindow);
+        var native = NativeLiveEditTarget.InspectNativeField(focus);
+        if (native.Access == FieldAccess.Sensitive || policy.IsSensitive)
+            return new(FieldAccess.Sensitive);
+        bool MatchesFocus() => NativeMethods.GetForegroundWindow() == targetWindow &&
+            GetFocusedChildWindow(targetWindow) == focus;
+        if (native.Access != FieldAccess.Unknown) return MatchesFocus() ? native : default;
+        GameForegroundPolicy.GetWindowThreadProcessId(targetWindow, out var pid);
+        return await FieldChecks.RunAsync(pid, () =>
         {
-            tick = info.DwTime;
-            return true;
-        }
-        tick = 0;
-        return false;
+            if (token.IsCancellationRequested || NativeMethods.GetForegroundWindow() != targetWindow) return default;
+            var field = InspectAutomationField(() => AutomationElement.FocusedElement, focus, policy.Method);
+            if (field.Access == FieldAccess.Sensitive) return field;
+            return MatchesFocus() ? field : default;
+        }, token);
     }
 
-    internal static nint GetFocusedChildWindow(nint targetWindow)
+    internal static DictationField InspectAutomationField(Func<AutomationElement?> focused, nint focus, PasteMethod method)
     {
-        if (targetWindow == 0) return 0;
-        var threadId = GameForegroundPolicy.GetWindowThreadProcessId(targetWindow, out _);
-        if (threadId == 0) return 0;
-        var info = new GuiThreadInfo { CbSize = (uint)Marshal.SizeOf<GuiThreadInfo>() };
-        return GetGUIThreadInfo(threadId, ref info) ? info.HwndFocus : 0;
+        // Запрашиваем метаданные одним вызовом. Текст, выделение и имя поля не запрашиваем.
+        var request = new CacheRequest();
+        request.Add(AutomationElement.IsPasswordProperty);
+        request.Add(AutomationElement.IsEnabledProperty);
+        request.Add(AutomationElement.ControlTypeProperty);
+        request.Add(AutomationElement.ClassNameProperty);
+        request.Add(ValuePattern.IsReadOnlyProperty);
+        using var scope = request.Activate();
+        var element = focused();
+        var password = element?.GetCachedPropertyValue(AutomationElement.IsPasswordProperty, true);
+        if (password is true) return new(FieldAccess.Sensitive);
+        if (password is not false || element is null) return default;
+        var id = element.GetCachedPropertyValue(AutomationElement.RuntimeIdProperty, true) as int[];
+        if (id is not { Length: > 0 }) return default;
+        var writable = IsWritable(element, method);
+        // Edit сам по себе не доказывает однострочность, например WPF TextBox умеет оба режима.
+        var single = element.Cached.ControlType == ControlType.Edit &&
+            element.Cached.ClassName is "SearchBox" or "AutoSuggestBox" or "OmniboxViewViews";
+        return new(writable ? FieldAccess.Writable : FieldAccess.ReadOnly, focus, id, single);
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct LastInputInfo
+    private static bool IsWritable(AutomationElement element, PasteMethod method)
     {
-        public uint CbSize;
-        public uint DwTime;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct GuiThreadInfo
-    {
-        public uint CbSize;
-        public uint Flags;
-        public nint HwndActive;
-        public nint HwndFocus;
-        public nint HwndCapture;
-        public nint HwndMenuOwner;
-        public nint HwndMoveSize;
-        public nint HwndCaret;
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetLastInputInfo(ref LastInputInfo plii);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetGUIThreadInfo(uint idThread, ref GuiThreadInfo lpgui);
-
-    // UI Automation нужен только для проверки парольных полей. Текст и выделение не читаются.
-    private static async Task<bool> CheckPasswordFieldAsync(nint targetWindow, CancellationToken token)
-    {
-        if (NativeLiveEditTarget.IsPasswordField(targetWindow)) return true;
-        if (token.IsCancellationRequested || NativeMethods.GetForegroundWindow() != targetWindow) return false;
-        if (Interlocked.Increment(ref _inFlightPasswordChecks) > MaxInFlightPasswordChecks)
-        {
-            Interlocked.Decrement(ref _inFlightPasswordChecks);
+        if (!element.Cached.IsEnabled) return false;
+        // Терминал публикует буфер вывода только для чтения, ввод принимает по сочетанию клавиш.
+        if (method is PasteMethod.ControlShiftV or PasteMethod.ShiftInsert) return true;
+        var type = element.Cached.ControlType;
+        if (type != ControlType.Edit && type != ControlType.Document && type != ControlType.ComboBox)
             return false;
-        }
-
-        var query = Task.Run(() =>
-        {
-            try
-            {
-                return !token.IsCancellationRequested && NativeMethods.GetForegroundWindow() == targetWindow &&
-                    AutomationElement.FocusedElement?.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true) is true &&
-                    NativeMethods.GetForegroundWindow() == targetWindow;
-            }
-            catch (Exception) { return false; }
-            finally { Interlocked.Decrement(ref _inFlightPasswordChecks); }
-        });
-        try { return await query.WaitAsync(PasswordCheckBudget, token); }
-        catch (TimeoutException) { return false; }
+        if (element.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true) is bool readOnly)
+            return !readOnly;
+        return element.TryGetCurrentPattern(TextPattern.Pattern, out var provider) &&
+            provider is TextPattern pattern &&
+            pattern.DocumentRange.GetAttributeValue(TextPattern.IsReadOnlyAttribute) is false;
     }
 }

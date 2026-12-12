@@ -136,7 +136,7 @@ public partial class MainWindow : Window, IDisposable
             () => System.Windows.MessageBox.Show(
                 "Текущая диктовка будет отменена, а её аудиобуфер очищен. Сменить микрофон?",
                 "Смена микрофона", MessageBoxButton.YesNo, MessageBoxImage.Warning,
-                MessageBoxResult.No) == MessageBoxResult.Yes);
+                MessageBoxResult.No) == MessageBoxResult.Yes, InspectFieldAsync);
         InitializeComponent();
         _audioCapture = audioCapture;
         _captureOperations = new(audioCapture);

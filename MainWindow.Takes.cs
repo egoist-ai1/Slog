@@ -59,8 +59,8 @@ public partial class MainWindow
         {
             StartedUtc = DateTime.UtcNow
         };
-        if (_cancelKey is not null && take.TargetWindow != 0)
-            take.InitialPasswordCheck = CheckPasswordFieldAsync(take.TargetWindow, take.Token);
+        if (_interactionHooks.InspectField is { } inspect)
+            take.InitialFieldCheck = inspect(take.TargetWindow, GetFocusedChildWindow(take.TargetWindow), take.Token);
         _activeTakes.Add(take);
         _latestTake = take;
         return take.StartTask = StartTakeAsync(take);
@@ -247,14 +247,6 @@ public partial class MainWindow
             }
             if (OwnsCapsule(take)) SetProcessingState("Распознаю", null);
             await EnsureRecognitionReadyAsync(take);
-            if (_cancelKey is not null && take.TargetWindow != 0)
-            {
-                // Запускаем вторую проверку пароля параллельно с инференсом нейросети.
-                take.DeliveryFocusWindow = GetFocusedChildWindow(take.TargetWindow);
-                take.DeliveryCheckStartedTimestamp = Stopwatch.GetTimestamp();
-                take.DeliveryCheckLastInputTick = TryGetLastInputTick(out var inputTick) ? inputTick : 0;
-                take.DeliveryPasswordCheck = CheckPasswordFieldAsync(take.TargetWindow, cancellationToken);
-            }
             var progress = new Progress<ModelProgress>(value =>
             {
                 if (!cancellationToken.IsCancellationRequested && OwnsCapsule(take) &&
@@ -359,6 +351,10 @@ public partial class MainWindow
                 case DictationDeliveryStatus.SuppressedForSensitiveTarget:
                     sensitiveTarget = true;
                     if (owns) ShowError("Не вставляю в пароли");
+                    break;
+                case DictationDeliveryStatus.UnverifiedTarget:
+                    sensitiveTarget = true;
+                    if (owns) ShowError("Не удалось проверить поле");
                     break;
 
                 default:

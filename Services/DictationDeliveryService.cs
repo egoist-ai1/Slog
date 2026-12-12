@@ -7,7 +7,8 @@ public enum DictationDeliveryStatus
     ClipboardFailed,
 
     /// <summary>The target refuses injection by policy — a password manager or a secure prompt.</summary>
-    SuppressedForSensitiveTarget
+    SuppressedForSensitiveTarget,
+    UnverifiedTarget
 }
 
 public sealed record DictationDeliveryResult(
@@ -75,7 +76,7 @@ public sealed class DictationDeliveryService(
         CancellationToken cancellationToken)
     {
         var target = PasteTargetPolicy.ResolveForWindow(targetWindow);
-        if (target.IsSensitive)
+        if (target.IsSensitive || NativeLiveEditTarget.IsPasswordField(targetWindow))
         {
             AppLog.Write($"Live phrase suppressed for sensitive target: {target.ProcessName}");
             return new DictationDeliveryResult(
@@ -140,27 +141,26 @@ public sealed class DictationDeliveryService(
         }
     }
 
-    internal async Task<DictationDeliveryResult> CopyWithoutInsertionAsync(
-        string text, nint targetWindow, CancellationToken cancellationToken)
-    {
-        if (PasteTargetPolicy.ResolveForWindow(targetWindow).IsSensitive ||
-            NativeLiveEditTarget.IsPasswordField(targetWindow))
-            return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
-        try
-        {
-            await clipboard.CopyAsync(text, cancellationToken).ConfigureAwait(false);
-            return new(DictationDeliveryStatus.ClipboardFallback);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            AppLog.Write("Could not copy dictation after the target window changed");
-            return new(DictationDeliveryStatus.ClipboardFailed);
-        }
-    }
-
-    public async Task<DictationDeliveryResult> DeliverAsync(
+    public Task<DictationDeliveryResult> DeliverAsync(
         string text,
         nint targetWindow,
+        CancellationToken cancellationToken) =>
+        DeliverCoreAsync(text, targetWindow, null, null, null, cancellationToken);
+
+    internal Task<DictationDeliveryResult> DeliverToFieldAsync(string text, nint targetWindow,
+        DictationField initial, Func<bool> stillFocused, CancellationToken token,
+        Func<CancellationToken, Task<DictationField>> confirm)
+    {
+        token.ThrowIfCancellationRequested();
+        if (initial.Access == FieldAccess.Sensitive)
+            return Task.FromResult(new DictationDeliveryResult(DictationDeliveryStatus.SuppressedForSensitiveTarget));
+        if (initial.Access == FieldAccess.Unknown)
+            return Task.FromResult(new DictationDeliveryResult(DictationDeliveryStatus.UnverifiedTarget));
+        return DeliverCoreAsync(text, targetWindow, initial, stillFocused, confirm, token);
+    }
+
+    private async Task<DictationDeliveryResult> DeliverCoreAsync(string originalText, nint targetWindow,
+        DictationField? expected, Func<bool>? stillFocused, Func<CancellationToken, Task<DictationField>>? confirm,
         CancellationToken cancellationToken)
     {
         var target = PasteTargetPolicy.ResolveForWindow(targetWindow);
@@ -174,9 +174,82 @@ public sealed class DictationDeliveryService(
                 target.ProcessName);
         }
 
-        var restorable = RestoreClipboard ? clipboard as IRestorableClipboardService : null;
+        var restore = RestoreClipboard;
+        var restorable = restore || expected is not null ? clipboard as IRestorableClipboardService : null;
         var snapshot = ClipboardSnapshot.None;
         ClipboardSnapshot? inheritedOriginal = null;
+        var text = originalText;
+        var manual = expected?.Access == FieldAccess.ReadOnly;
+        var singleLine = false;
+        DictationDeliveryStatus? blocked = null;
+
+        async Task<DictationField> ConfirmAsync()
+        {
+            try { return await confirm!(cancellationToken).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                AppLog.Write("Field verification failed");
+                return default;
+            }
+        }
+
+        async Task<string?> PrepareWriteAsync()
+        {
+            if (expected is not { } field) return originalText;
+            var current = await ConfirmAsync().ConfigureAwait(false);
+            if (current.Access is FieldAccess.Sensitive or FieldAccess.Unknown)
+            {
+                blocked = current.Access == FieldAccess.Sensitive
+                    ? DictationDeliveryStatus.SuppressedForSensitiveTarget : DictationDeliveryStatus.UnverifiedTarget;
+                return null;
+            }
+            manual |= current.Access == FieldAccess.ReadOnly || !field.IsSameField(current) || stillFocused?.Invoke() == false;
+            singleLine = current.SingleLine;
+            text = manual ? originalText : current.PrepareText(originalText);
+            return text;
+        }
+
+        async Task<DictationDeliveryResult> RollbackAsync(FieldAccess access)
+        {
+            if (restorable is not null && snapshot.SessionId.Length > 0 && snapshot.IsCurrent)
+            {
+                // В отсутствие снимка очищаем только собственную помеченную диктовку.
+                var original = snapshot.Data is not null ? snapshot : snapshot with { Data = new System.Windows.DataObject() };
+                if (!await restorable.TryRestoreAsync(original, CancellationToken.None).ConfigureAwait(false))
+                    AppLog.Write("Clipboard rollback after a field change was not confirmed");
+            }
+            return new(access == FieldAccess.Sensitive
+                ? DictationDeliveryStatus.SuppressedForSensitiveTarget : DictationDeliveryStatus.UnverifiedTarget);
+        }
+
+        async Task<DictationDeliveryResult> ManualAsync(string? error = null)
+        {
+            async Task<DictationDeliveryResult> TryManualAsync()
+            {
+                // Отказ SendInput может означать переход в парольное поле. Повторная запись
+                // требует свежей проверки даже при сохранении идентификатора нашей сессии.
+                if (confirm is not null)
+                {
+                    var active = await ConfirmAsync().ConfigureAwait(false);
+                    if (active.Access is FieldAccess.Sensitive or FieldAccess.Unknown)
+                        return await RollbackAsync(active.Access).ConfigureAwait(false);
+                }
+                if (!snapshot.IsCurrent) return new(DictationDeliveryStatus.ClipboardFailed);
+                if (text != originalText && (restorable is null ||
+                    !await restorable.TryReplaceAsync(snapshot, originalText, cancellationToken).ConfigureAwait(false)))
+                    return new(DictationDeliveryStatus.ClipboardFailed);
+                return new(DictationDeliveryStatus.ClipboardFallback, error);
+            }
+            try
+            {
+                return await ClipboardService.WithRetriesAsync(TryManualAsync, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                AppLog.Write("Could not prepare manual clipboard fallback");
+                return new(DictationDeliveryStatus.ClipboardFailed);
+            }
+        }
 
         try
         {
@@ -195,22 +268,31 @@ public sealed class DictationDeliveryService(
 
                 // Наследуем снимок только если в буфере всё ещё лежит наша прошлая диктовка;
                 // если пользователь успел нажать Ctrl+C, снимаем его новый буфер как обычно.
-                if (pendingSnapshot is not null &&
+                if (restore && pendingSnapshot is not null &&
                     await restorable.IsSnapshotStillActiveAsync(pendingSnapshot, cancellationToken).ConfigureAwait(false))
                 {
                     inheritedOriginal = pendingSnapshot;
                 }
 
-                var captured = await restorable
-                    .CopyAsync(text, captureSnapshot: inheritedOriginal is null, cancellationToken)
-                    .ConfigureAwait(false);
+                var capture = restore && inheritedOriginal is null;
+                var captured = expected is null
+                    ? await restorable.CopyAsync(text, capture, cancellationToken).ConfigureAwait(false)
+                    : await ClipboardService.WithRetriesAsync(
+                        () => restorable.CopyOnceAsync(PrepareWriteAsync, capture, cancellationToken),
+                        cancellationToken).ConfigureAwait(false);
                 snapshot = inheritedOriginal is not null
                     ? captured with { Data = inheritedOriginal.Data }
                     : captured;
             }
             else
             {
-                await clipboard.CopyAsync(text, cancellationToken).ConfigureAwait(false);
+                if (await PrepareWriteAsync().ConfigureAwait(false) is not null)
+                    await clipboard.CopyAsync(text, cancellationToken).ConfigureAwait(false);
+            }
+            if (blocked is { } status)
+            {
+                if (inheritedOriginal is not null) ScheduleRestore(restorable, inheritedOriginal);
+                return new(status);
             }
         }
         catch (OperationCanceledException)
@@ -235,6 +317,23 @@ public sealed class DictationDeliveryService(
 
         try
         {
+            // Запись в буфер может ждать другое приложение. За это время фокус мог смениться.
+            cancellationToken.ThrowIfCancellationRequested();
+            if (expected is { } field && confirm is not null)
+            {
+                var final = await ConfirmAsync().ConfigureAwait(false);
+                if (final.Access is FieldAccess.Sensitive or FieldAccess.Unknown)
+                    return await RollbackAsync(final.Access).ConfigureAwait(false);
+                if (!snapshot.IsCurrent)
+                {
+                    AppLog.Write("Clipboard sequence changed before paste; input skipped");
+                    return new(DictationDeliveryStatus.ClipboardFailed);
+                }
+                if (final.Access == FieldAccess.ReadOnly || !field.IsSameField(final) || final.SingleLine != singleLine)
+                    return await ManualAsync().ConfigureAwait(false);
+            }
+            if (manual || stillFocused?.Invoke() == false)
+                return await ManualAsync().ConfigureAwait(false);
             await textInsertion.InsertAsync(text, targetWindow, cancellationToken).ConfigureAwait(false);
 
             // Restore runs detached. Waiting for it would add the settle delay to every dictation,
@@ -260,7 +359,7 @@ public sealed class DictationDeliveryService(
                 _restoreGeneration++;
             }
             AppLog.Write("Direct insertion failed; clipboard fallback is ready", exception);
-            return new DictationDeliveryResult(DictationDeliveryStatus.ClipboardFallback, exception.Message);
+            return await ManualAsync(exception.Message).ConfigureAwait(false);
         }
     }
 

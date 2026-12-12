@@ -44,14 +44,226 @@ public sealed class DictationDeliveryServiceTests
         Assert.Empty(insertion.Values);
     }
 
-    private sealed class FakeClipboard : IClipboardService
+    [Theory]
+    [InlineData(true, "Один два, три")]
+    [InlineData(false, "Один \r\n \n два\u2028, три")]
+    public async Task Only_confirmed_single_line_field_flattens_paragraphs(bool single, string expected)
+    {
+        var clipboard = new FakeClipboard();
+        var insertion = new FakeInsertion();
+        var service = new DictationDeliveryService(clipboard, insertion);
+        var field = new DictationField(FieldAccess.Writable, 7, SingleLine: single);
+        var result = await service.DeliverToFieldAsync("Один \r\n \n два\u2028, три", 42,
+            field, () => true, CancellationToken.None, _ => Task.FromResult(field));
+        Assert.Equal(DictationDeliveryStatus.Inserted, result.Status);
+        Assert.Equal(expected, Assert.Single(clipboard.Values));
+        Assert.Equal(expected, Assert.Single(insertion.Values));
+    }
+
+    [Fact]
+    public async Task Changed_child_or_virtual_field_and_read_only_targets_keep_original_for_manual_paste()
+    {
+        var original = new DictationField(FieldAccess.Writable, 7, [1, 2]);
+        foreach (var current in new[]
+        {
+            original with { Focus = 8 }, original with { RuntimeId = [1, 3] },
+            original with { Access = FieldAccess.ReadOnly }, original with { RuntimeId = null }
+        })
+        {
+            var clipboard = new FakeClipboard();
+            var insertion = new FakeInsertion();
+            var service = new DictationDeliveryService(clipboard, insertion);
+            var result = await service.DeliverToFieldAsync("А\nБ", 42, original,
+                () => true, CancellationToken.None, _ => Task.FromResult(current with { SingleLine = true }));
+            Assert.Equal(DictationDeliveryStatus.ClipboardFallback, result.Status);
+            Assert.Equal("А\nБ", Assert.Single(clipboard.Values));
+            Assert.Empty(insertion.Values);
+        }
+    }
+
+    [Fact]
+    public async Task No_paste_after_focus_changes_during_clipboard_write()
+    {
+        var active = true;
+        var clipboard = new FakeClipboard { Copied = () => active = false };
+        var insertion = new FakeInsertion();
+        var service = new DictationDeliveryService(clipboard, insertion);
+        var field = new DictationField(FieldAccess.Writable, 7, [3, 4]);
+        var result = await service.DeliverToFieldAsync("Текст", 42, field,
+            () => active, CancellationToken.None, _ => Task.FromResult(field with { RuntimeId = [3, 4] }));
+        Assert.Equal(DictationDeliveryStatus.ClipboardFallback, result.Status);
+        Assert.Equal("Текст", Assert.Single(clipboard.Values));
+        Assert.Empty(insertion.Values);
+    }
+
+    [Fact]
+    public async Task Busy_clipboard_rechecks_password_before_retry_even_for_manual_copy()
+    {
+        foreach (var manual in new[] { false, true })
+        {
+            var clipboard = new FakeClipboard { BusyOnce = true };
+            var insertion = new FakeInsertion();
+            var service = new DictationDeliveryService(clipboard, insertion);
+            var field = new DictationField(FieldAccess.Writable, 7, [1, 2]);
+            var current = manual ? field with { Access = FieldAccess.ReadOnly } : field;
+            var result = await service.DeliverToFieldAsync("Текст", 42, field, () => true,
+                CancellationToken.None, _ => Task.FromResult(clipboard.Attempts == 0
+                    ? current : field with { Access = FieldAccess.Sensitive }));
+            Assert.Equal(DictationDeliveryStatus.SuppressedForSensitiveTarget, result.Status);
+            Assert.Equal(1, clipboard.Attempts);
+            Assert.Empty(clipboard.Values);
+            Assert.Empty(insertion.Values);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Late_field_change_preserves_paragraphs_or_a_new_user_copy(bool userCopied, bool busy)
+    {
+        var clipboard = new FakeClipboard { UserCopied = userCopied, ReplacementBusyOnce = busy };
+        var insertion = new FakeInsertion();
+        var service = new DictationDeliveryService(clipboard, insertion) { RestoreClipboard = false };
+        var field = new DictationField(FieldAccess.Writable, 7, [1, 2], SingleLine: true);
+        var result = await service.DeliverToFieldAsync("А\nБ", 42, field, () => true,
+            CancellationToken.None, _ => Task.FromResult(clipboard.Attempts == 0
+                ? field : field with { RuntimeId = [1, 3], SingleLine = false }));
+        Assert.Equal(userCopied ? DictationDeliveryStatus.ClipboardFailed : DictationDeliveryStatus.ClipboardFallback,
+            result.Status);
+        Assert.Equal(userCopied ? "Другое" : "А\nБ", clipboard.Values.Last());
+        Assert.Empty(insertion.Values);
+    }
+
+    [Fact]
+    public async Task A_failed_insertion_cannot_republish_to_a_new_password_or_unknown_field()
+    {
+        foreach (var access in new[] { FieldAccess.Sensitive, FieldAccess.Unknown })
+        {
+            var field = new DictationField(FieldAccess.Writable, 7, [1, 2], SingleLine: true);
+            var current = field;
+            var clipboard = new FakeClipboard();
+            var insertion = new FakeInsertion { Fail = true, Inserting = () => current = field with { Access = access } };
+            var service = new DictationDeliveryService(clipboard, insertion);
+            var result = await service.DeliverToFieldAsync("А\nБ", 42, field, () => true,
+                CancellationToken.None, _ => Task.FromResult(current));
+            Assert.Equal(access == FieldAccess.Sensitive ? DictationDeliveryStatus.SuppressedForSensitiveTarget
+                : DictationDeliveryStatus.UnverifiedTarget, result.Status);
+            Assert.Equal("А Б", Assert.Single(clipboard.Values));
+            Assert.Equal(1, clipboard.Rollbacks);
+        }
+    }
+
+    [Fact]
+    public async Task Password_and_unverified_fields_never_touch_clipboard_or_input()
+    {
+        var clipboard = new FakeClipboard();
+        var insertion = new FakeInsertion();
+        var service = new DictationDeliveryService(clipboard, insertion);
+        var field = new DictationField(FieldAccess.Writable, 7);
+        foreach (var access in new[] { FieldAccess.Unknown, FieldAccess.Sensitive })
+        {
+            var blocked = field with { Access = access };
+            foreach (var (first, last) in new[] { (blocked, field), (field, blocked) })
+            {
+                var result = await service.DeliverToFieldAsync("Текст", 42,
+                    first, () => true, CancellationToken.None, _ => Task.FromResult(last));
+                Assert.Equal(access == FieldAccess.Unknown ? DictationDeliveryStatus.UnverifiedTarget
+                    : DictationDeliveryStatus.SuppressedForSensitiveTarget, result.Status);
+            }
+        }
+        Assert.Empty(clipboard.Values);
+        Assert.Empty(insertion.Values);
+    }
+
+    [Fact]
+    public async Task Stalled_provider_cannot_exhaust_slots_for_another_application()
+    {
+        var limiter = new FieldProbeLimiter();
+        using var unblock = new ManualResetEventSlim();
+        DictationField Slow()
+        {
+            unblock.Wait(TimeSpan.FromSeconds(5));
+            return new(FieldAccess.Writable, 1);
+        }
+        try
+        {
+            var a = limiter.RunAsync(1, Slow, CancellationToken.None);
+            var b = limiter.RunAsync(1, Slow, CancellationToken.None);
+            Assert.Equal(FieldAccess.Unknown, (await a).Access);
+            Assert.Equal(FieldAccess.Unknown, (await b).Access);
+            Assert.Equal(FieldAccess.Unknown, (await limiter.RunAsync(1, Slow, CancellationToken.None)).Access);
+            var other = await limiter.RunAsync(2, () => new(FieldAccess.Writable, 2), CancellationToken.None);
+            Assert.Equal(FieldAccess.Writable, other.Access);
+        }
+        finally { unblock.Set(); }
+    }
+
+    [Fact]
+    public void Hidden_windows_fields_expose_styles_without_reading_their_contents()
+    {
+        using var host = new System.Windows.Forms.Form();
+        using var field = new System.Windows.Forms.TextBox { Parent = host };
+        using var rich = new System.Windows.Forms.RichTextBox { Parent = host };
+        var single = NativeLiveEditTarget.InspectNativeField(field.Handle);
+        Assert.True(single.SingleLine);
+        Assert.Equal(FieldAccess.Writable, single.Access);
+        var handle = field.Handle;
+        var automation = MainWindow.InspectAutomationField(
+            () => System.Windows.Automation.AutomationElement.FromHandle(handle), handle, PasteMethod.ControlV);
+        Assert.Equal(FieldAccess.Writable, automation.Access);
+        Assert.NotEmpty(automation.RuntimeId!);
+        field.ReadOnly = true;
+        Assert.Equal(FieldAccess.ReadOnly, NativeLiveEditTarget.InspectNativeField(field.Handle).Access);
+        field.ReadOnly = false;
+        field.UseSystemPasswordChar = true;
+        Assert.Equal(FieldAccess.Sensitive, NativeLiveEditTarget.InspectNativeField(field.Handle).Access);
+        field.UseSystemPasswordChar = false;
+        field.Multiline = true;
+        Assert.False(NativeLiveEditTarget.InspectNativeField(field.Handle).SingleLine);
+        var multiline = NativeLiveEditTarget.InspectNativeField(rich.Handle);
+        Assert.False(multiline.SingleLine);
+        Assert.Equal(FieldAccess.Writable, multiline.Access);
+    }
+
+    private sealed class FakeClipboard : IRestorableClipboardService
     {
         public List<string> Values { get; } = [];
+        public Action? Copied { get; init; }
         public bool Fail { get; init; }
+        public bool UserCopied { get; init; }
+        public bool BusyOnce { get; init; }
+        public bool ReplacementBusyOnce { get; set; }
+        public int Attempts { get; private set; }
+        public async Task<ClipboardSnapshot> CopyAsync(string text, bool captureSnapshot, CancellationToken token)
+        {
+            await CopyAsync(text, token);
+            return new ClipboardSnapshot(null, "test", text);
+        }
+        public int Rollbacks { get; private set; }
+        public Task<bool> TryRestoreAsync(ClipboardSnapshot snapshot, CancellationToken token)
+        {
+            Rollbacks++;
+            return Task.FromResult(true);
+        }
+        public Task<bool> TryReplaceAsync(ClipboardSnapshot snapshot, string text, CancellationToken token)
+        {
+            if (ReplacementBusyOnce)
+            {
+                ReplacementBusyOnce = false;
+                throw new System.Runtime.InteropServices.ExternalException("busy");
+            }
+            if (UserCopied || snapshot.SessionId != "test" || snapshot.OwnText != Values.Last()) return Task.FromResult(false);
+            Values.Add(text);
+            return Task.FromResult(true);
+        }
         public Task CopyAsync(string text, CancellationToken cancellationToken)
         {
+            if (++Attempts == 1 && BusyOnce) throw new System.Runtime.InteropServices.ExternalException("busy");
             if (Fail) throw new InvalidOperationException("busy");
             Values.Add(text);
+            if (UserCopied) Values.Add("Другое");
+            Copied?.Invoke();
             return Task.CompletedTask;
         }
     }
@@ -60,8 +272,10 @@ public sealed class DictationDeliveryServiceTests
     {
         public List<string> Values { get; } = [];
         public bool Fail { get; init; }
+        public Action? Inserting { get; init; }
         public Task InsertAsync(string text, nint targetWindow, CancellationToken cancellationToken)
         {
+            Inserting?.Invoke();
             if (Fail) throw new InvalidOperationException("window lost");
             Values.Add(text);
             return Task.CompletedTask;

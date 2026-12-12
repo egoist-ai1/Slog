@@ -1253,6 +1253,9 @@ public partial class App : System.Windows.Application
                     $"Pipeline smoke window was not activated within 12 seconds: target=0x{target:X}, foreground=0x{NativeMethods.GetForegroundWindow():X}.");
             }
 
+            Task<DictationField> Inspect(CancellationToken token) => Egoist.Voice.MainWindow.InspectFieldAsync(
+                target, NativeLiveEditTarget.FocusForWindow(target), token);
+            var initial = await Inspect(CancellationToken.None);
             using var transcription = CreateTranscriptionService();
             var result = await transcription.TranscribeAsync(audioPath, null, CancellationToken.None);
             var text = TranscriptNormalizer.Normalize(result.Text);
@@ -1266,9 +1269,12 @@ public partial class App : System.Windows.Application
             textBox.Focus();
             Keyboard.Focus(textBox);
             await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Input);
-            await new ClipboardService().CopyAsync(text, CancellationToken.None);
-            await new TextInsertionService().InsertAsync(text, target, CancellationToken.None);
-            await Task.Delay(150);
+            var service = new DictationDeliveryService(new ClipboardService(), new TextInsertionService());
+            var delivery = await service.DeliverToFieldAsync(text, target, initial,
+                () => NativeMethods.GetForegroundWindow() == target, CancellationToken.None, Inspect);
+            if (delivery.Status != DictationDeliveryStatus.Inserted)
+                throw new InvalidOperationException($"Delivery {delivery.Status}, initial={initial.Access}.");
+            await Task.Delay(delivery.ClipboardRestoreScheduled ? 500 : 150);
 
             if (!string.Equals(textBox.Text, text, StringComparison.Ordinal))
             {
@@ -1278,6 +1284,7 @@ public partial class App : System.Windows.Application
             await File.WriteAllTextAsync(outputPath,
                 $"PASS{Environment.NewLine}" +
                 $"characters={text.Length}{Environment.NewLine}" +
+                $"restoreScheduled={delivery.ClipboardRestoreScheduled}{Environment.NewLine}" +
                 $"elapsed={result.Elapsed.TotalSeconds:0.00}s");
         }
         catch (Exception exception)

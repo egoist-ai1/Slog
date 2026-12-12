@@ -157,10 +157,31 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
         if (window == 0 || NativeMethods.GetForegroundWindow() != window) return false;
         var thread = GameForegroundPolicy.GetWindowThreadProcessId(window, out _);
         var focus = FocusForThread(thread);
-        if (focus == 0 || (GetWindowLong(focus, -16) & PasswordStyle) == 0) return false;
-        var name = new StringBuilder(16);
-        return GetClassName(focus, name, name.Capacity) != 0 &&
-            string.Equals(name.ToString(), "Edit", StringComparison.OrdinalIgnoreCase);
+        return focus != 0 && (GetWindowLong(focus, -16) & PasswordStyle) != 0 &&
+            InspectNativeField(focus).Access == FieldAccess.Sensitive;
+    }
+
+    internal static DictationField InspectNativeField(nint focus)
+    {
+        if (focus == 0) return default;
+        var name = new StringBuilder(128);
+        if (GetClassName(focus, name, name.Capacity) == 0) return default;
+        var kind = name.ToString().ToUpperInvariant();
+        // WinForms регистрирует подкласс вида WindowsForms10.EDIT.app.0.… .
+        const string prefix = "WINDOWSFORMS10.";
+        if (kind.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            var suffix = kind.IndexOf(".APP.", prefix.Length, StringComparison.Ordinal);
+            if (suffix > prefix.Length) kind = kind[prefix.Length..suffix];
+        }
+        if (kind is not ("EDIT" or "RICHEDIT50W" or "RICHEDITD2DPT" or "RICHEDIT20W" or "RICHEDIT60W"))
+            return default;
+        const int multiline = 0x0004;
+        var style = GetWindowLong(focus, -16);
+        if ((style & PasswordStyle) != 0) return new(FieldAccess.Sensitive, focus);
+        if ((style & WsChild) == 0) return default;
+        return new((style & UnsafeStyles) == 0 && IsWindowEnabled(focus) ? FieldAccess.Writable : FieldAccess.ReadOnly,
+            focus, SingleLine: (style & multiline) == 0);
     }
 
     internal LiveEditSession? Open()
@@ -217,6 +238,9 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
 
     private static bool CanWrite(nint handle) =>
         (GetWindowLong(handle, -16) & (UnsafeStyles | WsChild)) == WsChild;
+
+    internal static nint FocusForWindow(nint window) => window == 0
+        ? 0 : FocusForThread(GameForegroundPolicy.GetWindowThreadProcessId(window, out _));
 
     private static nint FocusForThread(uint id)
     {

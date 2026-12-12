@@ -120,36 +120,21 @@ public sealed class TextInsertionService : ITextInsertionService
         return SendInput((uint)inputs.Length, inputs, NativeInputSize) == inputs.Length;
     }
 
-    public async Task InsertAsync(string text, nint targetWindow, CancellationToken cancellationToken)
+    public Task InsertAsync(string text, nint targetWindow, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(text))
         {
-            return;
+            return Task.CompletedTask;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         var foreground = NativeMethods.GetForegroundWindow();
         AppLog.Write($"Text insertion requested: characters={text.Length}, target=0x{targetWindow:X}, foreground=0x{foreground:X}");
-        if (targetWindow != 0 && foreground != targetWindow)
-        {
-            if (!IsWindow(targetWindow) || IsIconic(targetWindow))
-            {
-                throw new InvalidOperationException(
-                    "Исходное поле больше не активно. Текст скопирован: нажмите Ctrl+V.");
-            }
-            var restored = NativeMethods.SetForegroundWindow(targetWindow);
-            AppLog.Write($"Foreground restore requested: success={restored}");
-
-            // Polled instead of a flat 80 ms sleep. The switch usually completes in one or two
-            // ticks, and paying the worst case on every dictation is 70 ms of pure waiting.
-            if (!await WaitForForegroundAsync(targetWindow, cancellationToken).ConfigureAwait(false))
-            {
-                throw new InvalidOperationException(
-                    "Исходное поле больше не активно. Текст скопирован: нажмите Ctrl+V.");
-            }
-        }
-
-        var effectiveTarget = targetWindow != 0 ? targetWindow : NativeMethods.GetForegroundWindow();
-        if (effectiveTarget != 0 && IsHigherIntegrityTarget(effectiveTarget))
+        var effectiveTarget = targetWindow != 0 ? targetWindow : foreground;
+        if (effectiveTarget == 0 || foreground != effectiveTarget)
+            throw new InvalidOperationException("Исходное поле больше не активно. Текст скопирован: нажмите Ctrl+V.");
+        var focus = NativeLiveEditTarget.FocusForWindow(effectiveTarget);
+        if (IsHigherIntegrityTarget(effectiveTarget))
         {
             AppLog.Write($"Target window has higher integrity (UIPI): target=0x{effectiveTarget:X}");
             throw new InvalidOperationException(DescribeInjectionFailure(effectiveTarget));
@@ -166,6 +151,11 @@ public sealed class TextInsertionService : ITextInsertionService
         // Sanitation and the paste chord go out as one SendInput block. As two calls, real user
         // input could interleave between them and land inside the chord.
         var inputs = BuildModifierRelease(method, targetLayout).Concat(BuildPasteInputs(method, targetLayout)).ToArray();
+        cancellationToken.ThrowIfCancellationRequested();
+        if (NativeLiveEditTarget.IsPasswordField(effectiveTarget) ||
+            NativeLiveEditTarget.FocusForWindow(effectiveTarget) != focus ||
+            NativeMethods.GetForegroundWindow() != effectiveTarget)
+            throw new InvalidOperationException("Поле ввода изменилось. Текст скопирован.");
         var sent = SendInput((uint)inputs.Length, inputs, NativeInputSize);
         if (sent != inputs.Length)
         {
@@ -174,6 +164,7 @@ public sealed class TextInsertionService : ITextInsertionService
             throw new Win32Exception(error, DescribeInjectionFailure(targetWindow));
         }
         AppLog.Write($"SendInput succeeded: events={sent}, method={method}");
+        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -351,23 +342,6 @@ public sealed class TextInsertionService : ITextInsertionService
         0xA5 or // Right Alt
         0x90;   // Num Lock
 
-    private const int ForegroundPollIntervalMs = 10;
-    private const int ForegroundPollTimeoutMs = 300;
-
-    private static async Task<bool> WaitForForegroundAsync(nint targetWindow, CancellationToken cancellationToken)
-    {
-        for (var waited = 0; waited < ForegroundPollTimeoutMs; waited += ForegroundPollIntervalMs)
-        {
-            if (NativeMethods.GetForegroundWindow() == targetWindow)
-            {
-                return true;
-            }
-            await Task.Delay(ForegroundPollIntervalMs, cancellationToken).ConfigureAwait(false);
-        }
-
-        return NativeMethods.GetForegroundWindow() == targetWindow;
-    }
-
     /// <summary>
     /// Built from virtual key codes, never from characters: sending the character 'v' resolves
     /// through the active layout and lands on a different physical key under Russian, AZERTY or
@@ -495,14 +469,6 @@ public sealed class TextInsertionService : ITextInsertionService
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int key);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsWindow(nint hWnd);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsIconic(nint hWnd);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint processId);
