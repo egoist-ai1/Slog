@@ -159,7 +159,7 @@ internal sealed class GigaAmV4Inference : IDisposable
         if (samples.Length < WindowSamples || IsAllZero(samples.Span))
             return (string.Empty, string.Empty);
 
-        // Обрезаем только избыточную внешнюю тишину ниже -56 dBFS сверх 200-мс подушки с обоих краёв:
+        // Обрезаем только избыточную внешнюю тишину ниже -56 dBFS сверх 160-мс подушки с обоих краёв:
         // ускоряет энкодер на записях с длинной паузой до/после речи без риска срезать тихие согласные.
         samples = TrimExcessOuterSilence(samples);
         if (samples.Length < WindowSamples)
@@ -227,7 +227,7 @@ internal sealed class GigaAmV4Inference : IDisposable
         return (raw, formatted);
     }
 
-    private const int OuterSilencePadSamples = 3_200; // 200 мс при 16 кГц
+    private const int OuterSilencePadSamples = 2_560; // 160 мс при 16 кГц
     private const int OuterSilenceMinTrimSamples = 3_200; // Сохраняем проверенную границу в 200 мс.
     private const float OuterSilenceAmplitudeThreshold = 0.0015f; // ~ -56 dBFS
 

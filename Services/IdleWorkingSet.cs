@@ -5,10 +5,10 @@ namespace Egoist.Voice.Services;
 internal static class IdleWorkingSet
 {
     // В простое (через 15 с без записи и при скрытом окне настроек) мягко возвращаем ОС холодные
-    // страницы весов ONNX и WPF (flags=0, без жёсткого лимита), снижая Working Set до ~155–175 МБ.
-    // При старте следующей диктовки Windows мгновенно отдаёт страницы обратно без перепрогрева модели.
-    private const long ReclaimThresholdBytes = 240_000_000;
-    private const int ResidentTargetBytes = 155_000_000;
+    // страницы весов ONNX и WPF. Это разовая подсказка, без выгрузки модели и жёсткого
+    // лимита. При следующей диктовке ОС вправе снова увеличить рабочий набор.
+    private const long ReclaimThresholdBytes = 192L * 1024 * 1024;
+    private const int ResidentTargetBytes = 110 * 1024 * 1024;
     private const uint HardMaximumEnabled = 0x4;
 
     internal static bool TryReduce()

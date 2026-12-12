@@ -78,7 +78,7 @@ public sealed class AudioCaptureService : IAudioCaptureService
 
     /// <summary>
     /// В простое (вне записи) можно отключить 50 Гц рассылку LevelChanged/TimbreChanged и проредить
-    /// замер шумового пола до 5 Гц, сохраняя полный pre-roll в кольце.
+    /// измерять шум на каждом пятнадцатом пакете, сохраняя полный pre-roll в кольце.
     /// </summary>
     internal bool EmitIdleLevels
     {
@@ -743,9 +743,9 @@ public sealed class AudioCaptureService : IAudioCaptureService
             format = _captureFormat;
             measureSpectrum = _buffer?.IsSessionActive == true;
             emitIdle = _emitIdleLevels;
-            // В простое девять из десяти пакетов нужны только для кольца. Остаёмся под
+            // В простое четырнадцать из пятнадцати пакетов нужны только для кольца. Остаёмся под
             // той же блокировкой, чтобы начало записи не вклинилось между проверкой и Append.
-            if (!measureSpectrum && !emitIdle && _idleMeasureCounter++ % 10 != 0)
+            if (!measureSpectrum && !emitIdle && _idleMeasureCounter++ % 15 != 0)
             {
                 _buffer?.Append(args.Buffer.AsSpan(0, args.BytesRecorded), timestamp, _lastIdleSilent);
                 return;
@@ -870,8 +870,8 @@ public sealed class AudioCaptureService : IAudioCaptureService
     {
         if (floor is not { } current) return levelDb;
         if (levelDb < current) return levelDb;
-        // Один шаг 5 Гц соответствует двум прежним шагам 10 Гц при постоянном уровне шума.
-        var alpha = sparseIdle ? 1 - 0.98 * 0.98 : 0.02;
+        // При постоянном шуме сохраняем скорость адаптации трёх шагов по 100 мс.
+        var alpha = sparseIdle ? 1 - 0.98 * 0.98 * 0.98 : 0.02;
         return sessionActive ? current : current + ((levelDb - current) * alpha);
     }
 
@@ -1490,6 +1490,7 @@ internal sealed class CaptureSessionBuffer
 
     // Даже после длинной паузы дожидаемся реальных пакетов WASAPI после отпускания.
     private const double PreReleaseSilenceDrainSeconds = 0.080;
+    private const double ConfirmedSpeechDrainSeconds = 0.060;
 
     /// <summary>Пауза после речи сокращает ожидание. Любой звук после отпускания отменяет сокращение.</summary>
     internal bool IsTailComplete(long releaseTimestamp, TimeSpan minimum, TimeSpan silence, TimeSpan maximum)
@@ -1503,6 +1504,8 @@ internal sealed class CaptureSessionBuffer
 
         long preReleaseSilent = 0;
         long postReleaseSilent = 0;
+        long speechTicks = 0;
+        var silentPackets = 0;
         var sawPreReleaseSpeech = false;
         var hadPostReleaseSpeech = false;
         foreach (var mark in _marks)
@@ -1521,6 +1524,7 @@ internal sealed class CaptureSessionBuffer
                 else if (mark.StartTimestamp >= _pressTimestamp)
                 {
                     sawPreReleaseSpeech = true;
+                    speechTicks += mark.EndTimestamp - mark.StartTimestamp;
                     preReleaseSilent = 0;
                 }
                 continue;
@@ -1529,6 +1533,7 @@ internal sealed class CaptureSessionBuffer
             {
                 // Пакет может пересекать момент отпускания. Не засчитываем его дважды.
                 postReleaseSilent += mark.EndTimestamp - Math.Max(mark.StartTimestamp, releaseTimestamp);
+                if (mark.StartTimestamp >= releaseTimestamp) silentPackets++;
                 if (sawPreReleaseSpeech && mark.StartTimestamp < releaseTimestamp)
                     preReleaseSilent += releaseTimestamp - mark.StartTimestamp;
             }
@@ -1543,10 +1548,14 @@ internal sealed class CaptureSessionBuffer
             return true;
         if (!sawPreReleaseSpeech || hadPostReleaseSpeech || preReleaseSilent == 0) return false;
 
-        var drain = Math.Min(minimum.TotalSeconds, PreReleaseSilenceDrainSeconds);
+        // Только подтверждённая речь и несколько реальных пакетов после отпускания.
+        // При щелчке или крупном буфере устройства остаётся прежний запас.
+        var confirmed = speechTicks / frequency >= ConfirmedSpeechDrainSeconds &&
+            preReleaseSilent / frequency >= 0.040 && silentPackets >= 3;
+        var drain = Math.Min(minimum.TotalSeconds, confirmed ? ConfirmedSpeechDrainSeconds : PreReleaseSilenceDrainSeconds);
         var quietSeconds = (preReleaseSilent + postReleaseSilent) / frequency;
         return elapsed >= drain && postReleaseSilent / frequency >= drain &&
-            quietSeconds >= Math.Max(minimum.TotalSeconds, silence.TotalSeconds);
+            quietSeconds >= (confirmed ? silence.TotalSeconds : Math.Max(minimum.TotalSeconds, silence.TotalSeconds));
     }
 
     private void BeginFrom(int initialCapacity, long fromOffset)

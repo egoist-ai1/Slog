@@ -8,10 +8,29 @@ namespace Egoist.Voice.Tests;
 public sealed class DictationPrecisionTests
 {
     [Fact]
+    public void Large_vocabulary_matches_sequential_order_even_after_cascading_replacements()
+    {
+        DictionaryTerm[] rules =
+        [
+            new(["длинный термин"], "бренд"),
+            new(["бренд"], "pro"),
+            new(["pro"], "X"),
+            new(null, "Q", Pattern: @"\bXX\b")
+        ];
+        var small = UserDictionary.FromTerms(rules);
+        var large = UserDictionary.FromTerms(rules.Concat(Enumerable.Range(0, 1800)
+            .Select(i => new DictionaryTerm(["заглушка" + i], "Z"))));
+        foreach (var text in new[] { "длинный термин и бренд", "это pro и XX", "бренд бренд бренд", "ничего" })
+            Assert.Equal(small.Apply(text), large.Apply(text));
+        Assert.Equal("Z", large.Apply("заглушка1799"));
+    }
+
+    [Fact]
     public void Idle_noise_estimate_preserves_rise_time_and_freezes_during_speech()
     {
         var first = AudioCaptureService.TrackFloor(-68, -55, false);
-        Assert.Equal(AudioCaptureService.TrackFloor(first, -55, false),
+        var second = AudioCaptureService.TrackFloor(first, -55, false);
+        Assert.Equal(AudioCaptureService.TrackFloor(second, -55, false),
             AudioCaptureService.TrackFloor(-68, -55, false, sparseIdle: true), 10);
         Assert.Equal(-68, AudioCaptureService.TrackFloor(-68, -15, true, sparseIdle: true));
         Assert.Equal(-72, AudioCaptureService.TrackFloor(-68, -72, false, sparseIdle: true));
@@ -49,13 +68,15 @@ public sealed class DictationPrecisionTests
     [Theory]
     [InlineData(0, 240, false)]
     [InlineData(0, 260, true)]
-    [InlineData(100, 140, false)]
-    [InlineData(100, 160, true)]
-    [InlineData(160, 80, false)]
-    [InlineData(160, 100, true)]
-    [InlineData(180, 60, false)]
-    [InlineData(180, 80, true)]
-    [InlineData(220, 80, true)]
+    [InlineData(20, 200, false)]
+    [InlineData(40, 160, true)]
+    [InlineData(100, 80, false)]
+    [InlineData(100, 100, true)]
+    [InlineData(120, 60, false)]
+    [InlineData(120, 80, true)]
+    [InlineData(180, 40, false)]
+    [InlineData(180, 60, true)]
+    [InlineData(220, 60, true)]
     public void Tail_counts_actual_silence_on_both_sides_of_release(int before, int after, bool expected) =>
         Assert.Equal(expected, TailComplete(before, after));
 
@@ -95,11 +116,29 @@ public sealed class DictationPrecisionTests
     [Fact]
     public void Tail_does_not_count_idle_audio_or_cut_a_resumed_word()
     {
+        Assert.False(TailComplete(0, 240, speech: false));
+        Assert.True(TailComplete(0, 260, speech: false));
         Assert.False(TailComplete(200, 100, speech: false));
         Assert.False(TailComplete(200, 100, resume: true));
         Assert.False(TailComplete(200, 240, resume: true));
         Assert.True(TailComplete(200, 260, resume: true));
         Assert.False(TailComplete(200, 260, resume: true, lastSoundMs: 100));
+        Assert.False(TailComplete(200, 880, resume: true, lastSoundMs: 880));
+        Assert.True(TailComplete(200, 900, resume: true, lastSoundMs: 900));
+    }
+
+    [Fact]
+    public void A_single_delayed_packet_is_not_a_confirmed_end_of_speech()
+    {
+        var format = WaveFormat.CreateIeeeFloatWaveFormat(16_000, 1);
+        var buffer = new CaptureSessionBuffer(format.AverageBytesPerSecond * 2, 4, format);
+        var time = 10 * Stopwatch.Frequency;
+        buffer.Begin(4096, time, TimeSpan.Zero);
+        buffer.Append(new byte[320 * 4], time += Stopwatch.Frequency / 50, silent: false);
+        var release = time;
+        buffer.Append(new byte[3200 * 4], time += Stopwatch.Frequency / 5, silent: true);
+        Assert.False(buffer.IsTailComplete(release, AudioCaptureService.ReleaseTailMinimum,
+            AudioCaptureService.ReleaseTailSilence, AudioCaptureService.ReleaseTailMaximum));
     }
 
     private static bool TailComplete(int before, int after, bool speech = true, bool resume = false, int lastSoundMs = 20)

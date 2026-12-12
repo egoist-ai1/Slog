@@ -141,12 +141,12 @@ public sealed class SlogUpgradeRegressionTests
         for (var i = 0; i < 12; i++) { t += chunkTicks; buffer.Append(silenceBytes, t, silent: true); }
         var release = t;
 
-        // 60 мс после отпускания: меньше 80 мс дренажа -> ещё не готово.
-        for (var i = 0; i < 3; i++) { t += chunkTicks; buffer.Append(silenceBytes, t, silent: true); }
+        // Двух коротких пакетов недостаточно даже при длинной паузе.
+        for (var i = 0; i < 2; i++) { t += chunkTicks; buffer.Append(silenceBytes, t, silent: true); }
         Assert.False(buffer.IsTailComplete(release, AudioCaptureService.ReleaseTailMinimum,
             AudioCaptureService.ReleaseTailSilence, AudioCaptureService.ReleaseTailMaximum));
 
-        // 80 мс тишины после отпускания при 240 мс предрелизной тишины -> завершается сразу (-170 мс!).
+        // Третий пакет подтверждает 60 мс тишины после отпускания.
         t += chunkTicks;
         buffer.Append(silenceBytes, t, silent: true);
         Assert.True(buffer.IsTailComplete(release, AudioCaptureService.ReleaseTailMinimum,
@@ -154,7 +154,7 @@ public sealed class SlogUpgradeRegressionTests
     }
 
     [Fact]
-    public void Outer_silence_trimmer_keeps_200ms_padding_and_drops_excess_silence()
+    public void Outer_silence_trimmer_keeps_160ms_padding_and_drops_excess_silence()
     {
         // 1 с тишины + 0.5 с речи + 1 с тишины = 2.5 с (40 000 сэмплов)
         var samples = new float[40_000];
@@ -162,11 +162,11 @@ public sealed class SlogUpgradeRegressionTests
 
         var trimmed = GigaAmV4Inference.TrimExcessOuterSilence(samples);
 
-        // Должно остаться ~0.9 с (0.2 с + 0.5 с + 0.2 с = 14 400 сэмплов)
-        Assert.InRange(trimmed.Length, 14_300, 14_500);
+        // Должно остаться ~0,82 с (0,16 с + 0,5 с + 0,16 с).
+        Assert.InRange(trimmed.Length, 13_100, 13_140);
         Assert.True(System.Runtime.InteropServices.MemoryMarshal.TryGetArray(trimmed, out var slice));
         Assert.Same(samples, slice.Array);
-        Assert.Equal(12_800, slice.Offset);
+        Assert.Equal(13_440, slice.Offset);
     }
 
     [Fact]
@@ -206,6 +206,21 @@ public sealed class SlogUpgradeRegressionTests
     [InlineData("я был в опере", "Я был в Opera.", "я был в опере")]
     [InlineData("на ноде ошибка", "На Node ошибка.", "на ноде ошибка")]
     [InlineData("с ламой гуляли", "С Llama гуляли.", "с ламой гуляли")]
+    [InlineData("открой /тайпскрипт/папка", "Открой /TypeScript/папка", "открой /тайпскрипт/папка")]
+    [InlineData("пиши @докер", "Пиши @Docker", "пиши @докер")]
+    [InlineData("тайпскрипт_модуль", "TypeScript_модуль", "тайпскрипт_модуль")]
+    [InlineData("открой тайпскрипт", "Открой /TypeScript/config", "открой тайпскрипт")]
+    [InlineData("открой гит хаб", "Открой user@GitHub", "открой гит хаб")]
+    [InlineData("открой .тайпскрипт", "Открой .TypeScript", "открой .тайпскрипт")]
+    [InlineData("докер", "Docker#", "докер")]
+    [InlineData("докер", "Docker+", "докер")]
+    [InlineData("докер", "Docker.io", "докер")]
+    [InlineData("параметр --докер", "Параметр --Docker", "параметр --докер")]
+    [InlineData("открой https://example.test?докер", "Открой https://example.test?Docker", "открой https://example.test?докер")]
+    [InlineData("urn:докер", "urn:Docker", "urn:докер")]
+    [InlineData("https://example.test?(докер)", "https://example.test?(Docker)", "https://example.test?(докер)")]
+    [InlineData("докер?x", "Docker?x", "докер?x")]
+    [InlineData("проверь «докер»!", "Проверь «Docker»!", "проверь «Docker»!")]
     [InlineData("обычная русская фраза без латиницы", "Обычная русская фраза без латиницы.", "обычная русская фраза без латиницы")]
     public void Acoustic_latin_corroborator_restores_phonetically_matched_latin_and_blocks_homophones(
         string composed, string secondary, string expected) =>
