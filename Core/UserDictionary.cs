@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -221,66 +222,40 @@ public sealed partial class UserDictionary
             return text;
         }
 
-        var candidates = CollectCandidateIndices(text);
-        if (candidates.Count == 0)
+        // Один бит на правило сохраняет порядок приоритетов без HashSet и повторных сортировок.
+        var words = (_terms.Count + 63) / 64;
+        Span<ulong> pending = words <= 128 ? stackalloc ulong[words] : new ulong[words];
+        pending.Clear();
+        foreach (var index in _unindexedTerms)
+            pending[index >> 6] |= 1UL << (index & 63);
+        AddCandidates(text, -1, pending);
+        for (var block = 0; block < words; block++)
         {
-            return text;
-        }
-
-        for (var i = 0; i < candidates.Count; i++)
-        {
-            var termIndex = candidates[i];
-            var updated = ApplyTerm(text, _terms[termIndex], profile);
-            if (!ReferenceEquals(updated, text))
+            while (pending[block] != 0)
             {
+                var termIndex = (block << 6) + BitOperations.TrailingZeroCount(pending[block]);
+                pending[block] &= pending[block] - 1;
+                var updated = ApplyTerm(text, _terms[termIndex], profile);
+                if (updated == text) continue;
                 text = updated;
-                // Замена могла внести новые биграммы — додобавляем более поздние правила.
-                AddLaterCandidates(text, termIndex, candidates);
+                AddCandidates(text, termIndex, pending);
             }
         }
         return text;
     }
 
-    private List<int> CollectCandidateIndices(string text)
+    private void AddCandidates(string text, int afterIndex, Span<ulong> pending)
     {
-        var seen = new HashSet<int>();
-        if (_unindexedTerms.Length > 0)
-        {
-            foreach (var index in _unindexedTerms) seen.Add(index);
-        }
-        for (var i = 0; i + 1 < text.Length; i++)
-        {
-            if (_byBigram!.TryGetValue(MakeBigramKey(text[i], text[i + 1]), out var bucket))
-            {
-                foreach (var index in bucket) seen.Add(index);
-            }
-        }
-        if (seen.Count == 0) return [];
-        var list = new List<int>(seen);
-        list.Sort();
-        return list;
-    }
-
-    private void AddLaterCandidates(string text, int afterIndex, List<int> candidates)
-    {
-        var added = false;
         for (var i = 0; i + 1 < text.Length; i++)
         {
             if (_byBigram!.TryGetValue(MakeBigramKey(text[i], text[i + 1]), out var bucket))
             {
                 foreach (var index in bucket)
                 {
-                    if (index > afterIndex && !candidates.Contains(index))
-                    {
-                        candidates.Add(index);
-                        added = true;
-                    }
+                    if (index > afterIndex)
+                        pending[index >> 6] |= 1UL << (index & 63);
                 }
             }
-        }
-        if (added)
-        {
-            candidates.Sort();
         }
     }
 

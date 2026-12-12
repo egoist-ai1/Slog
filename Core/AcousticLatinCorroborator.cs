@@ -98,7 +98,8 @@ internal static class AcousticLatinCorroborator
                 var pWord = composed.AsSpan(pTok.Start, pTok.Length);
                 var sWord = secondaryAudioTranscript.AsSpan(sTok.Start, sTok.Length);
 
-                if (IsPureCyrillic(pWord) && IsSafeLatinCandidate(sWord) &&
+                if (IsStandalone(composed, pTok) && IsStandalone(secondaryAudioTranscript, sTok) &&
+                    IsPureCyrillic(pWord) && IsSafeLatinCandidate(sWord) &&
                     pWord.Length >= 3 && sWord.Length >= 3 &&
                     !IsAmbiguous(pWord, sWord) &&
                     MatchesWordOrRussianStem(pWord, sWord))
@@ -118,7 +119,7 @@ internal static class AcousticLatinCorroborator
                 var p1 = primaryTokens[i];
                 var p2 = primaryTokens[i + 1];
                 var gap = composed.AsSpan(p1.Start + p1.Length, p2.Start - (p1.Start + p1.Length));
-                if (IsSimpleSpaceOrHyphen(gap))
+                if (IsStandalone(composed, p1) && IsStandalone(composed, p2) && IsSimpleSpaceOrHyphen(gap))
                 {
                     var w1 = composed.AsSpan(p1.Start, p1.Length);
                     var w2 = composed.AsSpan(p2.Start, p2.Length);
@@ -128,7 +129,7 @@ internal static class AcousticLatinCorroborator
                         var sTok = secondaryTokens[sIdx];
                         var sWord = secondaryAudioTranscript.AsSpan(sTok.Start, sTok.Length);
                         var joined = string.Concat(w1, w2);
-                        if (IsSafeLatinCandidate(sWord) && sWord.Length >= 4 &&
+                        if (IsStandalone(secondaryAudioTranscript, sTok) && IsSafeLatinCandidate(sWord) && sWord.Length >= 4 &&
                             !IsAmbiguous(joined.AsSpan(), sWord) &&
                             MatchesWordOrRussianStem(joined.AsSpan(), sWord))
                         {
@@ -174,6 +175,27 @@ internal static class AcousticLatinCorroborator
             }
         }
         return foundIndex >= 0;
+    }
+
+    private static bool IsStandalone(string text, WordSpan word)
+    {
+        // Фонетическое сходство не даёт права менять путь, адрес или идентификатор.
+        var end = word.Start + word.Length;
+        var start = word.Start;
+        while (start > 0 && text[start - 1] is '«' or '“' or '„' or '"' or '(' or '…') start--;
+        if (start > 0 && !char.IsWhiteSpace(text[start - 1]))
+        {
+            var prefix = text.AsSpan(0, start);
+            // Многоточие после пробела — пунктуация. Одиночная точка может быть частью имени файла.
+            if (!prefix.EndsWith("...") || (prefix.Length > 3 && !char.IsWhiteSpace(prefix[^4]))) return false;
+        }
+        // Проверяем до ближайшего пробела, чтобы не заменить часть query, домена или ключа.
+        while (end < text.Length && !char.IsWhiteSpace(text[end]))
+        {
+            if (text[end++] is not ('.' or ',' or ':' or ';' or '!' or '?' or '»' or '”' or '“' or '"' or ')' or '…'))
+                return false;
+        }
+        return true;
     }
 
     private static bool IsSimpleSpaceOrHyphen(ReadOnlySpan<char> gap)
@@ -301,23 +323,12 @@ internal static class AcousticLatinCorroborator
 
     private static bool IsSafeLatinCandidate(ReadOnlySpan<char> word)
     {
-        var letters = 0;
+        // Названия с цифрами и символами требуют точного словарного совпадения.
+        // Фонетический ключ может отбросить часть адреса, знак или номер версии.
+        if (word.Length < 3) return false;
         foreach (var ch in word)
-        {
-            if (ch is >= 'A' and <= 'Z' or >= 'a' and <= 'z')
-            {
-                letters++;
-            }
-            else if (ch is >= '0' and <= '9' or '.' or '+' or '#' or '-')
-            {
-                continue;
-            }
-            else
-            {
-                return false;
-            }
-        }
-        return letters >= 3 && (word[0] is >= 'A' and <= 'Z' or >= 'a' and <= 'z');
+            if (!char.IsAsciiLetter(ch)) return false;
+        return true;
     }
 
     private static int[] AlignByPhonetics(

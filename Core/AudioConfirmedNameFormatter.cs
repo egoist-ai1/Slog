@@ -218,13 +218,13 @@ internal static class AudioConfirmedNameFormatter
         {
             if ((term.Profiles & EntityProfile.General) == 0 || term.Pattern is not null || !term.WholeWord ||
                 AmbiguousCanonicalNames.Contains(term.Written) || NonNameCanonicalPhrases.Contains(term.Written) ||
-                !IsLatinName(term.Written))
+                (!IsLatinName(term.Written) && !IsTechnicalName(term.Written)))
             {
                 continue;
             }
             foreach (var alias in (term.Spoken ?? []).Append(term.Written))
             {
-                if (!IsWordPhrase(alias) || AmbiguousAliases.Contains(Normalize(alias)))
+                if ((!IsWordPhrase(alias) && !IsTechnicalName(alias)) || AmbiguousAliases.Contains(Normalize(alias)))
                 {
                     continue;
                 }
@@ -241,6 +241,33 @@ internal static class AudioConfirmedNameFormatter
             .ToDictionary(group => group.Key,
                 group => group.OrderByDescending(rule => rule.Keys.Length)
                     .ThenByDescending(rule => string.Join(' ', rule.Keys).Length).ToArray(), StringComparer.Ordinal);
+    }
+
+    // Только целые имена из каталога. Другие точки, дроби, версии и пути
+    // по-прежнему останавливают сопоставление всей фразы.
+    private static bool IsTechnicalName(ReadOnlySpan<char> text) => text.Length switch
+    {
+        2 => text.Equals("C#", StringComparison.OrdinalIgnoreCase),
+        3 => text.Equals("C++", StringComparison.OrdinalIgnoreCase),
+        4 => text.Equals(".NET", StringComparison.OrdinalIgnoreCase),
+        5 => text.Equals("CI/CD", StringComparison.OrdinalIgnoreCase),
+        _ => false
+    };
+
+    private static int TechnicalNameLength(string text, int offset)
+    {
+        if (text[offset] is not ('C' or 'c' or '.') || (offset > 0 &&
+            !char.IsWhiteSpace(text[offset - 1]) && text[offset - 1] is not ('«' or '"' or '“' or '„'))) return 0;
+        var span = text.AsSpan(offset);
+        for (var length = Math.Min(span.Length, 5); length >= 2; length--)
+        {
+            if (!IsTechnicalName(span[..length])) continue;
+            if (length == span.Length || char.IsWhiteSpace(span[length]) ||
+                span[length] is ',' or '!' or '?' or ';' or ':' or '»' or '"' or '”' or '“') return length;
+            if (span[length] == '.' && (length + 1 == span.Length || char.IsWhiteSpace(span[length + 1])))
+                return length;
+        }
+        return 0;
     }
 
     private static bool IsLatinName(string text) =>
@@ -321,6 +348,14 @@ internal static class AudioConfirmedNameFormatter
         var offset = 0;
         while (offset < text.Length)
         {
+            var technical = TechnicalNameLength(text, offset);
+            if (technical > 0)
+            {
+                if (tokens.Count == MaximumTokens) return false;
+                tokens.Add(new Token(offset, technical, Normalize(text.Substring(offset, technical))));
+                offset += technical;
+                continue;
+            }
             if (!Rune.TryGetRuneAt(text, offset, out var rune))
             {
                 return false;
@@ -329,7 +364,7 @@ internal static class AudioConfirmedNameFormatter
             {
                 if (rune.Value is '\r' or '\n' ||
                     (!Rune.IsWhiteSpace(rune) && rune.Value is not (',' or '.' or '!' or '?' or ';' or ':' or
-                        '—' or '–' or '-' or '\'' or '"' or '«' or '»' or '“' or '”')) ||
+                        '—' or '–' or '-' or '\'' or '"' or '«' or '»' or '“' or '”' or '„')) ||
                     IsJoinedSyntax(text, offset, rune))
                 {
                     return false;
