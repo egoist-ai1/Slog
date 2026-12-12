@@ -204,6 +204,39 @@ public sealed class DictationDeliveryServiceTests
     }
 
     [Fact]
+    public async Task Cancelled_initial_probes_hold_their_slots_until_the_provider_returns()
+    {
+        var limiter = new FieldProbeLimiter();
+        using var cancel = new CancellationTokenSource();
+        using var resume = new ManualResetEventSlim();
+        var calls = 0;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        DictationField Slow()
+        {
+            if (Interlocked.Increment(ref calls) == 1) entered.TrySetResult();
+            resume.Wait(TimeSpan.FromSeconds(4));
+            exited.TrySetResult();
+            return new(FieldAccess.Writable, 10);
+        }
+        try
+        {
+            var pending = limiter.RunAsync(1, Slow, cancel.Token, FieldProbeStage.Initial, _ => ValueTask.FromResult(true));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+            var other = limiter.RunAsync(1, Slow, CancellationToken.None, FieldProbeStage.Initial, _ => ValueTask.FromResult(true));
+            var denied = await limiter.RunAsync(1, () => new(FieldAccess.Writable, 3),
+                CancellationToken.None, FieldProbeStage.Initial);
+            Assert.Equal(FieldAccess.Unknown, denied.Access);
+            resume.Set();
+            await exited.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(FieldAccess.Writable, (await other).Access);
+        }
+        finally { resume.Set(); }
+    }
+
+    [Fact]
     public async Task Stalled_provider_cannot_exhaust_slots_for_another_application()
     {
         var limiter = new FieldProbeLimiter();
@@ -275,6 +308,7 @@ public sealed class DictationDeliveryServiceTests
         var automation = MainWindow.InspectAutomationField(
             () => System.Windows.Automation.AutomationElement.FromHandle(handle), handle, PasteMethod.ControlV);
         Assert.Equal(FieldAccess.Writable, automation.Access);
+        Assert.Equal((uint)Environment.ProcessId, automation.ProviderProcess);
         Assert.NotEmpty(automation.RuntimeId!);
         field.ReadOnly = true;
         Assert.Equal(FieldAccess.ReadOnly, NativeLiveEditTarget.InspectNativeField(field.Handle).Access);

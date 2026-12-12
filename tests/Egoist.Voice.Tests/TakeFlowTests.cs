@@ -183,7 +183,13 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
 
     private sealed class NullClipboard : IClipboardService
     {
-        public Task CopyAsync(string text, CancellationToken cancellationToken) => Task.CompletedTask;
+        internal int Copies { get; private set; }
+
+        public Task CopyAsync(string text, CancellationToken cancellationToken)
+        {
+            Copies++;
+            return Task.CompletedTask;
+        }
     }
 
     [Theory]
@@ -196,7 +202,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         {
             var insertion = new RecordingInsertion();
             await using var f = new WindowFixture(delivery: new(new NullClipboard(), insertion),
-                inspect: (_, _, _) => Task.FromResult(new DictationField(FieldAccess.Writable, RuntimeId: [1])));
+                inspect: (_, _, _, _) => Task.FromResult(new DictationField(FieldAccess.Writable, RuntimeId: [1])));
             await f.ReadyAsync();
             var take = new TakeContext(900, System.Diagnostics.Stopwatch.GetTimestamp(), f.Foreground, CancellationToken.None)
             {
@@ -218,6 +224,160 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
             }
             finally { take.Dispose(); }
         });
+
+    [DllImport("user32.dll")]
+    private static extern void NotifyWinEvent(uint eventId, nint window, int objectId, int childId);
+
+    private static System.Windows.Interop.HwndSource HiddenFieldWindow() =>
+        new(new System.Windows.Interop.HwndSourceParameters
+        {
+            WindowStyle = unchecked((int)0x80000000), Width = 1, Height = 1
+        });
+
+    [Fact]
+    public Task Windows_focus_change_is_observed_without_activating_a_window() => dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        uint? input = 42;
+        using var watch = new FieldFocusWatch(pid, source.Handle, () => input);
+        var field = new DictationField(FieldAccess.Writable, RuntimeId: [1]) { ProviderProcess = pid };
+        Assert.True(watch.Available);
+        Assert.True(await watch.ConfirmDelayedAsync(field));
+        Assert.False(await watch.ConfirmDelayedAsync(field with { ProviderProcess = pid + 1 }));
+        _ = System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeAsync(
+            () => input = 43, System.Windows.Threading.DispatcherPriority.Input);
+        Assert.False(await watch.ConfirmDelayedAsync(field));
+        input = 42;
+        // Синтетическое уведомление от своего скрытого HWND. Фокус и ввод не меняются.
+        NotifyWinEvent(0x8005, source.Handle, -4, 0);
+        Assert.False(await watch.ConfirmDelayedAsync(field));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Cold_field_after_switch_inserts_the_first_take_once_only_if_focus_stayed(bool changed) =>
+        dispatcher.RunAsync(async () =>
+    {
+        var insertion = new RecordingInsertion();
+        var clipboard = new NullClipboard();
+        var probes = new FieldProbeLimiter();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        Task<DictationField>? initial = null;
+        var stages = new ConcurrentQueue<FieldProbeStage>();
+        var focusedId = 2;
+        var process = (uint)Environment.ProcessId;
+        using var source = HiddenFieldWindow();
+        using var watch = new FieldFocusWatch(process, source.Handle, () => 123);
+        Assert.True(watch.Available);
+        await using var f = new WindowFixture(
+            configure: capture => capture.ReturnSpeech = true,
+            delivery: new DictationDeliveryService(clipboard, insertion) { RestoreClipboard = false },
+            inspect: (_, _, token, stage) =>
+            {
+                stages.Enqueue(stage);
+                var result = probes.RunAsync(process, () =>
+                {
+                    if (stage == FieldProbeStage.Initial)
+                    {
+                        started.TrySetResult();
+                        if (!resume.Wait(TimeSpan.FromSeconds(3), token)) return default;
+                    }
+                    return new DictationField(FieldAccess.Writable, RuntimeId: [4, focusedId]) { ProviderProcess = process };
+                }, token, stage, watch.ConfirmDelayedAsync);
+                if (stage == FieldProbeStage.Initial) initial = result;
+                return result;
+            });
+        await f.ReadyAsync();
+        f.Transcription.SampleHandler = (_, _) => Task.FromResult("первая фраза");
+        f.Foreground = 222;
+        f.Press(PushToTalkSource.Keyboard);
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await Task.Delay(300);
+            Assert.True(f.Window.IsRecording);
+            Assert.False(initial!.IsCompleted);
+            Assert.Equal(0, clipboard.Copies);
+            if (changed)
+            {
+                focusedId = 3;
+                NotifyWinEvent(0x8005, source.Handle, -4, 0);
+            }
+        }
+        finally { resume.Set(); }
+        await initial!;
+        await f.ReleaseAsync(PushToTalkSource.Keyboard);
+
+        if (changed)
+        {
+            Assert.Equal(0, clipboard.Copies);
+            Assert.Empty(insertion.Inserted);
+            Assert.Equal([FieldProbeStage.Initial], stages.ToArray());
+            return;
+        }
+        Assert.Equal(("первая фраза", (nint)222), Assert.Single(insertion.Inserted));
+        Assert.Equal(1, clipboard.Copies);
+        Assert.Equal([FieldProbeStage.Initial, FieldProbeStage.Confirmation, FieldProbeStage.Confirmation],
+            stages.ToArray());
+    });
+
+    [Theory]
+    [InlineData("late", 0)]
+    [InlineData("late-dispatch", 0)]
+    [InlineData("unknown", 0)]
+    [InlineData("sensitive", 0)]
+    [InlineData("different-element", 1)]
+    [InlineData("cancel", 0)]
+    public Task Capture_never_rebinds_to_another_field_in_the_same_window(string scenario, int copies) =>
+        dispatcher.RunAsync(async () =>
+    {
+        var clipboard = new NullClipboard();
+        var insertion = new RecordingInsertion();
+        var first = new TaskCompletionSource<DictationField>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var original = new DictationField(FieldAccess.Writable, RuntimeId: [5, 1]);
+        var other = original with { RuntimeId = [5, 2] };
+        CancellationToken initialToken = default;
+        var lookups = 0;
+        await using var f = new WindowFixture(
+            configure: capture => capture.ReturnSpeech = true,
+            delivery: new DictationDeliveryService(clipboard, insertion) { RestoreClipboard = false },
+            inspect: (_, _, token, stage) =>
+            {
+                lookups++;
+                if (stage == FieldProbeStage.Initial) initialToken = token;
+                return stage == FieldProbeStage.Initial ? first.Task : Task.FromResult(other);
+            });
+        await f.ReadyAsync();
+        f.Transcription.SampleHandler = (_, _) => Task.FromResult("тест");
+        f.Press(PushToTalkSource.Keyboard);
+        await WaitUntil(() => f.Window.IsRecording);
+        if (scenario is "late" or "cancel")
+        {
+            var finish = scenario == "late" ? f.ReleaseAsync(PushToTalkSource.Keyboard) : f.CancelAsync();
+            Assert.True(initialToken.IsCancellationRequested);
+            first.SetResult(other);
+            await finish;
+        }
+        else
+        {
+            first.SetResult(scenario switch
+            {
+                "sensitive" => new DictationField(FieldAccess.Sensitive),
+                "unknown" => default,
+                // Сообщение об отпускании могло задержаться в очереди диспетчера.
+                "late-dispatch" => other with { ObservedAt = long.MaxValue },
+                _ => original
+            });
+            await f.ReleaseAsync(PushToTalkSource.Keyboard);
+        }
+        Assert.Empty(insertion.Inserted);
+        Assert.Equal(copies, clipboard.Copies);
+        if (copies == 0) Assert.Equal(1, lookups);
+        if (scenario != "cancel") Assert.Equal(1, f.Transcription.SampleCalls);
+    });
 
     [Fact]
     public Task New_recording_starts_while_previous_is_recognizing_and_inserts_in_order_to_own_windows() =>

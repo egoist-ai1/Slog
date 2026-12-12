@@ -16,14 +16,16 @@ public partial class MainWindow
             return await _delivery.DeliverAsync(text, take.TargetWindow, token);
         var initial = await initialCheck.WaitAsync(token);
         if (initial.Access == FieldAccess.Sensitive) return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
-        if (initial.Access == FieldAccess.Unknown) return new(DictationDeliveryStatus.UnverifiedTarget);
+        if (initial.Access == FieldAccess.Unknown ||
+            (take.ReleaseTimestamp != 0 && initial.ObservedAt > take.ReleaseTimestamp))
+            return new(DictationDeliveryStatus.UnverifiedTarget);
         var active = _interactionHooks.CaptureForegroundTarget();
         var focus = GetFocusedChildWindow(active);
         var inspect = _interactionHooks.InspectField ?? InspectFieldAsync;
         Task<DictationField> Confirm(CancellationToken ct)
         {
             var window = _interactionHooks.CaptureForegroundTarget();
-            return inspect(window, GetFocusedChildWindow(window), ct);
+            return inspect(window, GetFocusedChildWindow(window), ct, FieldProbeStage.Confirmation);
         }
 
         bool StillFocused() => active == take.TargetWindow && _interactionHooks.CaptureForegroundTarget() == take.TargetWindow &&
@@ -34,10 +36,15 @@ public partial class MainWindow
 
     private static nint GetFocusedChildWindow(nint targetWindow) => NativeLiveEditTarget.FocusForWindow(targetWindow);
 
-    internal static async Task<DictationField> InspectFieldAsync(nint targetWindow, nint focus, CancellationToken token)
+    internal static async Task<DictationField> InspectFieldAsync(nint targetWindow, nint focus, CancellationToken token,
+        FieldProbeStage stage = FieldProbeStage.Confirmation)
     {
         if (targetWindow == 0 || token.IsCancellationRequested || NativeMethods.GetForegroundWindow() != targetWindow)
             return default;
+        // Разрешение политики процесса может занять время после переключения окна.
+        // Изменения фокуса в этот промежуток также делают поздний снимок ненадёжным.
+        GameForegroundPolicy.GetWindowThreadProcessId(targetWindow, out var pid);
+        using var watch = stage == FieldProbeStage.Initial ? new FieldFocusWatch(pid, targetWindow) : null;
         var policy = PasteTargetPolicy.ResolveForWindow(targetWindow);
         var native = NativeLiveEditTarget.InspectNativeField(focus);
         if (native.Access == FieldAccess.Sensitive || policy.IsSensitive)
@@ -45,20 +52,21 @@ public partial class MainWindow
         bool MatchesFocus() => NativeMethods.GetForegroundWindow() == targetWindow &&
             GetFocusedChildWindow(targetWindow) == focus;
         if (native.Access != FieldAccess.Unknown) return MatchesFocus() ? native : default;
-        GameForegroundPolicy.GetWindowThreadProcessId(targetWindow, out var pid);
         return await FieldChecks.RunAsync(pid, () =>
         {
-            if (token.IsCancellationRequested || NativeMethods.GetForegroundWindow() != targetWindow) return default;
+            if (token.IsCancellationRequested || !MatchesFocus()) return default;
             var field = InspectAutomationField(() => AutomationElement.FocusedElement, focus, policy.Method);
             if (field.Access == FieldAccess.Sensitive) return field;
             return MatchesFocus() ? field : default;
-        }, token);
+        }, token, stage, watch?.Available == true ? watch.ConfirmDelayedAsync : null)
+            .ConfigureAwait(stage == FieldProbeStage.Initial);
     }
 
     internal static DictationField InspectAutomationField(Func<AutomationElement?> focused, nint focus, PasteMethod method)
     {
         // Запрашиваем метаданные одним вызовом. Текст, выделение и имя поля не запрашиваем.
         var request = new CacheRequest();
+        request.Add(AutomationElement.ProcessIdProperty);
         request.Add(AutomationElement.IsPasswordProperty);
         request.Add(AutomationElement.IsEnabledProperty);
         request.Add(AutomationElement.ControlTypeProperty);
@@ -75,7 +83,10 @@ public partial class MainWindow
         // Edit сам по себе не доказывает однострочность, например WPF TextBox умеет оба режима.
         var single = element.Cached.ControlType == ControlType.Edit &&
             element.Cached.ClassName is "SearchBox" or "AutoSuggestBox" or "OmniboxViewViews";
-        return new(writable ? FieldAccess.Writable : FieldAccess.ReadOnly, focus, id, single);
+        return new(writable ? FieldAccess.Writable : FieldAccess.ReadOnly, focus, id, single)
+        {
+            ProviderProcess = (uint)element.Cached.ProcessId
+        };
     }
 
     private static bool IsWritable(AutomationElement element, PasteMethod method)

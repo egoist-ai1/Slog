@@ -387,13 +387,12 @@ public sealed class MousePushToTalkService : IDisposable
     /// <summary>Было ли за окно настоящее действие пользователя (мышь или клавиатура).</summary>
     private static bool HadRealInputSince(long windowStartTick, long nowTick)
     {
-        var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
-        if (!GetLastInputInfo(ref info))
+        if (NativeMethods.LastInputTick() is not { } lastInput)
         {
             return true; // не знаем — прежнее поведение: считаем подозрительным
         }
 
-        var ageMs = unchecked((uint)Environment.TickCount - info.Time);
+        var ageMs = unchecked((uint)Environment.TickCount - lastInput);
         return nowTick - ageMs >= windowStartTick;
     }
 
@@ -698,13 +697,6 @@ public sealed class MousePushToTalkService : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct LastInputInfo
-    {
-        public uint Size;
-        public uint Time;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     private struct NativeMessage
     {
         public nint Window;
@@ -764,11 +756,6 @@ public sealed class MousePushToTalkService : IDisposable
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool KillTimer(nint window, nuint timerId);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetLastInputInfo(ref LastInputInfo info);
-
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

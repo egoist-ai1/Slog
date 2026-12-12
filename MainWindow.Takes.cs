@@ -60,7 +60,8 @@ public partial class MainWindow
             StartedUtc = DateTime.UtcNow
         };
         if (_interactionHooks.InspectField is { } inspect)
-            take.InitialFieldCheck = inspect(take.TargetWindow, GetFocusedChildWindow(take.TargetWindow), take.Token);
+            take.InitialFieldCheck = inspect(take.TargetWindow, GetFocusedChildWindow(take.TargetWindow),
+                take.InitialProbeToken, FieldProbeStage.Initial);
         _activeTakes.Add(take);
         _latestTake = take;
         return take.StartTask = StartTakeAsync(take);
@@ -175,7 +176,7 @@ public partial class MainWindow
     {
         var take = _latestTake;
         if (take is null || (!_isRecording && !_isStartingCapture)) return Task.CompletedTask;
-        if (take.ReleaseTimestamp == 0) take.ReleaseTimestamp = releaseTimestamp;
+        take.Release(releaseTimestamp);
         return take.StopTask ??= FinishPendingRecordingAsync(take);
     }
 

@@ -455,7 +455,7 @@ internal sealed class WindowFixture:IAsyncDisposable
     internal nint Foreground {get;set;}=1234;
     internal int ForegroundReads {get;private set;}
     internal WindowFixture(Action<ControlledCapture>? configure = null, bool paused = false, bool? initialReducedMotion = null,
-        DictationDeliveryService? delivery = null, Func<nint, nint, CancellationToken, Task<DictationField>>? inspect = null)
+        DictationDeliveryService? delivery = null, FieldInspector? inspect = null)
     {
         configure?.Invoke(Capture);
         _root=Path.Combine(Environment.GetEnvironmentVariable("EGOIST_VOICE_TEST_ROOT")??Path.GetTempPath(),"voice-window-tests",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(_root);

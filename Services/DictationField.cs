@@ -1,35 +1,75 @@
+using System.Diagnostics;
+
 namespace Egoist.Voice.Services;
 
 internal enum FieldAccess { Unknown, Sensitive, ReadOnly, Writable }
+internal enum FieldProbeStage { Confirmation, Initial }
 
 // Зависший провайдер не должен занять все рабочие потоки. После тайм-аута
 // слот остаётся за вызовом до его фактического завершения.
 internal sealed class FieldProbeLimiter
 {
+    private static readonly TimeSpan NormalBudget = TimeSpan.FromMilliseconds(160);
+    private static readonly TimeSpan ColdStartBudget = TimeSpan.FromSeconds(1);
     private readonly Dictionary<uint, int> _inFlight = [];
 
-    internal async Task<DictationField> RunAsync(uint process, Func<DictationField> inspect, CancellationToken token)
+    internal async Task<DictationField> RunAsync(uint process, Func<DictationField> inspect, CancellationToken token,
+        FieldProbeStage stage = FieldProbeStage.Confirmation, Func<DictationField, ValueTask<bool>>? confirmDelayed = null)
     {
         token.ThrowIfCancellationRequested();
+        var started = Stopwatch.GetTimestamp();
+        var initial = stage == FieldProbeStage.Initial;
         lock (_inFlight)
         {
             var count = _inFlight.GetValueOrDefault(process);
-            if (process == 0 || count >= 2 || _inFlight.Values.Sum() >= 4) return default;
+            if (process == 0 || count >= 2 || _inFlight.Values.Sum() >= 4)
+            {
+                AppLog.Write($"Field probe unavailable: stage={stage}, reason=capacity");
+                return default;
+            }
             _inFlight[process] = count + 1;
         }
 
         var query = Task.Run(() =>
         {
-            try { return inspect(); }
-            catch (Exception) { return default; }
+            try
+            {
+                // Дополнительное время даём ответу уже запущенного провайдера. Нельзя
+                // заново искать поле через секунду, когда в том же окне мог смениться чат.
+                if (token.IsCancellationRequested || Stopwatch.GetElapsedTime(started) > NormalBudget)
+                    return default;
+                var field = inspect();
+                return initial ? field with { ObservedAt = Stopwatch.GetTimestamp() } : field;
+            }
+            catch (Exception)
+            {
+                AppLog.Write($"Field probe unavailable: stage={stage}, reason=provider");
+                return default;
+            }
             finally
             {
                 lock (_inFlight)
                     if (--_inFlight[process] == 0) _inFlight.Remove(process);
             }
         });
-        try { return await query.WaitAsync(TimeSpan.FromMilliseconds(160), token).ConfigureAwait(false); }
-        catch (TimeoutException) { return default; }
+        var watch = initial && confirmDelayed is not null;
+        try
+        {
+            var field = await query.WaitAsync(watch ? ColdStartBudget : NormalBudget, token).ConfigureAwait(watch);
+            if (initial && field.Access is FieldAccess.Writable or FieldAccess.ReadOnly &&
+                Stopwatch.GetElapsedTime(started, field.ObservedAt) > NormalBudget &&
+                (confirmDelayed is null || !await confirmDelayed(field)))
+            {
+                AppLog.Write("Field probe unavailable: stage=Initial, reason=focus-unconfirmed");
+                return default;
+            }
+            return field;
+        }
+        catch (TimeoutException)
+        {
+            AppLog.Write($"Field probe unavailable: stage={stage}, reason=timeout");
+            return default;
+        }
     }
 }
 
@@ -38,6 +78,9 @@ internal readonly record struct DictationField(
     FieldAccess Access, nint Focus = 0, int[]? RuntimeId = null, bool SingleLine = false,
     bool NativeMultiline = false, bool DigitsOnly = false)
 {
+    internal long ObservedAt { get; init; }
+    internal uint ProviderProcess { get; init; }
+
     internal bool Accepts(string text) => !DigitsOnly ||
         (text.Length > 0 && !text.AsSpan().ContainsAnyExceptInRange('0', '9'));
 

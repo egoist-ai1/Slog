@@ -2,6 +2,9 @@ using Egoist.Voice.Services;
 
 namespace Egoist.Voice;
 
+internal delegate Task<DictationField> FieldInspector(
+    nint window, nint focus, CancellationToken token, FieldProbeStage stage);
+
 // Internal test seam: production captures the foreground target at intent and owns the cancel hook.
 // Tests supply inert callbacks, so exercising the real window never observes global input.
 internal sealed record MainWindowInteractionHooks(
@@ -9,4 +12,4 @@ internal sealed record MainWindowInteractionHooks(
     Action ArmCancel,
     Action DisarmCancel,
     Func<bool> ConfirmDeviceSwitch,
-    Func<nint, nint, CancellationToken, Task<DictationField>>? InspectField = null);
+    FieldInspector? InspectField = null);

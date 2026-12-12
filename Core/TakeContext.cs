@@ -29,6 +29,7 @@ internal enum TakePhase
 internal sealed class TakeContext
 {
     private readonly CancellationTokenSource _cancellation;
+    private CancellationTokenSource? _initialProbe;
     private int _disposed;
 
     internal TakeContext(long id, long pressTimestamp, nint targetWindow, CancellationToken lifetime)
@@ -63,6 +64,20 @@ internal sealed class TakeContext
     internal Task? StopTask { get; set; }
 
     internal Task<DictationField>? InitialFieldCheck { get; set; }
+
+    internal CancellationToken InitialProbeToken =>
+        (_initialProbe ??= CancellationTokenSource.CreateLinkedTokenSource(Token)).Token;
+
+    internal void Release(long timestamp)
+    {
+        if (ReleaseTimestamp != 0) return;
+        ReleaseTimestamp = timestamp;
+        // Остановить отложенный запрос, не отменяя распознавание самой фразы.
+        if (InitialFieldCheck is not { IsCompleted: false }) return;
+        InitialFieldCheck = Task.FromResult(default(DictationField));
+        _initialProbe?.Cancel();
+        AppLog.Write("Field probe unavailable: stage=Initial, reason=released");
+    }
 
     /// <summary>Место этой записи в очереди доставки; задаётся при отпускании.</summary>
     internal TakeTurn? Turn { get; set; }
@@ -100,7 +115,9 @@ internal sealed class TakeContext
 
     internal void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) _cancellation.Dispose();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _initialProbe?.Dispose();
+        _cancellation.Dispose();
     }
 }
 
