@@ -32,6 +32,30 @@ public sealed class QuietSpeechNormalizerTests
     }
 
     [Fact]
+    public void Long_quiet_phrase_leaves_headroom_for_accents_without_clipping()
+    {
+        var signal = Tone(-30, 32_000);
+        signal[9000] = 0.12f;
+        var result = QuietSpeechNormalizer.Apply(signal);
+        Assert.InRange(20 * Math.Log10(result[1]), -14.01, -13.99);
+        Assert.InRange(result[9000], 0.74f, 0.77f);
+        Assert.Equal(0.12f, signal[9000]);
+    }
+
+    [Fact]
+    public void Quiet_level_changes_smoothly_and_never_exceeds_the_gain_limit()
+    {
+        var previous = -6d;
+        for (var frames = 20; frames <= 51; frames++)
+        {
+            var peak = PeakDb(QuietSpeechNormalizer.Apply(Tone(-30, 320 * frames)));
+            Assert.InRange(peak - previous, -0.3, 0.001);
+            previous = peak;
+        }
+        Assert.InRange(PeakDb(QuietSpeechNormalizer.Apply(Tone(-62, 32_000))), -32.01, -31.99);
+    }
+
+    [Fact]
     public void GainIsCapped()
     {
         var result = QuietSpeechNormalizer.Apply(Tone(-60));

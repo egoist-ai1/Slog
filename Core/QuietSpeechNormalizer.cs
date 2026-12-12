@@ -13,6 +13,7 @@ public static class QuietSpeechNormalizer
     /// <summary>Обычная речь владельца даёт пик около −14 dBFS; ниже −24 запись считается тихой.</summary>
     public const double QuietPeakThresholdDb = -24;
     public const double TargetPeakDb = -6;
+    private const double PhrasePeakDb = -14;
     public const double MaximumGainDb = 30;
     /// <summary>Ниже этого пика в записи только шум: усиливать нечего.</summary>
     public const double NoisePeakDb = -70;
@@ -30,7 +31,12 @@ public static class QuietSpeechNormalizer
         var peakDb = 20 * Math.Log10(peak);
         if (peakDb >= QuietPeakThresholdDb || peakDb < NoisePeakDb) return samples;
 
-        var gainDb = Math.Min(TargetPeakDb - peakDb, MaximumGainDb);
+        // Для короткого слова сохраняем прежний подъём. По мере накопления
+        // 20–50 окон даём акцентам запас над 98-м перцентилем. Вся фраза
+        // усиливается одним коэффициентом, без скачка на границе длительности.
+        var weight = Math.Clamp((samples.Length - 6_400) / 9_600d, 0d, 1d);
+        var target = TargetPeakDb + (PhrasePeakDb - TargetPeakDb) * weight;
+        var gainDb = Math.Min(target - peakDb, MaximumGainDb);
         var gain = (float)Math.Pow(10, gainDb / 20);
         var result = new float[samples.Length];
         ScaleAndClamp(samples, result, gain);
