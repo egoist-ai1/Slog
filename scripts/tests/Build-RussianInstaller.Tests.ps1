@@ -58,8 +58,8 @@
         }
         $result = (& $builder @arguments) | ConvertFrom-Json
         $result.includeTextEditor | Should -BeFalse
-        $result.modelAssetCount | Should -Be 8
-        $result.modelAssetBytes | Should -Be 650090519
+        $result.modelAssetCount | Should -Be 5
+        $result.modelAssetBytes | Should -Be 255762990
         $result.formatSpeechPunctuation | Should -BeTrue
         Test-Path -LiteralPath $arguments.OutputDirectory | Should -BeFalse
     }
