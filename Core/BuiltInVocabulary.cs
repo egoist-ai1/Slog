@@ -17,7 +17,7 @@ namespace Egoist.Voice.Core;
 /// </remarks>
 public static class BuiltInVocabulary
 {
-    public const string Version = "10";
+    public const string Version = "11";
 
     // Audio-confirmed formatting only, never added to the unconditional user dictionary.
     // These consonant-stem names keep the exact Russian case ending supplied by both ASRs.
@@ -119,9 +119,9 @@ public static class BuiltInVocabulary
 
         // ── AI and local assistants ──────────────────────────────────────────
         new(["войс студио", "войс студия", "voicestudio"], "VoiceStudio"),
-        new(["клод код", "клодкод", "клод коуд", "к лод код", "claude code"], "Claude Code"),
+        new(["клод код", "клодкод", "клод коуд", "к лод код", "claude code", "клод code", "claude код"], "Claude Code"),
         new(["клод", "к лод", "claude"], "Claude"),
-        new(["чат джипити", "чатджипити", "чат гпт", "чат джи пи ти", "chatgpt"], "ChatGPT"),
+        new(["чат джипити", "чатджипити", "чат гпт", "чат джи пи ти", "chatgpt", "чат gpt", "chat джипити", "chat gpt"], "ChatGPT"),
         new(["джемини", "гемини", "джеминай", "джи мини", "gemini"], "Gemini"),
         new(["копайлот", "копилот", "ко пайлот", "copilot"], "Copilot"),
         new(["опенай", "оупенэйай", "опен ай", "оупен ай", "openai"], "OpenAI"),
@@ -170,7 +170,7 @@ public static class BuiltInVocabulary
 
         new(
             [
-                "гитхаб", "гит хаб", "гидхаб", "гид хаб", "git hub", "github",
+                "гитхаб", "гит хаб", "гидхаб", "гид хаб", "git hub", "github", "git хаб", "гит hub",
                 "githap", "гитхап", "гит хап", "гид хап",
                 "гетхаб", "гет хаб", "гедхаб", "гед хаб", "gethub", "get hub",
                 "гетхап", "гет хап", "githab", "gethab"
@@ -182,7 +182,7 @@ public static class BuiltInVocabulary
                 "astrater", "астратер", "астра тэрра", "астратэрра", "астра-терра", "astra-terra"
             ],
             "Astra Terra"),
-        new(["гитлаб", "гит лаб", "гетлаб", "гет лаб", "git lab", "gitlab", "getlab", "get lab"], "GitLab"),
+        new(["гитлаб", "гит лаб", "гетлаб", "гет лаб", "git lab", "gitlab", "getlab", "get lab", "git лаб", "гит lab"], "GitLab"),
         new(["битбакет", "бит бакет", "bitbucket"], "Bitbucket"),
         new(["телеграм", "теле грам", "telegram"], "Telegram"),
         new(["дискорд", "дис корд", "discord"], "Discord"),
@@ -210,7 +210,8 @@ public static class BuiltInVocabulary
         new(["ван драйв", "onedrive"], "OneDrive"),
         new(["дропбокс", "dropbox"], "Dropbox"),
         new(["майкрософт ворд", "ворд", "microsoft word"], "Microsoft Word"),
-        new(["майкрософт эксель", "excel"], "Microsoft Excel"),
+        new(["майкрософт эксель", "microsoft excel", "microsoft эксель", "майкрософт excel"], "Microsoft Excel"),
+        new(["эксель", "excel"], "Excel"),
         new(["пауэрпоинт", "powerpoint"], "PowerPoint"),
 
         // ── Languages, runtimes and data ─────────────────────────────────────
@@ -260,8 +261,8 @@ public static class BuiltInVocabulary
         new(["вайт", "vite"], "Vite"),
         new(["дабл ю пи эф", "wpf"], "WPF"),
         new(["эм ви ви эм", "mvvm"], "MVVM"),
-        new(["вижуал студио код", "вижл студио код", "visual studio code"], "Visual Studio Code"),
-        new(["вс код", "вэ эс код", "vs code"], "VS Code"),
+        new(["вижуал студио код", "вижл студио код", "visual studio code", "visual studio код", "вижуал студио code"], "Visual Studio Code"),
+        new(["вс код", "вэ эс код", "vs code", "vs код"], "VS Code"),
         new(["вижуал студио", "visual studio"], "Visual Studio"),
         new(["андроид студио", "android studio"], "Android Studio"),
         new(["джетбрейнс", "jetbrains"], "JetBrains"),
@@ -410,7 +411,7 @@ public static class BuiltInVocabulary
             "Battlegrounds Coach"),
         new(["фортнайт", "fortnite"], "Fortnite"),
         new(["cs:go", "cs go", "ксго", "кс го"], "CS:GO"),
-        new(["кс 2", "кс два", "кс2", "counter strike 2", "cs 2", "cs2"], "CS2"),
+        new(["кс 2", "кс два", "кс2", "cs 2", "cs2"], "CS2"),
         new(["контр страйк", "counter strike", "counter-strike"], "Counter-Strike"),
         new(["дота два", "дота 2", "дота2", "дотка 2", "dota 2"], "Dota 2"),
         new(["лига легенд", "league of legends"], "League of Legends"),

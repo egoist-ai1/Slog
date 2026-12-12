@@ -1491,6 +1491,7 @@ internal sealed class CaptureSessionBuffer
     // Даже после длинной паузы дожидаемся реальных пакетов WASAPI после отпускания.
     private const double PreReleaseSilenceDrainSeconds = 0.080;
     private const double ConfirmedSpeechDrainSeconds = 0.060;
+    private const double SustainedSpeechSeconds = 0.400;
 
     /// <summary>Пауза после речи сокращает ожидание. Любой звук после отпускания отменяет сокращение.</summary>
     internal bool IsTailComplete(long releaseTimestamp, TimeSpan minimum, TimeSpan silence, TimeSpan maximum)
@@ -1505,6 +1506,7 @@ internal sealed class CaptureSessionBuffer
         long preReleaseSilent = 0;
         long postReleaseSilent = 0;
         long speechTicks = 0;
+        var speechPackets = 0;
         var silentPackets = 0;
         var sawPreReleaseSpeech = false;
         var hadPostReleaseSpeech = false;
@@ -1525,6 +1527,7 @@ internal sealed class CaptureSessionBuffer
                 {
                     sawPreReleaseSpeech = true;
                     speechTicks += mark.EndTimestamp - mark.StartTimestamp;
+                    speechPackets++;
                     preReleaseSilent = 0;
                 }
                 continue;
@@ -1546,7 +1549,19 @@ internal sealed class CaptureSessionBuffer
 
         if (elapsed >= minimum.TotalSeconds && postReleaseSilent / frequency >= silence.TotalSeconds)
             return true;
-        if (!sawPreReleaseSpeech || hadPostReleaseSpeech || preReleaseSilent == 0) return false;
+        if (!sawPreReleaseSpeech || hadPostReleaseSpeech) return false;
+
+        // После длинной фразы без явной паузы ждём полную тишину, но уже без
+        // дополнительного запаса для короткого нажатия. Не доверяем одному
+        // большому буферу и не засчитываем всплеск сразу после отпускания.
+        if (speechTicks / frequency >= SustainedSpeechSeconds && speechPackets >= 8 &&
+            silentPackets >= 8 && preReleaseSilent / frequency < 0.040)
+        {
+            var requiredTicks = (long)Math.Ceiling(silence.TotalSeconds * frequency) - preReleaseSilent;
+            if (_marks.Last().EndTimestamp - releaseTimestamp >= requiredTicks && postReleaseSilent >= requiredTicks)
+                return true;
+        }
+        if (preReleaseSilent == 0) return false;
 
         // Только подтверждённая речь и несколько реальных пакетов после отпускания.
         // При щелчке или крупном буфере устройства остаётся прежний запас.

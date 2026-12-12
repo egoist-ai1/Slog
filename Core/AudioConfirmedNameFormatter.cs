@@ -99,7 +99,9 @@ internal static class AudioConfirmedNameFormatter
 
     private static readonly HashSet<string> NamePrepositions = new(StringComparer.Ordinal)
         { "с", "из", "в", "на", "к", "от", "о", "об", "по", "для", "без", "до", "у" };
-    private static readonly string[] NameCaseEndings = ["", "а", "у", "ом", "е"];
+    // Формы не зависят от диктовки. Собираем их один раз вместо перебора
+    // всех имён и конкатенации окончаний для каждого слова обеих гипотез.
+    private static readonly Dictionary<string, string[]> RussianNameForms = BuildRussianNameForms();
 
     private static string RepairCorroboratedSpan(string primary, IReadOnlyList<Token> tokens,
         string secondary, IReadOnlyList<Token> otherTokens)
@@ -116,7 +118,7 @@ internal static class AudioConfirmedNameFormatter
             var token = tokens[index];
             var other = otherTokens[otherIndex];
             var otherSpan = secondary.Substring(other.Start, other.Length);
-            if (TryRussianNameForm(otherSpan, out var nameAliases) &&
+            if (RussianNameForms.TryGetValue(otherSpan, out var nameAliases) &&
                 nameAliases.Contains(token.Key, StringComparer.Ordinal))
             {
                 if (!primary.AsSpan(token.Start, token.Length).SequenceEqual(otherSpan.AsSpan()))
@@ -159,7 +161,7 @@ internal static class AudioConfirmedNameFormatter
                 var between = secondary.AsSpan(other.Start + other.Length,
                     name.Start - other.Start - other.Length);
                 if (between.Length > 0 && IsOnlyWhitespace(between) &&
-                    TryRussianNameForm(nameSpan, out var aliases) &&
+                    RussianNameForms.TryGetValue(nameSpan, out var aliases) &&
                     aliases.Any(alias => token.Key == other.Key + alias))
                 {
                     repair = token;
@@ -178,22 +180,16 @@ internal static class AudioConfirmedNameFormatter
             primary.AsSpan(span.Start + span.Length));
     }
 
-    private static bool TryRussianNameForm(string text, out string[] aliases)
+    private static Dictionary<string, string[]> BuildRussianNameForms()
     {
+        var forms = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        string[] endings = ["", "а", "у", "ом", "е"];
         foreach (var (stem, spoken) in BuiltInVocabulary.AudioConfirmedRussianNames)
         {
-            foreach (var ending in NameCaseEndings)
-            {
-                // Exact proper-name case in the secondary; retain the same suffix in the primary.
-                if (text == stem + ending)
-                {
-                    aliases = spoken.Select(alias => alias + ending).ToArray();
-                    return true;
-                }
-            }
+            foreach (var ending in endings)
+                forms.Add(stem + ending, spoken.Select(alias => alias + ending).ToArray());
         }
-        aliases = [];
-        return false;
+        return forms;
     }
 
     private static bool IsOnlyWhitespace(ReadOnlySpan<char> text)

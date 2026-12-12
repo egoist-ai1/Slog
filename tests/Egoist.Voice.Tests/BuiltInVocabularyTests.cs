@@ -176,7 +176,7 @@ public sealed class BuiltInVocabularyTests
     [Fact]
     public void Versioned_catalog_covers_ai_apps_companies_and_games()
     {
-        Assert.Equal("10", BuiltInVocabulary.Version);
+        Assert.Equal("11", BuiltInVocabulary.Version);
         var written = BuiltInVocabulary.Terms
             .Select(term => term.Written)
             .ToHashSet(StringComparer.Ordinal);

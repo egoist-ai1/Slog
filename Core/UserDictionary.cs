@@ -180,7 +180,8 @@ public sealed partial class UserDictionary
                     DedupKey(spoken),
                     SearchNeedle(spoken),
                     term.Profiles,
-                    term.BlockWhenTextContains));
+                    term.BlockWhenTextContains,
+                    term.WholeWord));
             }
         }
 
@@ -281,7 +282,9 @@ public sealed partial class UserDictionary
             // A MatchEvaluator, not a replacement string: Regex.Replace would interpret "$1",
             // "$&" and "$$" inside the user's written form, so a term written as "$100" came
             // out as garbage or threw.
-            return term.Expression.Replace(text, _ => term.Written);
+            return term.Expression.Replace(text, match =>
+                !term.RequireProseBoundary || DictationWordBoundary.IsStandalone(text, match.Index, match.Length)
+                    ? term.Written : match.Value);
         }
         catch (RegexMatchTimeoutException)
         {
@@ -316,13 +319,7 @@ public sealed partial class UserDictionary
         var builder = new StringBuilder();
         if (wholeWord)
         {
-            var isSingleLatinIdentifier = spoken.All(character =>
-                character is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9');
-            // A canonical Latin alias such as "json" is useful in prose, but a dot-prefixed
-            // occurrence is normally a file extension or domain segment and must keep its case.
-            builder.Append(isSingleLatinIdentifier
-                ? @"(?<![\p{L}\p{N}._/\\@])"
-                : @"(?<![\p{L}\p{N}_/\\@])");
+            builder.Append(@"(?<![\p{L}\p{N}_/\\@])");
         }
 
         var words = spoken.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -330,7 +327,7 @@ public sealed partial class UserDictionary
         {
             if (index > 0)
             {
-                builder.Append(@"[\s\-]+");
+                builder.Append(@"[\p{Zs}\t\-]+");
             }
             builder.Append(Regex.Escape(words[index]));
         }
@@ -381,7 +378,8 @@ public sealed partial class UserDictionary
         string? DedupKey,
         string? SearchNeedle,
         EntityProfile Profiles,
-        IReadOnlyList<string>? BlockWhenTextContains)
+        IReadOnlyList<string>? BlockWhenTextContains,
+        bool RequireProseBoundary = false)
     {
         public int SortLength => Literal?.Length ?? int.MaxValue;
     }

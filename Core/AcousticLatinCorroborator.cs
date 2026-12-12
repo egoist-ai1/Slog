@@ -177,26 +177,8 @@ internal static class AcousticLatinCorroborator
         return foundIndex >= 0;
     }
 
-    private static bool IsStandalone(string text, WordSpan word)
-    {
-        // Фонетическое сходство не даёт права менять путь, адрес или идентификатор.
-        var end = word.Start + word.Length;
-        var start = word.Start;
-        while (start > 0 && text[start - 1] is '«' or '“' or '„' or '"' or '(' or '…') start--;
-        if (start > 0 && !char.IsWhiteSpace(text[start - 1]))
-        {
-            var prefix = text.AsSpan(0, start);
-            // Многоточие после пробела — пунктуация. Одиночная точка может быть частью имени файла.
-            if (!prefix.EndsWith("...") || (prefix.Length > 3 && !char.IsWhiteSpace(prefix[^4]))) return false;
-        }
-        // Проверяем до ближайшего пробела, чтобы не заменить часть query, домена или ключа.
-        while (end < text.Length && !char.IsWhiteSpace(text[end]))
-        {
-            if (text[end++] is not ('.' or ',' or ':' or ';' or '!' or '?' or '»' or '”' or '“' or '"' or ')' or '…'))
-                return false;
-        }
-        return true;
-    }
+    private static bool IsStandalone(string text, WordSpan word) =>
+        DictationWordBoundary.IsStandalone(text, word.Start, word.Length);
 
     private static bool IsSimpleSpaceOrHyphen(ReadOnlySpan<char> gap)
     {

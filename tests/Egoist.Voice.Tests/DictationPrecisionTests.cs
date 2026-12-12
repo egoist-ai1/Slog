@@ -7,6 +7,45 @@ namespace Egoist.Voice.Tests;
 
 public sealed class DictationPrecisionTests
 {
+    [Theory]
+    [InlineData("Открой https://example.test?q=гитхаб и гитхаб.", "Открой https://example.test?q=гитхаб и GitHub.")]
+    [InlineData("Параметры --докер и .гитхаб", "Параметры --докер и .гитхаб")]
+    [InlineData("Сохрани в foo.гитхаб и проверь «докер».", "Сохрани в foo.гитхаб и проверь «Docker».")]
+    [InlineData("Имена C++ и C# в пути /src/гитхаб", "Имена C++ и C# в пути /src/гитхаб")]
+    [InlineData("Скопируй ?ключ=докер&файл=api", "Скопируй ?ключ=докер&файл=api")]
+    [InlineData("Ссылка https://a.test?q=(докер) и (докер).", "Ссылка https://a.test?q=(докер) и (Docker).")]
+    [InlineData("urn:докер и api://хост", "urn:докер и api://хост")]
+    [InlineData("Выбери «гитхаб», затем докер!", "Выбери «GitHub», затем Docker!")]
+    [InlineData("Ключи api?x=1 и api:443", "Ключи api?x=1 и api:443")]
+    [InlineData("Перенеси гит\nхаб на новую строку.", "Перенеси гит\nхаб на новую строку.")]
+    [InlineData("Открой Microsoft Excel.", "Открой Microsoft Excel.")]
+    [InlineData("Открой эксель.", "Открой Excel.")]
+    [InlineData("Counter Strike 2 и кс два", "Counter-Strike 2 и CS2")]
+    [InlineData("Обнови VS код и Visual Studio код.", "Обнови VS Code и Visual Studio Code.")]
+    [InlineData("Чат GPT и Git хаб", "ChatGPT и GitHub")]
+    [InlineData("Клод Code и Claude код", "Claude Code и Claude Code")]
+    [InlineData("Сравни гит-хаб и гит хаб.", "Сравни GitHub и GitHub.")]
+    public void Dictionary_preserves_structured_fragments_and_paragraphs(string input, string expected) =>
+        Assert.Equal(expected, UserDictionary.BuiltIn.Apply(input));
+
+    [Theory]
+    [InlineData(0, 180, false)]
+    [InlineData(0, 200, true)]
+    [InlineData(20, 160, false)]
+    [InlineData(20, 180, true)]
+    [InlineData(40, 160, true)]
+    public void Sustained_speech_still_requires_a_full_quiet_interval(int before, int after, bool complete) =>
+        Assert.Equal(complete, TailComplete(before, after, speechPackets: 24));
+
+    [Fact]
+    public void Sustained_speech_does_not_skip_a_weak_ending_or_shorten_a_short_tap()
+    {
+        Assert.False(TailComplete(0, 200, speechPackets: 19));
+        Assert.False(TailComplete(0, 240, resume: true, speechPackets: 24));
+        Assert.False(TailComplete(20, 240, resume: true, lastSoundMs: 60, speechPackets: 24));
+        Assert.True(TailComplete(0, 260, resume: true, lastSoundMs: 60, speechPackets: 24));
+    }
+
     [Fact]
     public void Large_vocabulary_matches_sequential_order_even_after_cascading_replacements()
     {
@@ -141,7 +180,8 @@ public sealed class DictationPrecisionTests
             AudioCaptureService.ReleaseTailSilence, AudioCaptureService.ReleaseTailMaximum));
     }
 
-    private static bool TailComplete(int before, int after, bool speech = true, bool resume = false, int lastSoundMs = 20)
+    private static bool TailComplete(int before, int after, bool speech = true, bool resume = false,
+        int lastSoundMs = 20, int speechPackets = 10)
     {
         var format = WaveFormat.CreateIeeeFloatWaveFormat(16_000, 1);
         var buffer = new CaptureSessionBuffer(format.AverageBytesPerSecond * 2, 4, format);
@@ -149,7 +189,7 @@ public sealed class DictationPrecisionTests
         var time = 10 * Stopwatch.Frequency;
         void Append(bool silent) => buffer.Append(frame, time += Stopwatch.Frequency / 50, silent);
         buffer.Begin(4096, time, TimeSpan.Zero);
-        for (var i = 0; i < 10; i++) Append(!speech);
+        for (var i = 0; i < speechPackets; i++) Append(!speech);
         for (var i = 0; i < before; i += 20) Append(true);
         var release = time;
         for (var i = 0; i < after; i += 20) Append(!resume || i >= lastSoundMs);
