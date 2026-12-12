@@ -60,6 +60,33 @@ public sealed class DictationDeliveryServiceTests
         Assert.Equal(expected, Assert.Single(insertion.Values));
     }
 
+    [Theory]
+    [InlineData("Слово\n«\r\n \tтекст\u2028»\nдальше", "Слово «текст» дальше")]
+    [InlineData("Срок\n(\vдва\t\n дня\f)\nистёк", "Срок (два дня) истёк")]
+    [InlineData("Метка\u0085[\nодин\u2029]\nготова", "Метка [один] готова")]
+    [InlineData("Поле \r{\r\nключ \n}\n, ответ\n!", "Поле {ключ}, ответ!")]
+    [InlineData("А  Б\n \t\n В\n.\n;\n:\n?", "А  Б В.;:?")]
+    [InlineData("\n\tА\r\n", "\tА")]
+    [InlineData("\r\n \t\n", "")]
+    public void Native_single_line_edit_preserves_spacing_at_line_boundaries(string input, string expected)
+    {
+        using var host = new System.Windows.Forms.Form();
+        using var box = new System.Windows.Forms.TextBox { Parent = host, Text = "АБ" };
+        var field = NativeLiveEditTarget.InspectNativeField(box.Handle);
+        box.Select(1, 0);
+        box.SelectedText = field.PrepareText(input);
+        Assert.Equal("А" + expected + "Б", box.Text);
+    }
+
+    [Fact]
+    public void Single_line_keeps_unbroken_input_and_long_unicode_text()
+    {
+        var field = new DictationField(FieldAccess.Writable, 7, SingleLine: true);
+        var prefix = new string('я', 1000) + "  😀";
+        Assert.Same(prefix, field.PrepareText(prefix));
+        Assert.Equal(prefix + " «пример»", field.PrepareText(prefix + "\n«\nпример\n»"));
+    }
+
     [Fact]
     public async Task Changed_child_or_virtual_field_and_read_only_targets_keep_original_for_manual_paste()
     {

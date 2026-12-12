@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace Egoist.Voice.Services;
 
 internal enum FieldAccess { Unknown, Sensitive, ReadOnly, Writable }
@@ -53,24 +51,28 @@ internal readonly record struct DictationField(
         if (NativeMultiline) return text.ReplaceLineEndings("\r\n");
         if (!SingleLine || text.AsSpan().IndexOfAny(breaks.AsSpan()) < 0) return text;
 
-        var result = new StringBuilder(text.Length);
+        // Каждый добавленный пробел заменяет хотя бы один перенос.
+        Span<char> result = text.Length <= 512 ? stackalloc char[text.Length] : new char[text.Length];
+        var length = 0;
         var pendingSpace = false;
         foreach (var ch in text)
         {
             if (breaks.Contains(ch))
             {
-                while (result.Length > 0 && result[^1] is ' ' or '\t') result.Length--;
-                pendingSpace = result.Length > 0;
+                while (length > 0 && result[length - 1] is ' ' or '\t') length--;
+                pendingSpace = length > 0;
                 continue;
             }
             if (pendingSpace)
             {
                 if (ch is ' ' or '\t') continue;
-                if (ch is not (',' or '.' or ';' or ':' or '!' or '?' or ')' or '»')) result.Append(' ');
+                if (result[length - 1] is not ('«' or '(' or '[' or '{') &&
+                    ch is not (',' or '.' or ';' or ':' or '!' or '?' or ')' or ']' or '}' or '»'))
+                    result[length++] = ' ';
                 pendingSpace = false;
             }
-            result.Append(ch);
+            result[length++] = ch;
         }
-        return result.ToString();
+        return new string(result[..length]);
     }
 }
