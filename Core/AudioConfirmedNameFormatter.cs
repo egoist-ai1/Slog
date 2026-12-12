@@ -79,6 +79,7 @@ internal static class AudioConfirmedNameFormatter
             var item = primary[index];
             var other = secondary[index];
             if (item.Written is null || !other.IsExactCanonical ||
+                DictationWordBoundary.IsKeyOrSection(primaryComposed, item.Start) ||
                 primaryComposed.AsSpan(item.Start, item.Length).SequenceEqual(item.Written.AsSpan()))
             {
                 continue;
@@ -176,6 +177,7 @@ internal static class AudioConfirmedNameFormatter
         if (index != tokens.Count || otherIndex != otherTokens.Count || repair is null || anchors < 2)
             return primary;
         var span = repair.Value;
+        if (DictationWordBoundary.IsKeyOrSection(primary, span.Start)) return primary;
         return string.Concat(primary.AsSpan(0, span.Start), replacement,
             primary.AsSpan(span.Start + span.Length));
     }

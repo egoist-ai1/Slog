@@ -17,6 +17,15 @@ public sealed class DictationPrecisionTests
     [InlineData("urn:докер и api://хост", "urn:докер и api://хост")]
     [InlineData("Выбери «гитхаб», затем докер!", "Выбери «GitHub», затем Docker!")]
     [InlineData("Ключи api?x=1 и api:443", "Ключи api?x=1 и api:443")]
+    [InlineData("{ \"api\": 1 }", "{ \"api\": 1 }")]
+    [InlineData("{ \"api\" : 1 }", "{ \"api\" : 1 }")]
+    [InlineData("[докер]", "[докер]")]
+    [InlineData("[my docker profile]", "[my docker profile]")]
+    [InlineData("В [my docker profile] запусти докер.", "В [my docker profile] запусти Docker.")]
+    [InlineData("{ \"my api path\": 1 }", "{ \"my api path\": 1 }")]
+    [InlineData("{ \"api \": 1 }", "{ \"api \": 1 }")]
+    [InlineData("{ \"my \\\"api\\\" key\": 1 } и докер", "{ \"my \\\"api\\\" key\": 1 } и Docker")]
+    [InlineData("Выбери ‘докер’ или 'гитхаб'.", "Выбери ‘Docker’ или 'GitHub'.")]
     [InlineData("Перенеси гит\nхаб на новую строку.", "Перенеси гит\nхаб на новую строку.")]
     [InlineData("Открой Microsoft Excel.", "Открой Microsoft Excel.")]
     [InlineData("Открой эксель.", "Открой Excel.")]
@@ -28,22 +37,37 @@ public sealed class DictationPrecisionTests
     public void Dictionary_preserves_structured_fragments_and_paragraphs(string input, string expected) =>
         Assert.Equal(expected, UserDictionary.BuiltIn.Apply(input));
 
-    [Theory]
-    [InlineData(0, 180, false)]
-    [InlineData(0, 200, true)]
-    [InlineData(20, 160, false)]
-    [InlineData(20, 180, true)]
-    [InlineData(40, 160, true)]
-    public void Sustained_speech_still_requires_a_full_quiet_interval(int before, int after, bool complete) =>
-        Assert.Equal(complete, TailComplete(before, after, speechPackets: 24));
-
     [Fact]
-    public void Sustained_speech_does_not_skip_a_weak_ending_or_shorten_a_short_tap()
+    public void Quoted_user_aliases_work_without_renaming_keys_or_sections()
     {
-        Assert.False(TailComplete(0, 200, speechPackets: 19));
-        Assert.False(TailComplete(0, 240, resume: true, speechPackets: 24));
-        Assert.False(TailComplete(20, 240, resume: true, lastSoundMs: 60, speechPackets: 24));
-        Assert.True(TailComplete(0, 260, resume: true, lastSoundMs: 60, speechPackets: 24));
+        var dictionary = UserDictionary.FromTerms([new(["моя подпись"], "X")]);
+        Assert.Equal("‘X’", dictionary.Apply("‘моя подпись’"));
+        Assert.Equal("[докер]", AcousticLatinCorroborator.Apply("[докер]", "[Docker]"));
+        Assert.Equal("[my докер profile]", AcousticLatinCorroborator.Apply("[my докер profile]", "[my Docker profile]"));
+        Assert.Equal("{ \"докер\": 1 }",
+            AcousticLatinCorroborator.Apply("{ \"докер\": 1 }", "{ \"Docker\": 1 }"));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(20)]
+    public void Late_ending_after_two_hundred_ms_is_still_captured(int pause)
+    {
+        var format = WaveFormat.CreateIeeeFloatWaveFormat(16_000, 1);
+        var buffer = new CaptureSessionBuffer(format.AverageBytesPerSecond * 2, 4, format);
+        var packet = new byte[320 * sizeof(float)];
+        var now = 10 * Stopwatch.Frequency;
+        void Push(bool silent) => buffer.Append(packet, now += Stopwatch.Frequency / 50, silent);
+        buffer.Begin(4096, now, TimeSpan.Zero);
+        for (var i = 0; i < 24; i++) Push(false);
+        if (pause != 0) Push(true);
+        var release = now;
+        for (var ms = 20; ms <= 420; ms += 20)
+        {
+            Push(ms != 220); // Последний звук попал в пакет 200–220 мс.
+            Assert.Equal(ms == 420, buffer.IsTailComplete(release, AudioCaptureService.ReleaseTailMinimum,
+                AudioCaptureService.ReleaseTailSilence, AudioCaptureService.ReleaseTailMaximum));
+        }
     }
 
     [Fact]
@@ -180,8 +204,7 @@ public sealed class DictationPrecisionTests
             AudioCaptureService.ReleaseTailSilence, AudioCaptureService.ReleaseTailMaximum));
     }
 
-    private static bool TailComplete(int before, int after, bool speech = true, bool resume = false,
-        int lastSoundMs = 20, int speechPackets = 10)
+    private static bool TailComplete(int before, int after, bool speech = true, bool resume = false, int lastSoundMs = 20)
     {
         var format = WaveFormat.CreateIeeeFloatWaveFormat(16_000, 1);
         var buffer = new CaptureSessionBuffer(format.AverageBytesPerSecond * 2, 4, format);
@@ -189,7 +212,7 @@ public sealed class DictationPrecisionTests
         var time = 10 * Stopwatch.Frequency;
         void Append(bool silent) => buffer.Append(frame, time += Stopwatch.Frequency / 50, silent);
         buffer.Begin(4096, time, TimeSpan.Zero);
-        for (var i = 0; i < speechPackets; i++) Append(!speech);
+        for (var i = 0; i < 10; i++) Append(!speech);
         for (var i = 0; i < before; i += 20) Append(true);
         var release = time;
         for (var i = 0; i < after; i += 20) Append(!resume || i >= lastSoundMs);

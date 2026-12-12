@@ -277,6 +277,12 @@ public sealed partial class UserDictionary
             return text;
         }
 
+        return ReplaceMatches(text, term);
+    }
+
+    // Создаём делегат замены только для прошедших предварительную проверку правил.
+    private static string ReplaceMatches(string text, CompiledTerm term)
+    {
         try
         {
             // A MatchEvaluator, not a replacement string: Regex.Replace would interpret "$1",
@@ -288,7 +294,7 @@ public sealed partial class UserDictionary
         }
         catch (RegexMatchTimeoutException)
         {
-            AppLogWrite($"Правило словаря «{term.Written}» превысило лимит времени и пропущено");
+            AppLogWrite("Правило словаря превысило лимит времени и пропущено");
             return text;
         }
     }
