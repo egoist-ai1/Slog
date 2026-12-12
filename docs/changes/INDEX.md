@@ -4,6 +4,7 @@
 
 ## Recent notes
 
+- [2026-12-12T041616Z-slog-dictation-357](./2026-12-12T041616Z-slog-dictation-357.md)
 - [2026-12-04T121148Z-slog-350-gigaam-v4-installed](./2026-12-04T121148Z-slog-350-gigaam-v4-installed.md)
 - [2026-11-18T224800Z-slog-346-optimization-ui](./2026-11-18T224800Z-slog-346-optimization-ui.md)
 - [2026-11-18T082433Z-slog-345-whole-dictation](./2026-11-18T082433Z-slog-345-whole-dictation.md)
@@ -13,13 +14,12 @@
 - [2026-11-18T042544Z-slog-340-local-live-draft](./2026-11-18T042544Z-slog-340-local-live-draft.md)
 - [2026-10-28T000000Z-control-center-frontend-install-3-3-1](./2026-10-28T000000Z-control-center-frontend-install-3-3-1.md)
 - [2026-10-27T150000Z-home-readiness-last-dictation](./2026-10-27T150000Z-home-readiness-last-dictation.md)
-- [2026-10-27T120000Z-reliability-3-3-1-guard-fallback-diagnostics](./2026-10-27T120000Z-reliability-3-3-1-guard-fallback-diagnostics.md)
 
 ## Archive
 
-- [2026/10](./archive/2026/10/) - 18 notes
+- [2026/10](./archive/2026/10/) - 19 notes
 - [2026/09](./archive/2026/09/) - 6 notes
 - [2026/08](./archive/2026/08/) - 15 notes
 - [2026/07](./archive/2026/07/) - 1 notes
 
-Hot set: 10. Archived: 40.
+Hot set: 10. Archived: 41.
