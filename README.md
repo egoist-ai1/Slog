@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/banner.png" alt="Слог — локальная диктовка на русском для Windows" width="100%">
   <p>
-    <a href="https://github.com/egoist-ai1/Slog/releases/download/v3.5.10/Slog-Setup-3.5.10-win-x64.exe"><strong>Скачать Слог 3.5.10 для Windows x64</strong></a> ·
+    <a href="https://github.com/egoist-ai1/Slog/releases/download/v3.5.11/Slog-Setup-3.5.11-win-x64.exe"><strong>Скачать Слог 3.5.11 для Windows x64</strong></a> ·
     <a href="CHANGELOG.md">История изменений</a> ·
     <a href="docs/DESIGN.md">Дизайн-система</a> ·
     Windows 10/11 x64 · <a href="LICENSE">MIT</a>
@@ -25,11 +25,11 @@
 
 ## Установка
 
-1. Скачайте [Slog-Setup-3.5.10-win-x64.exe](https://github.com/egoist-ai1/Slog/releases/download/v3.5.10/Slog-Setup-3.5.10-win-x64.exe) (281,4 МБ). Приложение, .NET и модели уже внутри.
+1. Скачайте [Slog-Setup-3.5.11-win-x64.exe](https://github.com/egoist-ai1/Slog/releases/download/v3.5.11/Slog-Setup-3.5.11-win-x64.exe) (281,4 МБ). Приложение, .NET и модели уже внутри.
 2. Запустите установщик. Он не требует прав администратора и обновляет предыдущую установку, сохраняя настройки.
 3. Поставьте курсор в поле ввода, удерживайте **Mouse 5** (или **Ctrl + Alt + Space**), говорите, отпустите.
 
-Установщик не подписан сертификатом, поэтому Windows SmartScreen может показать предупреждение. Контрольная сумма SHA-256 указана на [странице релиза](https://github.com/egoist-ai1/Slog/releases/tag/v3.5.10).
+Установщик не подписан сертификатом, поэтому Windows SmartScreen может показать предупреждение. Контрольная сумма SHA-256 указана на [странице релиза](https://github.com/egoist-ai1/Slog/releases/tag/v3.5.11).
 
 ## Требования
 
@@ -41,6 +41,8 @@
 | Диск | около 1 ГБ |
 
 ## Измерения
+
+В тесте первой диктовки после смены окна Windows подтверждала поле через 300 мс. Версия 3.5.10 успевала отказаться от вставки, а 3.5.11 приняла ответ во время записи. После отпускания кнопки Слог не ждёт и не выбирает поле заново. [Как проверяли](docs/releases/3.5.11.md).
 
 В версии 3.5.10 при вставке в однострочное поле WinForms совпали с ожидаемым текстом 12 из 12 специально подобранных примеров. В 3.5.9 совпали 7. [Условия проверки](docs/releases/3.5.10.md).
 
@@ -71,12 +73,13 @@ Whisper large-v3-turbo в Слоге 3.0–3.1 давал на этих запи
 ```powershell
 dotnet build .\Egoist.Voice.sln -c Release
 dotnet test  .\Egoist.Voice.sln -c Release
-# установщик: portable → installer (нужен Inno Setup из dotnet tool manifest)
-pwsh .\scripts\Build-CompactPortable.ps1 -OutputDirectory .\artifacts\slog-3.5.10\portable
-pwsh .\scripts\Build-CompactInstaller.ps1 -StagingDirectory .\artifacts\slog-3.5.10\portable -Build
+# Подготовить файлы для Inno Setup и собрать один установщик
+dotnet tool restore
+pwsh .\scripts\Build-CompactPortable.ps1 -OutputDirectory .\artifacts\slog-3.5.11\stage
+pwsh .\scripts\Build-CompactInstaller.ps1 -StagingDirectory .\artifacts\slog-3.5.11\stage -Build
 ```
 
-Для portable-сборки 3.5.10 нужны пять файлов GigaAM v4 (255 762 990 байт) в `artifacts/models/Speech/` или в каталоге через `-InstalledModelsRoot`. Точные пути и хеши определяет `Core/GigaAmV4Models.cs`.
+Для сборки нужны пять файлов GigaAM v4 (255 762 990 байт) в `artifacts/models/Speech/` или в каталоге через `-InstalledModelsRoot`. Точные пути и хеши определяет `Core/GigaAmV4Models.cs`. Путь к промежуточному каталогу `stage` должен быть новым. Для установки нужен только файл `Slog-Setup-3.5.11-win-x64.exe`.
 
 Сравнение конфигураций распознавания на своих записях: `Egoist.Voice.exe --asr-eval <папка корпуса> <out.json>` и `scripts/eval-asr.py`.
 

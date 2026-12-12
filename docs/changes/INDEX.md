@@ -4,6 +4,7 @@
 
 ## Recent notes
 
+- [2026-12-12T090056Z-slog-release-3511](./2026-12-12T090056Z-slog-release-3511.md)
 - [2026-12-12T084502Z-slog-first-field-3511](./2026-12-12T084502Z-slog-first-field-3511.md)
 - [2026-12-12T071102Z-slog-release-3510](./2026-12-12T071102Z-slog-release-3510.md)
 - [2026-12-12T070445Z-slog-fields-3510](./2026-12-12T070445Z-slog-fields-3510.md)
@@ -13,14 +14,13 @@
 - [2026-12-04T121148Z-slog-350-gigaam-v4-installed](./2026-12-04T121148Z-slog-350-gigaam-v4-installed.md)
 - [2026-11-18T224800Z-slog-346-optimization-ui](./2026-11-18T224800Z-slog-346-optimization-ui.md)
 - [2026-11-18T082433Z-slog-345-whole-dictation](./2026-11-18T082433Z-slog-345-whole-dictation.md)
-- [2026-11-18T063303Z-slog-343-restore-automatic-paste](./2026-11-18T063303Z-slog-343-restore-automatic-paste.md)
 
 ## Archive
 
-- [2026/11](./archive/2026/11/) - 3 notes
+- [2026/11](./archive/2026/11/) - 4 notes
 - [2026/10](./archive/2026/10/) - 21 notes
 - [2026/09](./archive/2026/09/) - 6 notes
 - [2026/08](./archive/2026/08/) - 15 notes
 - [2026/07](./archive/2026/07/) - 1 notes
 
-Hot set: 10. Archived: 46.
+Hot set: 10. Archived: 47.
