@@ -177,11 +177,14 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
         if (kind is not ("EDIT" or "RICHEDIT50W" or "RICHEDITD2DPT" or "RICHEDIT20W" or "RICHEDIT60W"))
             return default;
         const int multiline = 0x0004;
+        const int number = 0x2000;
         var style = GetWindowLong(focus, -16);
         if ((style & PasswordStyle) != 0) return new(FieldAccess.Sensitive, focus);
         if ((style & WsChild) == 0) return default;
+        var single = (style & multiline) == 0;
         return new((style & UnsafeStyles) == 0 && IsWindowEnabled(focus) ? FieldAccess.Writable : FieldAccess.ReadOnly,
-            focus, SingleLine: (style & multiline) == 0);
+            focus, SingleLine: single, NativeMultiline: !single && kind == "EDIT",
+            DigitsOnly: kind == "EDIT" && (style & number) != 0);
     }
 
     internal LiveEditSession? Open()

@@ -180,7 +180,7 @@ public sealed class DictationDeliveryService(
         ClipboardSnapshot? inheritedOriginal = null;
         var text = originalText;
         var manual = expected?.Access == FieldAccess.ReadOnly;
-        var singleLine = false;
+        var preparedFor = default(DictationField);
         DictationDeliveryStatus? blocked = null;
 
         async Task<DictationField> ConfirmAsync()
@@ -203,8 +203,9 @@ public sealed class DictationDeliveryService(
                     ? DictationDeliveryStatus.SuppressedForSensitiveTarget : DictationDeliveryStatus.UnverifiedTarget;
                 return null;
             }
-            manual |= current.Access == FieldAccess.ReadOnly || !field.IsSameField(current) || stillFocused?.Invoke() == false;
-            singleLine = current.SingleLine;
+            manual |= current.Access == FieldAccess.ReadOnly || !current.Accepts(originalText) ||
+                !field.IsSameField(current) || stillFocused?.Invoke() == false;
+            preparedFor = current;
             text = manual ? originalText : current.PrepareText(originalText);
             return text;
         }
@@ -329,7 +330,9 @@ public sealed class DictationDeliveryService(
                     AppLog.Write("Clipboard sequence changed before paste; input skipped");
                     return new(DictationDeliveryStatus.ClipboardFailed);
                 }
-                if (final.Access == FieldAccess.ReadOnly || !field.IsSameField(final) || final.SingleLine != singleLine)
+                if (final.Access == FieldAccess.ReadOnly || !field.IsSameField(final) ||
+                    final.SingleLine != preparedFor.SingleLine || final.NativeMultiline != preparedFor.NativeMultiline ||
+                    final.DigitsOnly != preparedFor.DigitsOnly)
                     return await ManualAsync().ConfigureAwait(false);
             }
             if (manual || stillFocused?.Invoke() == false)

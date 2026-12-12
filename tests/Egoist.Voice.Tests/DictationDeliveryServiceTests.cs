@@ -200,6 +200,42 @@ public sealed class DictationDeliveryServiceTests
     }
 
     [Fact]
+    public async Task Native_edit_uses_windows_line_breaks_and_numeric_fields_do_not_swallow_words()
+    {
+        using var host = new System.Windows.Forms.Form();
+        using var multi = new System.Windows.Forms.TextBox { Parent = host, Multiline = true };
+        var field = NativeLiveEditTarget.InspectNativeField(multi.Handle);
+        Assert.Equal("А\r\nБ\r\n\r\nВ", field.PrepareText("А\nБ\r\n\u2028В"));
+        using var number = new NumberBox { Parent = host };
+        var digits = NativeLiveEditTarget.InspectNativeField(number.Handle);
+        var clipboard = new FakeClipboard();
+        var insertion = new FakeInsertion();
+        var service = new DictationDeliveryService(clipboard, insertion);
+        foreach (var phrase in new[] { "00123", "12 рублей", "2,5", "1\n2", "−5" })
+        {
+            var result = await service.DeliverToFieldAsync(phrase, 42, digits, () => true,
+                CancellationToken.None, _ => Task.FromResult(digits));
+            Assert.Equal(phrase == "00123" ? DictationDeliveryStatus.Inserted :
+                DictationDeliveryStatus.ClipboardFallback, result.Status);
+            Assert.Equal(phrase, clipboard.Values.Last());
+        }
+        Assert.Equal("00123", Assert.Single(insertion.Values));
+    }
+
+    private sealed class NumberBox : System.Windows.Forms.TextBox
+    {
+        protected override System.Windows.Forms.CreateParams CreateParams
+        {
+            get
+            {
+                var parameters = base.CreateParams;
+                parameters.Style |= 0x2000;
+                return parameters;
+            }
+        }
+    }
+
+    [Fact]
     public void Hidden_windows_fields_expose_styles_without_reading_their_contents()
     {
         using var host = new System.Windows.Forms.Form();

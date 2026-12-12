@@ -37,8 +37,12 @@ internal sealed class FieldProbeLimiter
 
 // Только метаданные. HWND различает нативные поля, RuntimeId — поля внутри одного окна WPF/Chromium.
 internal readonly record struct DictationField(
-    FieldAccess Access, nint Focus = 0, int[]? RuntimeId = null, bool SingleLine = false)
+    FieldAccess Access, nint Focus = 0, int[]? RuntimeId = null, bool SingleLine = false,
+    bool NativeMultiline = false, bool DigitsOnly = false)
 {
+    internal bool Accepts(string text) => !DigitsOnly ||
+        (text.Length > 0 && !text.AsSpan().ContainsAnyExceptInRange('0', '9'));
+
     internal bool IsSameField(DictationField other) =>
         Focus == other.Focus && (Focus != 0 || RuntimeId is { Length: > 0 }) &&
         RuntimeId.AsSpan().SequenceEqual(other.RuntimeId);
@@ -46,6 +50,7 @@ internal readonly record struct DictationField(
     internal string PrepareText(string text)
     {
         const string breaks = "\r\n\v\f\u0085\u2028\u2029";
+        if (NativeMultiline) return text.ReplaceLineEndings("\r\n");
         if (!SingleLine || text.AsSpan().IndexOfAny(breaks.AsSpan()) < 0) return text;
 
         var result = new StringBuilder(text.Length);
