@@ -118,7 +118,7 @@ public sealed class DualHeadRussianSpeechTests
             Task.CompletedTask;
 
         public Task<(string Raw, string Formatted)> DecodeAsync(
-            float[] samples, bool format, CancellationToken cancellationToken)
+            ReadOnlyMemory<float> samples, bool format, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             DecodeCalls++;

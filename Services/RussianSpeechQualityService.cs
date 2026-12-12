@@ -215,7 +215,7 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
             var before = RecognitionDiagnostics.Capture();
             foreach (var chunk in chunks)
             {
-                var text = await DecodeChunkAsync(GigaAmTranscriptionService.GetEngineSamples(chunk.Samples), format, cancellationToken, timings)
+                var text = await DecodeChunkAsync(chunk.Samples, format, cancellationToken, timings)
                     .ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(text))
                     decoded.Add(new DecodedAudioChunk(text, chunk.ParagraphBreakBefore));
@@ -294,14 +294,14 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
     }
 
     private async Task<string> DecodeChunkAsync(
-        float[] samples, bool format, CancellationToken cancellationToken, DecodeTimings? timings = null,
+        ReadOnlyMemory<float> audio, bool format, CancellationToken cancellationToken, DecodeTimings? timings = null,
         bool isPreview = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var chunkStart = Stopwatch.GetTimestamp();
         if (_primary is IRussianDualHeadEngine dualHead)
         {
-            var result = await dualHead.DecodeAsync(samples, format, cancellationToken).ConfigureAwait(false);
+            var result = await dualHead.DecodeAsync(audio, format, cancellationToken).ConfigureAwait(false);
             if (timings is not null) timings.PrimaryMs += Stopwatch.GetElapsedTime(chunkStart).TotalMilliseconds;
             cancellationToken.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -309,6 +309,7 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
         }
         // The formatter decodes the same samples concurrently with the primary engine: each engine
         // serializes on its own decode lock, so only wall-clock time changes, not the result.
+        var samples = GigaAmTranscriptionService.GetEngineSamples(audio);
         var primaryTask = ((ISampleTranscriptionService)_primary)
             .TranscribeSamplesAsync(samples, 16_000, cancellationToken);
         var formatterTask = format && _formattingReady
@@ -366,6 +367,9 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
         // Слова берём из дословной головы. Из второй берём знаки, подтверждённые имена и
         // фонетически подтверждённую латиницу (только когда обе головы услышали одно и то же слово).
         var composed = AudioTranscriptComposer.Compose(raw, formatted);
+        if (composed == formatted && rawWithDigits == raw && !NumberLiteralRegex().IsMatch(formatted) &&
+            !formatted.AsSpan().ContainsAnyInRange('a', 'z') && !formatted.AsSpan().ContainsAnyInRange('A', 'Z'))
+            return formatted;
         var named = AudioConfirmedNameFormatter.Apply(composed, formatted);
         var corroborated = AcousticLatinCorroborator.Apply(named, formatted);
         var composedWithDigits = RussianNumberNormalizer.Normalize(corroborated);

@@ -78,7 +78,7 @@ public sealed class AudioCaptureService : IAudioCaptureService
 
     /// <summary>
     /// В простое (вне записи) можно отключить 50 Гц рассылку LevelChanged/TimbreChanged и проредить
-    /// замер шумового пола до 10 Гц, сохраняя полный pre-roll в кольце.
+    /// замер шумового пола до 5 Гц, сохраняя полный pre-roll в кольце.
     /// </summary>
     internal bool EmitIdleLevels
     {
@@ -722,6 +722,7 @@ public sealed class AudioCaptureService : IAudioCaptureService
     {
         WaveFormat? format;
         bool measureSpectrum;
+        bool emitIdle;
         long timestamp;
         lock (_sync)
         {
@@ -741,13 +742,19 @@ public sealed class AudioCaptureService : IAudioCaptureService
             }
             format = _captureFormat;
             measureSpectrum = _buffer?.IsSessionActive == true;
+            emitIdle = _emitIdleLevels;
+            // В простое девять из десяти пакетов нужны только для кольца. Остаёмся под
+            // той же блокировкой, чтобы начало записи не вклинилось между проверкой и Append.
+            if (!measureSpectrum && !emitIdle && _idleMeasureCounter++ % 10 != 0)
+            {
+                _buffer?.Append(args.Buffer.AsSpan(0, args.BytesRecorded), timestamp, _lastIdleSilent);
+                return;
+            }
         }
 
-        var emitIdle = _emitIdleLevels;
         var measureTimbre = measureSpectrum || (emitIdle && TimbreChanged is not null);
-        var shouldMeasure = measureSpectrum || emitIdle || (Interlocked.Increment(ref _idleMeasureCounter) % 5 == 0);
         double rms = 0, peak = 0, rawBass = 0, rawMid = 0, rawTreble = 0;
-        var measured = shouldMeasure && format is not null && PcmLevelMeter.TryMeasureTimbre(
+        var measured = format is not null && PcmLevelMeter.TryMeasureTimbre(
             args.Buffer, args.BytesRecorded, format,
             out rms, out peak, out rawBass, out rawMid, out rawTreble, measureBands: measureTimbre);
         lock (_sync)
@@ -759,7 +766,7 @@ public sealed class AudioCaptureService : IAudioCaptureService
             bool silent;
             if (measured)
             {
-                silent = ClassifyChunkLocked(rms, rawTreble);
+                silent = ClassifyChunkLocked(rms, rawTreble, sparseIdle: !measureSpectrum && !emitIdle);
                 _lastIdleSilent = silent;
             }
             else
@@ -843,7 +850,7 @@ public sealed class AudioCaptureService : IAudioCaptureService
     }
 
     // Тишина = и RMS, и верхние частоты (шипящие затухают последними) не выше шума + SilenceMarginDb.
-    private bool ClassifyChunkLocked(double rms, double treble)
+    private bool ClassifyChunkLocked(double rms, double treble, bool sparseIdle)
     {
         var sessionActive = _buffer?.IsSessionActive == true;
         var rmsDb = Math.Max(20 * Math.Log10(Math.Max(rms, 0.000001)), MinFloorDb);
@@ -851,20 +858,21 @@ public sealed class AudioCaptureService : IAudioCaptureService
         // иначе пол упал бы до −90 дБ, и любой реальный шум вечно считался бы речью.
         if (rmsDb <= DigitalSilenceDb) return true;
         var trebleDb = Math.Max(20 * Math.Log10(Math.Max(treble, 0.000001)), MinFloorDb);
-        _noiseFloorDb = TrackFloor(_noiseFloorDb, rmsDb, sessionActive);
-        _trebleFloorDb = TrackFloor(_trebleFloorDb, trebleDb, sessionActive);
+        _noiseFloorDb = TrackFloor(_noiseFloorDb, rmsDb, sessionActive, sparseIdle);
+        _trebleFloorDb = TrackFloor(_trebleFloorDb, trebleDb, sessionActive, sparseIdle);
         return IsSilent(rmsDb, _noiseFloorDb!.Value, trebleDb, _trebleFloorDb!.Value);
     }
 
     internal const double MinFloorDb = -90;
     internal const double DigitalSilenceDb = -89;
 
-    internal static double TrackFloor(double? floor, double levelDb, bool sessionActive)
+    internal static double TrackFloor(double? floor, double levelDb, bool sessionActive, bool sparseIdle = false)
     {
         if (floor is not { } current) return levelDb;
         if (levelDb < current) return levelDb;
-        // Растёт медленно и только вне записи (постоянная времени ~1 с на буферах по 20 мс).
-        return sessionActive ? current : current + ((levelDb - current) * 0.02);
+        // Один шаг 5 Гц соответствует двум прежним шагам 10 Гц при постоянном уровне шума.
+        var alpha = sparseIdle ? 1 - 0.98 * 0.98 : 0.02;
+        return sessionActive ? current : current + ((levelDb - current) * alpha);
     }
 
     internal static bool IsSilent(double rmsDb, double rmsFloorDb, double trebleDb, double trebleFloorDb) =>
@@ -1264,6 +1272,7 @@ public sealed class AudioCaptureService : IAudioCaptureService
         _buffer = null;
         _noiseFloorDb = null;
         _trebleFloorDb = null;
+        _idleMeasureCounter = 0;
         _lastIdleSilent = false;
         return retired;
     }
@@ -1389,6 +1398,7 @@ internal sealed class CaptureSessionBuffer
     // Конец данных, реально записанных в текущую сессию (абсолютная позиция кольца).
     private long _sessionEnd;
     private long _sessionStart;
+    private long _pressTimestamp;
     // Момент нажатия следующей записи: байты после него в эту сессию не пишутся.
     private long? _tailCap;
     private bool _capReached;
@@ -1442,6 +1452,7 @@ internal sealed class CaptureSessionBuffer
     {
         _tailCap = null;
         BeginFrom(initialCapacity, _preRoll.OldestOffset);
+        _pressTimestamp = 0;
     }
 
     /// <summary>
@@ -1460,6 +1471,7 @@ internal sealed class CaptureSessionBuffer
         // Отсечка от нажатия этой же записи (или более ранняя) устарела.
         if (_tailCap is { } cap && cap <= pressTimestamp) _tailCap = null;
         BeginFrom(initialCapacity, Math.Max(OffsetAt(from), _lastSessionEnd));
+        _pressTimestamp = pressTimestamp;
     }
 
     // Байтовая позиция кольца, соответствующая моменту времени (с интерполяцией внутри колбэка).
@@ -1476,15 +1488,10 @@ internal sealed class CaptureSessionBuffer
         return _preRoll.TotalWritten;
     }
 
-    // Если до отпускания уже было ≥ silence тишины и после отпускания идёт тишина,
-    // достаточно короткого дренажа WASAPI (80 мс), чтобы не тратить 250 мс впустую.
+    // Даже после длинной паузы дожидаемся реальных пакетов WASAPI после отпускания.
     private const double PreReleaseSilenceDrainSeconds = 0.080;
 
-    /// <summary>
-    /// Хвост закончен: от последнего данных прошло не меньше minimum после отпускания и подряд
-    /// накоплено не меньше silence тишины, либо прошёл maximum. При непрерывной тишине ещё до
-    /// отпускания (≥ silence) достаточно короткого дренажа WASAPI.
-    /// </summary>
+    /// <summary>Пауза после речи сокращает ожидание. Любой звук после отпускания отменяет сокращение.</summary>
     internal bool IsTailComplete(long releaseTimestamp, TimeSpan minimum, TimeSpan silence, TimeSpan maximum)
     {
         if (_marks.Count == 0) return false;
@@ -1501,18 +1508,17 @@ internal sealed class CaptureSessionBuffer
         foreach (var mark in _marks)
         {
             // Не засчитываем речь и тишину из прошлой сессии / pre-roll до старта текущей записи.
-            if (IsSessionActive && mark.EndOffset <= _sessionStart) continue;
-            var duration = mark.EndTimestamp - mark.StartTimestamp;
-            if (mark.StartTimestamp < releaseTimestamp)
+            if (IsSessionActive && (mark.EndOffset <= _sessionStart || mark.EndTimestamp <= _pressTimestamp)) continue;
+            if (mark.EndTimestamp <= releaseTimestamp)
             {
                 if (mark.Silent)
                 {
                     if (sawPreReleaseSpeech)
                     {
-                        preReleaseSilent += duration;
+                        preReleaseSilent += mark.EndTimestamp - mark.StartTimestamp;
                     }
                 }
-                else
+                else if (mark.StartTimestamp >= _pressTimestamp)
                 {
                     sawPreReleaseSpeech = true;
                     preReleaseSilent = 0;
@@ -1521,7 +1527,10 @@ internal sealed class CaptureSessionBuffer
             }
             if (mark.Silent)
             {
-                postReleaseSilent += duration;
+                // Пакет может пересекать момент отпускания. Не засчитываем его дважды.
+                postReleaseSilent += mark.EndTimestamp - Math.Max(mark.StartTimestamp, releaseTimestamp);
+                if (sawPreReleaseSpeech && mark.StartTimestamp < releaseTimestamp)
+                    preReleaseSilent += releaseTimestamp - mark.StartTimestamp;
             }
             else
             {
@@ -1530,18 +1539,14 @@ internal sealed class CaptureSessionBuffer
             }
         }
 
-        // Сокращаем минимум до 80 мс дренажа только при явном переходе «речь → тишина ≥ silence»
-        // ещё до отпускания кнопки и отсутствии речи после отпускания.
-        var effectiveMinimum = sawPreReleaseSpeech && !hadPostReleaseSpeech
-            && preReleaseSilent / frequency >= silence.TotalSeconds
-            ? Math.Min(minimum.TotalSeconds, PreReleaseSilenceDrainSeconds)
-            : minimum.TotalSeconds;
-        if (elapsed < effectiveMinimum) return false;
+        if (elapsed >= minimum.TotalSeconds && postReleaseSilent / frequency >= silence.TotalSeconds)
+            return true;
+        if (!sawPreReleaseSpeech || hadPostReleaseSpeech || preReleaseSilent == 0) return false;
 
-        var trailingSilence = sawPreReleaseSpeech && !hadPostReleaseSpeech
-            ? preReleaseSilent + postReleaseSilent
-            : postReleaseSilent;
-        return trailingSilence / frequency >= silence.TotalSeconds;
+        var drain = Math.Min(minimum.TotalSeconds, PreReleaseSilenceDrainSeconds);
+        var quietSeconds = (preReleaseSilent + postReleaseSilent) / frequency;
+        return elapsed >= drain && postReleaseSilent / frequency >= drain &&
+            quietSeconds >= Math.Max(minimum.TotalSeconds, silence.TotalSeconds);
     }
 
     private void BeginFrom(int initialCapacity, long fromOffset)

@@ -1,0 +1,120 @@
+using System.Diagnostics;
+using Egoist.Voice.Core;
+using Egoist.Voice.Services;
+using NAudio.Wave;
+
+namespace Egoist.Voice.Tests;
+
+public sealed class DictationPrecisionTests
+{
+    [Fact]
+    public void Idle_noise_estimate_preserves_rise_time_and_freezes_during_speech()
+    {
+        var first = AudioCaptureService.TrackFloor(-68, -55, false);
+        Assert.Equal(AudioCaptureService.TrackFloor(first, -55, false),
+            AudioCaptureService.TrackFloor(-68, -55, false, sparseIdle: true), 10);
+        Assert.Equal(-68, AudioCaptureService.TrackFloor(-68, -15, true, sparseIdle: true));
+        Assert.Equal(-72, AudioCaptureService.TrackFloor(-68, -72, false, sparseIdle: true));
+    }
+
+    [Theory]
+    [InlineData("двадцать\nпять", "20\n5")]
+    [InlineData("двадцать\r\nпервое марта", "20\r\n1 марта")]
+    [InlineData("пятое\nмая", "пятое\nмая")]
+    [InlineData("шесть\u2028процентов", "6\u2028процентов")]
+    [InlineData("три целых\nпять десятых", "3 целых\n5 десятых")]
+    [InlineData("двадцать ноль", "20 0")]
+    [InlineData("ноль тысяч", "0 тысяч")]
+    [InlineData("сто ноль пять", "100 0 5")]
+    [InlineData("один процент", "1 %")]
+    [InlineData("один из ста", "один из ста")]
+    [InlineData("двадцать\tтри процента", "23 %")]
+    [InlineData("код ноль ноль один", "код 001")]
+    public void Numbers_preserve_boundaries_and_explicit_zeroes(string spoken, string expected) =>
+        Assert.Equal(expected, RussianNumberNormalizer.Normalize(spoken));
+
+    [Theory]
+    [InlineData("Готово, запятая проверь", "Готово, проверь")]
+    [InlineData("Привет, вопросительный знак как дела", "Привет? как дела")]
+    [InlineData("Дальше, с новой строки текст", "Дальше\nтекст")]
+    [InlineData("Привет, открыть кавычки мир закрыть кавычки", "Привет, «мир»")]
+    [InlineData("Проверка. Новая строка. Результат", "Проверка\nРезультат")]
+    [InlineData("На экране новая строка появилась после обновления.", "На экране новая строка появилась после обновления.")]
+    [InlineData("Это новая строка в таблице.", "Это новая строка в таблице.")]
+    [InlineData("Новая строка начинается здесь.", "Новая строка начинается здесь.")]
+    [InlineData("Сохрани файл точка.txt и каталог /точка/тест.", "Сохрани файл точка.txt и каталог /точка/тест.")]
+    public void Voice_commands_respect_existing_punctuation_and_literal_text(string spoken, string expected) =>
+        Assert.Equal(expected, new VoiceCommandProcessor().Apply(spoken));
+
+    [Theory]
+    [InlineData(0, 240, false)]
+    [InlineData(0, 260, true)]
+    [InlineData(100, 140, false)]
+    [InlineData(100, 160, true)]
+    [InlineData(160, 80, false)]
+    [InlineData(160, 100, true)]
+    [InlineData(180, 60, false)]
+    [InlineData(180, 80, true)]
+    [InlineData(220, 80, true)]
+    public void Tail_counts_actual_silence_on_both_sides_of_release(int before, int after, bool expected) =>
+        Assert.Equal(expected, TailComplete(before, after));
+
+    [Fact]
+    public void Quiet_pre_roll_is_not_proof_of_speech_after_press()
+    {
+        var format = WaveFormat.CreateIeeeFloatWaveFormat(16_000, 1);
+        var buffer = new CaptureSessionBuffer(format.AverageBytesPerSecond * 2, 4, format);
+        var frame = new byte[320 * sizeof(float)];
+        var time = 10 * Stopwatch.Frequency;
+        buffer.Append(frame, time, silent: false);
+        buffer.Begin(4096, time, TimeSpan.FromMilliseconds(500));
+        for (var i = 0; i < 16; i++) buffer.Append(frame, time += Stopwatch.Frequency / 50, silent: true);
+        Assert.False(buffer.IsTailComplete(time - Stopwatch.Frequency / 10, AudioCaptureService.ReleaseTailMinimum,
+            AudioCaptureService.ReleaseTailSilence, AudioCaptureService.ReleaseTailMaximum));
+        buffer.CapTail(time);
+        Assert.True(buffer.IsTailComplete(time - Stopwatch.Frequency / 10, AudioCaptureService.ReleaseTailMinimum,
+            AudioCaptureService.ReleaseTailSilence, AudioCaptureService.ReleaseTailMaximum));
+    }
+
+    [Fact]
+    public void Speech_packet_straddling_release_cancels_credit()
+    {
+        var format = WaveFormat.CreateIeeeFloatWaveFormat(16_000, 1);
+        var buffer = new CaptureSessionBuffer(format.AverageBytesPerSecond * 2, 4, format);
+        var frame = new byte[320 * sizeof(float)];
+        var time = 10 * Stopwatch.Frequency;
+        buffer.Begin(4096, time, TimeSpan.Zero);
+        for (var i = 0; i < 16; i++) buffer.Append(frame, time += Stopwatch.Frequency / 50, silent: i > 0);
+        var release = time + Stopwatch.Frequency / 100;
+        buffer.Append(frame, time += Stopwatch.Frequency / 50, silent: false);
+        for (var i = 0; i < 11; i++) buffer.Append(frame, time += Stopwatch.Frequency / 50, silent: true);
+        Assert.False(buffer.IsTailComplete(release, AudioCaptureService.ReleaseTailMinimum,
+            AudioCaptureService.ReleaseTailSilence, AudioCaptureService.ReleaseTailMaximum));
+    }
+
+    [Fact]
+    public void Tail_does_not_count_idle_audio_or_cut_a_resumed_word()
+    {
+        Assert.False(TailComplete(200, 100, speech: false));
+        Assert.False(TailComplete(200, 100, resume: true));
+        Assert.False(TailComplete(200, 240, resume: true));
+        Assert.True(TailComplete(200, 260, resume: true));
+        Assert.False(TailComplete(200, 260, resume: true, lastSoundMs: 100));
+    }
+
+    private static bool TailComplete(int before, int after, bool speech = true, bool resume = false, int lastSoundMs = 20)
+    {
+        var format = WaveFormat.CreateIeeeFloatWaveFormat(16_000, 1);
+        var buffer = new CaptureSessionBuffer(format.AverageBytesPerSecond * 2, 4, format);
+        var frame = new byte[320 * sizeof(float)];
+        var time = 10 * Stopwatch.Frequency;
+        void Append(bool silent) => buffer.Append(frame, time += Stopwatch.Frequency / 50, silent);
+        buffer.Begin(4096, time, TimeSpan.Zero);
+        for (var i = 0; i < 10; i++) Append(!speech);
+        for (var i = 0; i < before; i += 20) Append(true);
+        var release = time;
+        for (var i = 0; i < after; i += 20) Append(!resume || i >= lastSoundMs);
+        return buffer.IsTailComplete(release, AudioCaptureService.ReleaseTailMinimum,
+            AudioCaptureService.ReleaseTailSilence, AudioCaptureService.ReleaseTailMaximum);
+    }
+}

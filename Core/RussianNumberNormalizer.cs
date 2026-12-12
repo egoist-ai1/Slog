@@ -146,7 +146,7 @@ public static class RussianNumberNormalizer
             if (!token.IsWord)
             {
                 // A single space is part of a numeral phrase; punctuation ends it.
-                if (token.Text.Trim().Length == 0 && sawNumber)
+                if (sawNumber && IsHorizontalSpace(token))
                 {
                     continue;
                 }
@@ -159,7 +159,7 @@ public static class RussianNumberNormalizer
                 // Magnitudes have to strictly decrease inside one number: "двадцать пять" is 25,
                 // but "пять пять" is somebody reading digits aloud and must stay two numbers.
                 var magnitude = Magnitude(unit);
-                if (magnitude >= lastMagnitude)
+                if (magnitude >= lastMagnitude || (unit == 0 && sawNumber))
                 {
                     break;
                 }
@@ -175,6 +175,8 @@ public static class RussianNumberNormalizer
 
             if (Scales.TryGetValue(word, out var scale))
             {
+                // Явный ноль не означает неявную единицу перед масштабом.
+                if (sawNumber && group == 0 && lastMagnitude == 1) break;
                 if (scale < lastScale && (sawNumber || StandaloneScales.Contains(word)))
                 {
                     group = group == 0 ? 1 : group;
@@ -214,7 +216,8 @@ public static class RussianNumberNormalizer
         }
 
         if (!allowAmbiguousOne && wordCount == 1 &&
-            (AmbiguousAlone.Contains(tokens[start].Normalized) || StandaloneScales.Contains(tokens[start].Normalized)))
+            (AmbiguousAlone.Contains(tokens[start].Normalized) || StandaloneScales.Contains(tokens[start].Normalized)) &&
+            !TryReadPercent(tokens, start + consumed, out _))
         {
             return false;
         }
@@ -323,12 +326,12 @@ public static class RussianNumberNormalizer
             return false;
         }
 
-        var first = SkipWhitespace(tokens, start + 1, acrossLines: false);
+        var first = SkipWhitespace(tokens, start + 1);
         var digits = new StringBuilder();
         var end = first;
         for (var index = first;
              index < tokens.Count && Units.TryGetValue(tokens[index].Normalized, out var value) && value < 10;
-             index = SkipWhitespace(tokens, end, acrossLines: false))
+             index = SkipWhitespace(tokens, end))
         {
             digits.Append((char)('0' + value));
             end = index + 1;
@@ -344,10 +347,13 @@ public static class RussianNumberNormalizer
         return true;
     }
 
-    private static int SkipWhitespace(IReadOnlyList<Token> tokens, int index, bool acrossLines = true)
+    private static bool IsHorizontalSpace(Token token) =>
+        !token.IsWord && token.Text.AsSpan().IsWhiteSpace() &&
+        token.Text.AsSpan().IndexOfAny("\r\n\v\f\u0085\u2028\u2029".AsSpan()) < 0;
+
+    private static int SkipWhitespace(IReadOnlyList<Token> tokens, int index)
     {
-        while (index < tokens.Count && !tokens[index].IsWord && tokens[index].Text.Trim().Length == 0 &&
-            (acrossLines || tokens[index].Text.AsSpan().IndexOfAny("\r\n\u0085\u2028\u2029".AsSpan()) < 0))
+        while (index < tokens.Count && IsHorizontalSpace(tokens[index]))
         {
             index++;
         }
@@ -376,11 +382,7 @@ public static class RussianNumberNormalizer
             return false;
         }
 
-        var next = start + dayTokens;
-        while (next < tokens.Count && !tokens[next].IsWord && tokens[next].Text.Trim().Length == 0)
-        {
-            next++;
-        }
+        var next = SkipWhitespace(tokens, start + dayTokens);
 
         if (next >= tokens.Count || !tokens[next].IsWord ||
             !LastDayByMonth.TryGetValue(tokens[next].Normalized, out var lastDay))
@@ -419,11 +421,7 @@ public static class RussianNumberNormalizer
 
         if (Tens.TryGetValue(tokens[start].Normalized, out var tens))
         {
-            var next = start + 1;
-            while (next < tokens.Count && !tokens[next].IsWord && tokens[next].Text.Trim().Length == 0)
-            {
-                next++;
-            }
+            var next = SkipWhitespace(tokens, start + 1);
 
             if (next < tokens.Count &&
                 tokens[next].IsWord &&
@@ -456,11 +454,7 @@ public static class RussianNumberNormalizer
     private static bool TryReadPercent(IReadOnlyList<Token> tokens, int start, out int length)
     {
         length = 0;
-        var index = start;
-        while (index < tokens.Count && !tokens[index].IsWord && tokens[index].Text.Trim().Length == 0)
-        {
-            index++;
-        }
+        var index = SkipWhitespace(tokens, start);
 
         if (index >= tokens.Count || !tokens[index].IsWord || !PercentWords.Contains(tokens[index].Normalized))
         {

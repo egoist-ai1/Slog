@@ -122,7 +122,11 @@ public sealed class VoiceCommandProcessor
             var segment = text[start..segmentEnd];
             var delimiter = end < 0 ? string.Empty : text[end].ToString();
 
-            if (IsPureCommand(segment) && _lookup.TryGetValue(Fold(segment), out var command))
+            // Точка внутри имени файла делит его на сегменты, но не задаёт голосовую команду.
+            var joinedLeft = start >= 2 && text[start - 1] == '.' && char.IsLetterOrDigit(text[start - 2]);
+            var joinedRight = end >= 0 && text[end] == '.' && end + 1 < text.Length && char.IsLetterOrDigit(text[end + 1]);
+            if (!joinedRight && !(joinedLeft && segment.Length > 0 && !char.IsWhiteSpace(segment[0])) &&
+                IsPureCommand(segment) && _lookup.TryGetValue(Fold(segment), out var command))
             {
                 replaced = true;
 
@@ -134,10 +138,14 @@ public sealed class VoiceCommandProcessor
             }
             else
             {
-                var inlineSegment = ReplaceInlinePunctuation(segment, out var inlineReplaced);
+                var inlineSegment = ReplaceInlinePunctuation(segment, joinedLeft, joinedRight, out var inlineReplaced);
                 if (inlineReplaced)
                 {
                     replaced = true;
+                    var first = inlineSegment.AsSpan().TrimStart(' ');
+                    if (builder.Length > 0 && builder[^1] == ',' && !first.IsEmpty &&
+                        first[0] is ',' or '.' or '!' or '?' or ';' or ':' or '…' or '\n' or '—')
+                        builder.Length--;
                     if (delimiter.Length > 0 && EndsWithPunctuation(inlineSegment))
                     {
                         delimiter = string.Empty;
@@ -157,7 +165,7 @@ public sealed class VoiceCommandProcessor
         return replaced ? Tidy(builder.ToString()) : text;
     }
 
-    private string ReplaceInlinePunctuation(string segment, out bool replaced)
+    private string ReplaceInlinePunctuation(string segment, bool joinedLeft, bool joinedRight, out bool replaced)
     {
         if (segment.Length < _minInlineLength || !ContainsAnyAnchor(segment))
         {
@@ -176,7 +184,9 @@ public sealed class VoiceCommandProcessor
 
             segment = candidate.Expression.Replace(segment, match =>
             {
-                if (IsBlockedInlinePoint(candidate.Spoken, segment, match.Index + match.Length))
+                var end = match.Index + match.Length;
+                if ((joinedLeft && match.Index == 0) || (joinedRight && end == segment.Length) ||
+                    IsBlockedInlinePoint(candidate.Spoken, segment, end))
                 {
                     return match.Value;
                 }
@@ -243,7 +253,7 @@ public sealed class VoiceCommandProcessor
         var words = spoken.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var body = string.Join(@"[\s\-]+", words.Select(Regex.Escape));
         return new Regex(
-            @"(?<![\p{L}\p{N}])" + body + @"(?![\p{L}\p{N}])",
+            @"(?<![\p{L}\p{N}_/\\@])" + body + @"(?![\p{L}\p{N}_/\\@])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
             TimeSpan.FromMilliseconds(25));
     }

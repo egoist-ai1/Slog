@@ -164,6 +164,9 @@ public sealed class SlogUpgradeRegressionTests
 
         // Должно остаться ~0.9 с (0.2 с + 0.5 с + 0.2 с = 14 400 сэмплов)
         Assert.InRange(trimmed.Length, 14_300, 14_500);
+        Assert.True(System.Runtime.InteropServices.MemoryMarshal.TryGetArray(trimmed, out var slice));
+        Assert.Same(samples, slice.Array);
+        Assert.Equal(12_800, slice.Offset);
     }
 
     [Fact]

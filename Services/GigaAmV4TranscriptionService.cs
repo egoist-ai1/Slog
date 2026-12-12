@@ -67,7 +67,7 @@ internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, i
     }
 
     public Task<(string Raw, string Formatted)> DecodeAsync(
-        float[] samples, bool format, CancellationToken cancellationToken) => Task.Run(() =>
+        ReadOnlyMemory<float> samples, bool format, CancellationToken cancellationToken) => Task.Run(() =>
     {
         lock (_inferenceLock)
         {
@@ -106,7 +106,7 @@ internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, i
         var decoded = new List<DecodedAudioChunk>();
         foreach (var chunk in chunks)
         {
-            var result = await DecodeAsync(GigaAmTranscriptionService.GetEngineSamples(chunk.Samples),
+            var result = await DecodeAsync(chunk.Samples,
                 format: false, cancellationToken).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(result.Raw))
                 decoded.Add(new DecodedAudioChunk(result.Raw, chunk.ParagraphBreakBefore));

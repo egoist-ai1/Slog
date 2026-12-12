@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.ML.OnnxRuntime;
 
@@ -151,11 +152,11 @@ internal sealed class GigaAmV4Inference : IDisposable
     private const int ArenaShrinkThresholdSamples = 80_000;
 
     internal (string Raw, string Formatted) Decode(
-        float[] samples, bool includeFormatting, CancellationToken cancellationToken)
+        ReadOnlyMemory<float> samples, bool includeFormatting, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (samples.Length < WindowSamples || IsAllZero(samples))
+        if (samples.Length < WindowSamples || IsAllZero(samples.Span))
             return (string.Empty, string.Empty);
 
         // Обрезаем только избыточную внешнюю тишину ниже -56 dBFS сверх 200-мс подушки с обоих краёв:
@@ -182,7 +183,9 @@ internal sealed class GigaAmV4Inference : IDisposable
             }, (runOptions, encoderRunOptions))
             : default;
 
-        using var waveform = OrtValue.CreateTensorValueFromMemory(samples, [1, samples.Length]);
+        // Входной граф только читает PCM. OrtValue удерживает исходный срез до конца Run.
+        using var waveform = OrtValue.CreateTensorValueFromMemory(
+            OrtMemoryInfo.DefaultInstance, MemoryMarshal.AsMemory(samples), [1, samples.Length]);
         using var sampleCount = OrtValue.CreateTensorValueFromMemory(new long[] { samples.Length }, [1]);
 
         // OrtValue передаёт результаты между графами без копирования тензоров в управляемую память.
@@ -225,32 +228,32 @@ internal sealed class GigaAmV4Inference : IDisposable
     }
 
     private const int OuterSilencePadSamples = 3_200; // 200 мс при 16 кГц
-    private const int OuterSilenceMinTrimSamples = 3_200; // Не копируем массив ради экономии < 200 мс.
+    private const int OuterSilenceMinTrimSamples = 3_200; // Сохраняем проверенную границу в 200 мс.
     private const float OuterSilenceAmplitudeThreshold = 0.0015f; // ~ -56 dBFS
 
-    internal static float[] TrimExcessOuterSilence(float[] samples)
+    internal static ReadOnlyMemory<float> TrimExcessOuterSilence(ReadOnlyMemory<float> samples)
     {
         if (samples.Length < OuterSilencePadSamples * 3)
             return samples;
 
-        var firstActive = FindFirstActive(samples);
+        var firstActive = FindFirstActive(samples.Span);
         if (firstActive < 0)
             return samples;
 
-        var lastActive = FindLastActive(samples, firstActive);
+        var lastActive = FindLastActive(samples.Span, firstActive);
 
         var trimStart = Math.Max(0, firstActive - OuterSilencePadSamples);
+        // Отбрасываем только целые шаги признаков, чтобы не сдвигать границы окон речи.
+        trimStart -= trimStart % HopSamples;
         var trimEnd = Math.Min(samples.Length, lastActive + 1 + OuterSilencePadSamples);
         var trimmedLength = trimEnd - trimStart;
         if (samples.Length - trimmedLength < OuterSilenceMinTrimSamples || trimmedLength < WindowSamples)
             return samples;
 
-        var result = new float[trimmedLength];
-        Array.Copy(samples, trimStart, result, 0, trimmedLength);
-        return result;
+        return samples.Slice(trimStart, trimmedLength);
     }
 
-    private static int FindFirstActive(float[] samples)
+    private static int FindFirstActive(ReadOnlySpan<float> samples)
     {
         var i = 0;
         if (Vector.IsHardwareAccelerated && samples.Length >= Vector<float>.Count)
@@ -259,7 +262,7 @@ internal sealed class GigaAmV4Inference : IDisposable
             var limit = samples.Length - Vector<float>.Count;
             for (; i <= limit; i += Vector<float>.Count)
             {
-                if (Vector.GreaterThanOrEqualAny(Vector.Abs(new Vector<float>(samples, i)), threshold))
+                if (Vector.GreaterThanOrEqualAny(Vector.Abs(new Vector<float>(samples[i..])), threshold))
                 {
                     for (var lane = 0; lane < Vector<float>.Count; lane++)
                     {
@@ -277,7 +280,7 @@ internal sealed class GigaAmV4Inference : IDisposable
         return -1;
     }
 
-    private static int FindLastActive(float[] samples, int firstActive)
+    private static int FindLastActive(ReadOnlySpan<float> samples, int firstActive)
     {
         var i = samples.Length - 1;
         if (Vector.IsHardwareAccelerated && samples.Length - firstActive >= Vector<float>.Count)
@@ -287,7 +290,7 @@ internal sealed class GigaAmV4Inference : IDisposable
             var blockStart = samples.Length - stride;
             for (; blockStart >= firstActive; blockStart -= stride)
             {
-                if (Vector.GreaterThanOrEqualAny(Vector.Abs(new Vector<float>(samples, blockStart)), threshold))
+                if (Vector.GreaterThanOrEqualAny(Vector.Abs(new Vector<float>(samples[blockStart..])), threshold))
                 {
                     for (var lane = stride - 1; lane >= 0; lane--)
                     {

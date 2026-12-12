@@ -138,7 +138,7 @@ internal interface ITranscriptionEngine : ITranscriptionService
 internal interface IRussianDualHeadEngine : ITranscriptionEngine, ISampleTranscriptionService
 {
     Task<(string Raw, string Formatted)> DecodeAsync(
-        float[] samples, bool format, CancellationToken cancellationToken);
+        ReadOnlyMemory<float> samples, bool format, CancellationToken cancellationToken);
 }
 
 /// <summary>
