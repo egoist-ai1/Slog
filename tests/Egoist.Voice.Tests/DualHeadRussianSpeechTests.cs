@@ -76,6 +76,7 @@ public sealed class DualHeadRussianSpeechTests
     }
 
     [Theory]
+    [InlineData("myKey три целых пять десятых километра", "MYKEY 3,5 км.", "myKey 3,5 километра")]
     [InlineData("закажи двадцать два билета", "Закажи 23 билета.", "Закажи 22 билета.")]
     [InlineData("расстояние три целых пять десятых километра", "Расстояние 3,5 км.", "Расстояние 3,5 км.")]
     [InlineData("код семь семь три ноль", "Код 7730.", "Код 7730.")]
@@ -87,6 +88,17 @@ public sealed class DualHeadRussianSpeechTests
         var result = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
 
         Assert.Equal(expected, result.Text);
+    }
+
+    [Theory]
+    [InlineData("не отправляй три целых пять десятых километра", "Отправляй 3,5 км.")]
+    [InlineData("не списывай три целых пять десятых процента", "Спиши 3,5 %.")]
+    [InlineData("не вводи код ноль один два", "Вводи код 0, 12.")]
+    public async Task Matching_digits_cannot_authorize_deleting_a_negation(string raw, string formatted)
+    {
+        using var service = new RussianSpeechQualityService(new FakeDualHeadEngine { Raw = raw, Formatted = formatted });
+        var result = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
+        Assert.StartsWith("не ", result.Text, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

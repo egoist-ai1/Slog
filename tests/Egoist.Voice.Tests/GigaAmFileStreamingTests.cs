@@ -31,6 +31,21 @@ public sealed class GigaAmFileStreamingTests
     }
 
     [Fact]
+    public void Short_file_size_hint_avoids_the_full_window_but_never_truncates_longer_recordings()
+    {
+        var shortFile = new GeneratedProvider(125);
+        var shortChunk = Assert.Single(AudioSampleReader.ReadChunks(shortFile, estimatedSamples: 125));
+        Assert.Equal(125, shortChunk.Samples.Length);
+        Assert.Equal(126, shortFile.LargestRead);
+
+        var actual = AudioSampleReader.ReadChunks(new GeneratedProvider(8200), estimatedSamples: 125).ToArray();
+        var expected = AudioSampleReader.ReadChunks(new GeneratedProvider(8200)).ToArray();
+        Assert.Equal(expected.Length, actual.Length);
+        for (var i = 0; i < actual.Length; i++)
+            Assert.True(expected[i].Samples.Span.SequenceEqual(actual[i].Samples.Span));
+    }
+
+    [Fact]
     public void Streaming_reads_only_one_window_before_first_chunk()
     {
         var provider = new GeneratedProvider(100 * 60 * 60);

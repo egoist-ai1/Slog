@@ -25,11 +25,21 @@ public static class QuietSpeechNormalizer
     public static float[] Apply(float[] samples)
     {
         ArgumentNullException.ThrowIfNull(samples);
+        return AmplifyIfQuiet(samples) ?? samples;
+    }
+
+    // Файловый декодер получает срез с запасом под следующее окно.
+    // Не копируем его целиком ради измерения пика.
+    internal static ReadOnlyMemory<float> ApplyToChunk(ReadOnlyMemory<float> samples) =>
+        AmplifyIfQuiet(samples.Span) is { } amplified ? amplified : samples;
+
+    private static float[]? AmplifyIfQuiet(ReadOnlySpan<float> samples)
+    {
         var peak = MeasureRobustPeak(samples);
 
-        if (peak <= 0f) return samples;
+        if (peak <= 0f) return null;
         var peakDb = 20 * Math.Log10(peak);
-        if (peakDb >= QuietPeakThresholdDb || peakDb < NoisePeakDb) return samples;
+        if (peakDb >= QuietPeakThresholdDb || peakDb < NoisePeakDb) return null;
 
         // Для короткого слова сохраняем прежний подъём. По мере накопления
         // 20–50 окон даём акцентам запас над 98-м перцентилем. Вся фраза
@@ -45,7 +55,7 @@ public static class QuietSpeechNormalizer
 
     // Для записей >= 0.4 с используем 98-й перцентиль 20-мс оконных пиков, чтобы одиночный щелчок
     // мыши/клавиши в тихой диктовке не отключал подъём громкости. Для коротких фрагментов — точный пик.
-    private static float MeasureRobustPeak(float[] samples)
+    private static float MeasureRobustPeak(ReadOnlySpan<float> samples)
     {
         const int frameSize = 320; // 20 мс при 16 кГц
         var frameCount = samples.Length / frameSize;
@@ -65,7 +75,7 @@ public static class QuietSpeechNormalizer
             Span<float> stackPeaks = stackalloc float[frameCount];
             for (var frame = 0; frame < frameCount; frame++)
             {
-                var framePeak = MaxAbs(samples.AsSpan(frame * frameSize, frameSize));
+                var framePeak = MaxAbs(samples.Slice(frame * frameSize, frameSize));
                 if (framePeak >= threshold && ++loudCount >= loudNeededForEarlyExit)
                     return 1f;
                 stackPeaks[frame] = framePeak;
@@ -77,7 +87,7 @@ public static class QuietSpeechNormalizer
         // Для длинных записей (> 10.2 с) сначала пробуем ранний выход без аренды массива.
         for (var frame = 0; frame < frameCount; frame++)
         {
-            if (MaxAbs(samples.AsSpan(frame * frameSize, frameSize)) >= threshold &&
+            if (MaxAbs(samples.Slice(frame * frameSize, frameSize)) >= threshold &&
                 ++loudCount >= loudNeededForEarlyExit)
             {
                 return 1f;
@@ -88,7 +98,7 @@ public static class QuietSpeechNormalizer
         try
         {
             for (var frame = 0; frame < frameCount; frame++)
-                peaks[frame] = MaxAbs(samples.AsSpan(frame * frameSize, frameSize));
+                peaks[frame] = MaxAbs(samples.Slice(frame * frameSize, frameSize));
             Array.Sort(peaks, 0, frameCount);
             // Пропускаем не более 1–2% самых громких кадров (щелчки), оставаясь в верху речевой энергии.
             return peaks[percentileIndex];
@@ -126,7 +136,7 @@ public static class QuietSpeechNormalizer
         return max;
     }
 
-    private static void ScaleAndClamp(float[] source, float[] destination, float gain)
+    private static void ScaleAndClamp(ReadOnlySpan<float> source, float[] destination, float gain)
     {
         var i = 0;
         if (Vector.IsHardwareAccelerated && source.Length >= Vector<float>.Count)
@@ -138,7 +148,7 @@ public static class QuietSpeechNormalizer
             var limit = source.Length - stride;
             for (; i <= limit; i += stride)
             {
-                var scaled = new Vector<float>(source, i) * vgain;
+                var scaled = new Vector<float>(source[i..]) * vgain;
                 // При отсутствии NaN (99.9999% случаев) ограничиваем векторно; на NaN откатываемся на Math.Clamp.
                 if (Vector.EqualsAll(scaled, scaled))
                 {

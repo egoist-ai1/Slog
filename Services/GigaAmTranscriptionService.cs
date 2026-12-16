@@ -466,15 +466,21 @@ internal static class AudioSampleReader
         ISampleProvider provider = reader;
         if (reader.WaveFormat.Channels > 1) provider = new StereoToMonoSampleProvider(provider);
         if (provider.WaveFormat.SampleRate != 16_000) provider = new WdlResamplingSampleProvider(provider, 16_000);
-        foreach (var chunk in ReadChunks(provider, cancellationToken, maxSeconds)) yield return chunk;
+        var estimate = (int)Math.Min(maxSeconds * 16_000d, Math.Ceiling(reader.TotalTime.TotalSeconds * 16_000));
+        foreach (var chunk in ReadChunks(provider, cancellationToken, maxSeconds, estimate)) yield return chunk;
     }
 
     internal static IEnumerable<GigaAmAudioChunk> ReadChunks(ISampleProvider provider,
-        CancellationToken cancellationToken = default, int maxSeconds = GigaAmAudioChunker.DefaultMaxSeconds)
+        CancellationToken cancellationToken = default, int maxSeconds = GigaAmAudioChunker.DefaultMaxSeconds,
+        int? estimatedSamples = null)
     {
         var sampleRate = provider.WaveFormat.SampleRate;
         var capacity = checked(maxSeconds * sampleRate + 1);
-        var buffer = new float[capacity];
+        // Для короткого файла не резервируем все 20–35 секунд. Длительность из
+        // заголовка служит только подсказкой: конец определяет сам декодер.
+        var initial = estimatedSamples is > 0 && estimatedSamples < capacity
+            ? Math.Min(capacity, estimatedSamples.Value + 1) : capacity;
+        var buffer = new float[initial];
         var filled = 0;
         var paragraphBefore = false;
         while (true)
@@ -483,7 +489,8 @@ internal static class AudioSampleReader
             while (filled < capacity)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var read = provider.Read(buffer, filled, capacity - filled);
+                if (filled == buffer.Length) Array.Resize(ref buffer, capacity);
+                var read = provider.Read(buffer, filled, buffer.Length - filled);
                 if (read == 0) break;
                 filled += read;
             }
@@ -722,12 +729,22 @@ internal static class TranscriptChunkJoiner
 
     internal static string Join(IReadOnlyList<DecodedAudioChunk> chunks)
     {
+        if (chunks.Count == 0) return string.Empty;
+        if (chunks.Count == 1)
+        {
+            var text = chunks[0].Text.Trim(' ');
+            if (!text.Contains("  ", StringComparison.Ordinal) &&
+                !text.Contains("\r\n\r\n ", StringComparison.Ordinal)) return text;
+        }
         var result = new List<string>();
         int? previousChunkWordCount = null;
         foreach (var chunk in chunks)
         {
             var words = chunk.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            var overlap = FindBoundaryOverlap(result, previousChunkWordCount, words);
+            if (words.Length == 0) continue;
+            // Граница абзаца проходит посередине паузы от 1050 мс. Перекрытие
+            // в 240 мс лежит в тишине, поэтому повтор после паузы произнесён заново.
+            var overlap = chunk.ParagraphBreakBefore ? 0 : FindBoundaryOverlap(result, previousChunkWordCount, words);
             if (chunk.ParagraphBreakBefore && result.Count > 0)
             {
                 result[^1] += Environment.NewLine + Environment.NewLine;
@@ -775,24 +792,20 @@ internal static class TranscriptChunkJoiner
 
     private static bool TokensMatch(string left, string right)
     {
-        var normalizedLeft = Normalize(left);
-        return normalizedLeft.Length > 0 &&
-            string.Equals(normalizedLeft, Normalize(right), StringComparison.Ordinal);
+        // Снимаем только внешнюю пунктуацию. Знак числа, десятичная запятая,
+        // суффиксы C++/C# и символы внутри идентификатора меняют смысл.
+        const string punctuation = ".,!?;:…«»„“”\"()[]{}";
+        var a = left.AsSpan().Trim(punctuation);
+        var b = right.AsSpan().Trim(punctuation);
+        if (a.Length != b.Length) return false;
+        var hasWord = false;
+        for (var i = 0; i < a.Length; i++)
+        {
+            if (Fold(a[i]) != Fold(b[i])) return false;
+            hasWord |= char.IsLetterOrDigit(a[i]);
+        }
+        return hasWord;
     }
 
-    private static string Normalize(string token)
-    {
-        Span<char> buffer = token.Length <= 64 ? stackalloc char[token.Length] : new char[token.Length];
-        var length = 0;
-        foreach (var character in token)
-        {
-            if (!char.IsLetterOrDigit(character))
-            {
-                continue;
-            }
-            var lowered = char.ToLowerInvariant(character);
-            buffer[length++] = lowered is 'ё' ? 'е' : lowered;
-        }
-        return new string(buffer[..length]);
-    }
+    private static char Fold(char value) => value is 'ё' or 'Ё' ? 'е' : char.ToLowerInvariant(value);
 }

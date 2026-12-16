@@ -33,7 +33,7 @@ internal static class AcousticLatinCorroborator
         "вид", "газ", "гол", "дар", "дом", "дог", "душ", "зал", "зона", "кадр", "кар",
         "кейс", "кит", "клуб", "ком", "кон", "коп", "кор", "кот", "курс", "лаб", "лак",
         "лед", "лом", "лук", "маг", "май", "мак", "мат", "мед", "мир",
-        "миф", "мод", "мост", "нет", "ноль", "нос", "нота", "ось", "паз", "пак", "пар",
+        "миф", "мод", "мост", "надо", "нельзя", "нет", "ноль", "нос", "нота", "ось", "паз", "пак", "пар",
         "пас", "пик", "пин", "пир", "план", "плюс", "пол", "поп", "приз", "про", "путь",
         "раз", "рай", "рак", "ранг", "рейс", "ринг", "риск", "род", "рок", "ром", "рот",
         "ряд", "сад", "сам", "сан", "сет", "сид", "сок", "сон", "сорт", "спа", "спор",
@@ -123,7 +123,7 @@ internal static class AcousticLatinCorroborator
                 {
                     var w1 = composed.AsSpan(p1.Start, p1.Length);
                     var w2 = composed.AsSpan(p2.Start, p2.Length);
-                    if (IsPureCyrillic(w1) && IsPureCyrillic(w2) &&
+                    if (IsPureCyrillic(w1) && IsPureCyrillic(w2) && !IsNegation(w1) && !IsNegation(w2) &&
                         TryFindUnmappedLatinBetween(mapping, i, i + 1, secondaryAudioTranscript, secondaryTokens, out var sIdx))
                     {
                         var sTok = secondaryTokens[sIdx];
@@ -179,6 +179,11 @@ internal static class AcousticLatinCorroborator
 
     private static bool IsStandalone(string text, WordSpan word) =>
         DictationWordBoundary.IsStandalone(text, word.Start, word.Length);
+
+    private static bool IsNegation(ReadOnlySpan<char> word) =>
+        word.Equals("не", StringComparison.OrdinalIgnoreCase) ||
+        word.Equals("ни", StringComparison.OrdinalIgnoreCase) ||
+        word.Equals("нет", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsSimpleSpaceOrHyphen(ReadOnlySpan<char> gap)
     {
@@ -377,7 +382,9 @@ internal static class AcousticLatinCorroborator
         var minLen = Math.Min(a.Length, b.Length);
         if (minLen * 10 < maxLen * 6) return false;
         // Первая фонетическая буква должна совпадать (защищает от случайных пересечений коротких основ).
-        if (a[0] != b[0]) return false;
+        // Для длинных идентификаторов оставляем точное совпадение выше. Квадратичное
+        // сравнение строк на тысячи знаков не помогает восстановить название на слух.
+        if (a[0] != b[0] || maxLen > 96) return false;
         var dist = Levenshtein(a, b);
         var maxDist = maxLen <= 4 ? 1 : (int)Math.Floor(maxLen * 0.28);
         if (dist <= maxDist) return true;

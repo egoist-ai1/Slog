@@ -18,6 +18,22 @@ public sealed class QuietSpeechNormalizerTests
     private static double PeakDb(float[] samples) => 20 * Math.Log10(samples.Max(Math.Abs));
 
     [Fact]
+    public void File_chunk_uses_only_the_requested_audio_and_does_not_copy_normal_speech()
+    {
+        foreach (var db in new[] { -14d, -38d, -80d })
+        {
+            var samples = Tone(db, 200_003);
+            var backing = Enumerable.Repeat(1f, samples.Length + 40_000).ToArray();
+            samples.CopyTo(backing, 20_000);
+            var slice = new ReadOnlyMemory<float>(backing, 20_000, samples.Length);
+            var actual = QuietSpeechNormalizer.ApplyToChunk(slice);
+            Assert.Equal(db != -38, actual.Equals(slice));
+            Assert.True(QuietSpeechNormalizer.Apply(samples).AsSpan().SequenceEqual(actual.Span));
+            Assert.True(samples.AsSpan().SequenceEqual(slice.Span));
+        }
+    }
+
+    [Fact]
     public void NormalSpeechIsReturnedUntouched()
     {
         var samples = Tone(-14);

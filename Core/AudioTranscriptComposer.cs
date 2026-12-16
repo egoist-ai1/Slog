@@ -38,7 +38,10 @@ public static class AudioTranscriptComposer
             return primary;
         }
 
-        var mapping = Align(words, formattedWords);
+        // Если слова совпали, выравнивание уже известно: не строим таблицу расстояний
+        // и не материализуем отдельную строку для каждого слова обеих гипотез.
+        var mapping = WordsMatch(primary, words, secondaryAudioTranscript, formattedWords)
+            ? null : Align(Keys(primary, words), Keys(secondaryAudioTranscript, formattedWords));
         var result = new StringBuilder(primary.Length);
         var joinWithHyphen = false;
         for (var index = 0; index < words.Count; index++)
@@ -50,7 +53,7 @@ public static class AudioTranscriptComposer
             joinWithHyphen = false;
 
             var word = words[index];
-            var otherIndex = mapping[index];
+            var otherIndex = mapping is null ? index : mapping[index];
             var capitalize = otherIndex >= 0 && CanCapitalize(primary, word) &&
                 Rune.IsUpper(Rune.GetRuneAt(secondaryAudioTranscript, formattedWords[otherIndex].Start));
             if (capitalize)
@@ -78,7 +81,7 @@ public static class AudioTranscriptComposer
                             afterEnd == offset + 1 &&
                             otherIndex + 1 < formattedWords.Count &&
                             index + 1 < words.Count &&
-                            mapping[index + 1] == otherIndex + 1;
+                            (mapping is null || mapping[index + 1] == otherIndex + 1);
                         if (isIntraWordHyphen)
                         {
                             result.Append('-');
@@ -100,7 +103,7 @@ public static class AudioTranscriptComposer
                             afterEnd == offset + 1 &&
                             otherIndex + 1 < formattedWords.Count &&
                             index + 1 < words.Count &&
-                            mapping[index + 1] == otherIndex + 1;
+                            (mapping is null || mapping[index + 1] == otherIndex + 1);
                         if (isIntraWordDash)
                         {
                             result.Append(character);
@@ -205,15 +208,33 @@ public static class AudioTranscriptComposer
             }
             while (IsLexical(rune));
 
-            var length = offset - start;
-            var key = text.Substring(start, length).ToLowerInvariant().Replace('ё', 'е');
-            tokens.Add(new Token(start, length, key));
+            tokens.Add(new Token(start, offset - start));
         }
 
         return true;
     }
 
-    private static int[] Align(IReadOnlyList<Token> primary, IReadOnlyList<Token> secondary)
+    private static bool WordsMatch(string first, List<Token> left, string second, List<Token> right)
+    {
+        if (left.Count != right.Count) return false;
+        for (var i = 0; i < left.Count; i++)
+        {
+            var a = first.AsSpan(left[i].Start, left[i].Length);
+            var b = second.AsSpan(right[i].Start, right[i].Length);
+            if (!a.Equals(b, StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        return true;
+    }
+
+    private static string[] Keys(string text, List<Token> words)
+    {
+        var keys = new string[words.Count];
+        for (var i = 0; i < keys.Length; i++)
+            keys[i] = text.Substring(words[i].Start, words[i].Length).ToLowerInvariant().Replace('ё', 'е');
+        return keys;
+    }
+
+    private static int[] Align(IReadOnlyList<string> primary, IReadOnlyList<string> secondary)
     {
         var width = secondary.Count + 1;
         var totalCells = (primary.Count + 1) * width;
@@ -232,7 +253,7 @@ public static class AudioTranscriptComposer
             {
                 for (var column = 1; column < width; column++)
                 {
-                    var substitution = primary[row - 1].Key == secondary[column - 1].Key ? 0 : 1;
+                    var substitution = primary[row - 1] == secondary[column - 1] ? 0 : 1;
                     distance[row * width + column] = Math.Min(
                         Math.Min(distance[(row - 1) * width + column] + 1,
                             distance[row * width + column - 1] + 1),
@@ -246,7 +267,7 @@ public static class AudioTranscriptComposer
             var y = secondary.Count;
             while (x > 0 || y > 0)
             {
-                var substitution = x > 0 && y > 0 && primary[x - 1].Key == secondary[y - 1].Key ? 0 : 1;
+                var substitution = x > 0 && y > 0 && primary[x - 1] == secondary[y - 1] ? 0 : 1;
                 // The prototype's deterministic tie order is diagonal, primary deletion, insertion.
                 // Even a substituted anchor may supply punctuation, but never its secondary word.
                 if (x > 0 && y > 0 &&
@@ -274,5 +295,5 @@ public static class AudioTranscriptComposer
         }
     }
 
-    private readonly record struct Token(int Start, int Length, string Key);
+    private readonly record struct Token(int Start, int Length);
 }

@@ -248,7 +248,7 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
                 foreach (var chunk in AudioSampleReader.ReadChunks(audioPath, cancellationToken, MaxChunkSeconds))
                 {
                     progress?.Report(new ModelProgress("Распознаю и оформляю", null));
-                    var value = await DecodeChunkAsync(QuietSpeechNormalizer.Apply(GigaAmTranscriptionService.GetEngineSamples(chunk.Samples)), format, cancellationToken)
+                    var value = await DecodeChunkAsync(QuietSpeechNormalizer.ApplyToChunk(chunk.Samples), format, cancellationToken)
                         .ConfigureAwait(false);
                     if (!string.IsNullOrWhiteSpace(value))
                         decoded.Add(new DecodedAudioChunk(value, chunk.ParagraphBreakBefore));
@@ -377,7 +377,40 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
 
         // Запятая внутри числительного может помешать нормализации. Проверяем и границы, и значение.
         var formattedWithDigits = RussianNumberNormalizer.Normalize(formatted);
-        return SameNumberLiterals(rawWithDigits, formattedWithDigits) ? formattedWithDigits : rawWithDigits;
+        return SameNumberLiterals(rawWithDigits, formattedWithDigits) && SameWords(rawWithDigits, formattedWithDigits)
+            ? formattedWithDigits : rawWithDigits;
+    }
+
+    // Совпадения чисел недостаточно: в оформленной версии может пропасть «не».
+    // Разрешаем сокращение единицы измерения только непосредственно за числом.
+    private static bool SameWords(string raw, string formatted)
+    {
+        var left = raw.AsSpan();
+        var right = formatted.AsSpan();
+        var afterNumber = false;
+        while (true)
+        {
+            var word = NextWord(ref left);
+            var candidate = NextWord(ref right);
+            if (word.IsEmpty || candidate.IsEmpty) return word.IsEmpty && candidate.IsEmpty;
+            if (!word.SequenceEqual(candidate) &&
+                !(word[0] is >= 'А' and <= 'я' or 'ё' or 'Ё' &&
+                  char.ToUpperInvariant(word[0]) == candidate[0] && word[1..].SequenceEqual(candidate[1..])) &&
+                !(afterNumber && candidate is "км" && word is "километр" or "километра" or "километров"))
+                return false;
+            afterNumber = char.IsDigit(word[^1]);
+        }
+
+        static ReadOnlySpan<char> NextWord(ref ReadOnlySpan<char> text)
+        {
+            const string separators = " \t\r\n,.;:!?…";
+            text = text.TrimStart(separators);
+            var end = text.IndexOfAny(separators);
+            if (end < 0) end = text.Length;
+            var word = text[..end];
+            text = text[end..];
+            return word;
+        }
     }
 
     private static bool SameNumberLiterals(string expected, string candidate)

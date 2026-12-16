@@ -138,6 +138,20 @@ public sealed class TranscriptionPipelineTests
         Assert.Equal("раз два три, четыре пять", joined);
     }
 
+    [Theory]
+    [InlineData("План готов.", "Готов. Начинаем.", true, "План готов.\r\n\r\nГотов. Начинаем.")]
+    [InlineData("Проверка.", "Проверка.", true, "Проверка.\r\n\r\nПроверка.")]
+    [InlineData("Цена 3,5", "35 рублей", false, "Цена 3,5 35 рублей")]
+    [InlineData("От -15", "15 градусов", false, "От -15 15 градусов")]
+    [InlineData("Версия 1.2", "12 ошибок", false, "Версия 1.2 12 ошибок")]
+    [InlineData("Цена 3,5,", "3,5 рубля", false, "Цена 3,5, рубля")]
+    [InlineData("Пишем C++", "C и Python", false, "Пишем C++ C и Python")]
+    public void Chunk_joiner_respects_real_pauses_and_significant_symbols(
+        string left, string right, bool pause, string expected)
+    {
+        Assert.Equal(expected, TranscriptChunkJoiner.Join([new(left, false), new(right, pause)]));
+    }
+
     [Fact]
     public void Chunk_joiner_keeps_a_phrase_the_speaker_actually_repeated()
     {

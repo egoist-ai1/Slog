@@ -61,9 +61,38 @@ public static class RussianNumberNormalizer
         "один", "одна", "одно"
     };
 
+    // Профиль v4 вызывает нормализацию для обеих версий фразы. Пока не встретилось
+    // хотя бы одно числительное, не создаём список токенов и копии слов.
+    private static readonly Dictionary<(int Length, char First), string[]> NumberWords =
+        Units.Keys.Concat(Scales.Keys).Concat(OrdinalDays.Keys)
+            .GroupBy(word => (word.Length, word[0]))
+            .ToDictionary(group => group.Key, group => group.ToArray());
+
+    private static bool ContainsNumberWord(ReadOnlySpan<char> text)
+    {
+        for (var i = 0; i < text.Length;)
+        {
+            if (!char.IsLetter(text[i]))
+            {
+                i++;
+                continue;
+            }
+            var start = i++;
+            while (i < text.Length && char.IsLetter(text[i])) i++;
+            var word = text[start..i];
+            if (!NumberWords.TryGetValue((word.Length, char.ToLowerInvariant(word[0])), out var candidates))
+                continue;
+            // Полный разбор сводит «ё» к «е», например в «четвёртое».
+            if (word.IndexOfAny('ё', 'Ё') >= 0) return true;
+            foreach (var candidate in candidates)
+                if (word.Equals(candidate, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
     public static string Normalize(string text)
     {
-        if (string.IsNullOrWhiteSpace(text))
+        if (string.IsNullOrEmpty(text) || !ContainsNumberWord(text))
         {
             return text;
         }
@@ -503,40 +532,19 @@ public static class RussianNumberNormalizer
     private static List<Token> Tokenize(string text)
     {
         var tokens = new List<Token>(text.Length / 4);
-        var builder = new StringBuilder(24);
-        var isWord = false;
-
-        foreach (var character in text)
+        for (var start = 0; start < text.Length;)
         {
-            var characterIsWord = char.IsLetter(character);
-            if (builder.Length > 0 && characterIsWord != isWord)
-            {
-                tokens.Add(Token.Create(builder.ToString(), isWord));
-                builder.Clear();
-            }
-
-            isWord = characterIsWord;
-            builder.Append(character);
-        }
-
-        if (builder.Length > 0)
-        {
-            tokens.Add(Token.Create(builder.ToString(), isWord));
+            var isWord = char.IsLetter(text[start]);
+            var end = start + 1;
+            while (end < text.Length && char.IsLetter(text[end]) == isWord) end++;
+            tokens.Add(Token.Create(text[start..end], isWord));
+            start = end;
         }
 
         return tokens;
     }
 
-    private static string Fold(string value)
-    {
-        var builder = new StringBuilder(value.Length);
-        foreach (var character in value)
-        {
-            var lowered = char.ToLowerInvariant(character);
-            builder.Append(lowered is 'ё' ? 'е' : lowered);
-        }
-        return builder.ToString();
-    }
+    private static string Fold(string value) => value.ToLowerInvariant().Replace('ё', 'е');
 
     private readonly record struct Token(string Text, string Normalized, bool IsWord)
     {
