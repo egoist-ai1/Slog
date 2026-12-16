@@ -82,6 +82,7 @@ internal readonly record struct DictationField(
 {
     internal long ObservedAt { get; init; }
     internal uint ProviderProcess { get; init; }
+    internal bool ProcessFromWindow { get; init; }
     internal int? RemainingCharacters { get; init; }
 
     internal bool Accepts(string prepared) =>
@@ -89,7 +90,7 @@ internal readonly record struct DictationField(
         (!DigitsOnly || !prepared.AsSpan().ContainsAnyExceptInRange('0', '9'));
 
     internal bool IsSameField(DictationField other) =>
-        ProviderProcess == other.ProviderProcess && Focus == other.Focus &&
+        ProviderProcess == other.ProviderProcess && ProcessFromWindow == other.ProcessFromWindow && Focus == other.Focus &&
         (Focus != 0 || RuntimeId is { Length: > 0 }) &&
         RuntimeId.AsSpan().SequenceEqual(other.RuntimeId);
 

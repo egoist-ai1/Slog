@@ -161,6 +161,12 @@ public interface ISampleTranscriptionService
 public interface ITextInsertionService
 {
     Task InsertAsync(string text, nint targetWindow, CancellationToken cancellationToken);
+
+    Task InsertCheckedAsync(string text, nint targetWindow, Func<bool>? stillFocused, CancellationToken cancellationToken)
+    {
+        if (stillFocused?.Invoke() == false) throw new InvalidOperationException("Поле ввода изменилось.");
+        return InsertAsync(text, targetWindow, cancellationToken);
+    }
 }
 
 public interface IClipboardService

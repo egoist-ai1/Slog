@@ -39,6 +39,11 @@ internal sealed class FieldFocusWatch : IDisposable
     internal bool Available => _hook != 0 && (_childProcess == 0 || _childHook != 0) && _initialInput.HasValue;
     internal bool Changed => _changed;
 
+    // Chromium может объединить быстрые переходы A → B → A в одно состояние.
+    // При отсутствии PID у UIA дополнительно проверяем ввод в пределах самого запроса.
+    internal bool Invalidated(DictationField field, bool requireStableInput = false) =>
+        _changed || ((field.ProcessFromWindow || requireStableInput) && _lastInput() != _initialInput);
+
     internal async ValueTask<bool> ConfirmInitialAsync(DictationField field, bool delayed)
     {
         // Вложенный провайдер может не посылать WinEvent от имени процесса окна.
@@ -48,7 +53,7 @@ internal sealed class FieldFocusWatch : IDisposable
         // Ответ UIA и событие фокуса могут попасть в очередь почти одновременно.
         // Сначала даём потоку обработать уже ожидающие уведомления Windows.
         await Dispatcher.Yield(DispatcherPriority.Background);
-        return !_changed && (!delayed || _lastInput() == _initialInput);
+        return !Invalidated(field, delayed);
     }
 
     public void Dispose()

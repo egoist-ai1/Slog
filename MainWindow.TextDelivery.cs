@@ -10,6 +10,19 @@ public partial class MainWindow
     // если одно целевое окно зависло и ушло за бюджет.
     private static readonly FieldProbeLimiter FieldChecks = new();
 
+    private static Task<DictationField> InspectInitialFieldAsync(TakeContext take, FieldInspector inspect)
+    {
+        // Между первым ответом и распознаванием пользователь может уйти в соседнее
+        // поле и вернуться. Ввод здесь ожидаем, включая отпускание кнопки диктовки.
+        var focus = GetFocusedChildWindow(take.TargetWindow);
+        GameForegroundPolicy.GetWindowThreadProcessId(take.TargetWindow, out var process);
+        uint child = 0;
+        if (focus != 0) GameForegroundPolicy.GetWindowThreadProcessId(focus, out child);
+        take.RecordingFocus = new FieldFocusWatch(process, take.TargetWindow, childProcess: child);
+        // Release должен видеть готовность самого запроса без второго await в очереди окна.
+        return inspect(take.TargetWindow, focus, take.InitialProbeToken, FieldProbeStage.Initial);
+    }
+
     private async Task<DictationDeliveryResult> DeliverTakeAsync(TakeContext take, string text, CancellationToken token)
     {
         if (take.InitialFieldCheck is not { } initialCheck)
@@ -26,7 +39,7 @@ public partial class MainWindow
         // Подписка остаётся на потоке окна до завершения вставки, включая повторы.
         GameForegroundPolicy.GetWindowThreadProcessId(active, out var pid);
         var virtualField = initial.RuntimeId is { Length: > 0 };
-        if (virtualField && pid == 0)
+        if (virtualField && (pid == 0 || take.RecordingFocus is { Available: false }))
             return new(DictationDeliveryStatus.UnverifiedTarget);
         using var watch = virtualField ? new FieldFocusWatch(pid, active,
             childProcess: active == take.TargetWindow ? initial.ProviderProcess : 0) : null;
@@ -39,15 +52,17 @@ public partial class MainWindow
                 .ConfigureAwait(false);
             if (watch is null || current.Access is FieldAccess.Sensitive or FieldAccess.Unknown) return current;
             // Обрабатываем ожидающее событие смены фокуса до передачи снимка службе вставки.
-            return await Dispatcher.InvokeAsync(() => watch.Changed ? default : current,
+            return await Dispatcher.InvokeAsync(() => watch.Invalidated(initial, current.ProcessFromWindow) ? default : current,
                 System.Windows.Threading.DispatcherPriority.Background, ct);
         }
 
-        bool StillFocused() => watch?.Changed != true && active == take.TargetWindow &&
+        bool StillFocused() => (!virtualField || take.RecordingFocus?.Changed != true) &&
+            watch?.Invalidated(initial) != true && active == take.TargetWindow &&
             _interactionHooks.CaptureForegroundTarget() == take.TargetWindow &&
             GetFocusedChildWindow(take.TargetWindow) == focus;
         // Подтверждение свежего UIA-элемента выполняется после подготовки буфера, перед каждой записью.
-        return await _delivery.DeliverToFieldAsync(text, take.TargetWindow, initial, StillFocused, token, Confirm);
+        return await _delivery.DeliverToFieldAsync(text, take.TargetWindow, initial, StillFocused, token, Confirm,
+            () => watch?.Invalidated(initial) != true);
     }
 
     private static nint GetFocusedChildWindow(nint targetWindow) => NativeLiveEditTarget.FocusForWindow(targetWindow);
@@ -100,15 +115,29 @@ public partial class MainWindow
         if (password is true) return new(FieldAccess.Sensitive);
         if (password is not false || element is null) return default;
         var id = element.GetCachedPropertyValue(AutomationElement.RuntimeIdProperty, true) as int[];
-        if (id is not { Length: > 0 } || element.Cached.ProcessId <= 0) return default;
+        if (id is not { Length: > 0 }) return default;
+        var reported = element.Cached.ProcessId;
+        var owner = ResolveFieldProcess(element, reported, focus);
+        if (owner == 0) return default;
         var writable = IsWritable(element, method);
         // Edit сам по себе не доказывает однострочность, например WPF TextBox умеет оба режима.
         var single = element.Cached.ControlType == ControlType.Edit &&
             element.Cached.ClassName is "SearchBox" or "AutoSuggestBox" or "OmniboxViewViews";
         return new(writable ? FieldAccess.Writable : FieldAccess.ReadOnly, focus, id, single)
         {
-            ProviderProcess = (uint)element.Cached.ProcessId
+            ProviderProcess = owner, ProcessFromWindow = reported == 0
         };
+    }
+
+    internal static uint ResolveFieldProcess(AutomationElement element, int reported, nint focus)
+    {
+        if (reported > 0) return (uint)reported;
+        // Edge может вернуть ноль на всём пути до корня. Нельзя подставлять PID
+        // активного окна, пока не доказано, что элемент находится в его дереве.
+        if (reported != 0 || focus == 0 ||
+            GameForegroundPolicy.GetWindowThreadProcessId(focus, out var owner) == 0 || owner == 0)
+            return 0;
+        return AutomationLiveEditTarget.BelongsToWindow(element, focus) ? owner : 0;
     }
 
     private static bool IsWritable(AutomationElement element, PasteMethod method)

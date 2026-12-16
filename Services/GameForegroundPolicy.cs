@@ -129,11 +129,9 @@ internal sealed record ForegroundApplication(string ProcessName, string? Executa
 }
 
 /// <summary>
-/// Keeps a cached answer to "is a game in the foreground?" so the mouse hook can read it as a
-/// single volatile field. Foreground changes arrive through a WinEvent hook and are resolved on
-/// the thread pool; results are memoized per process id.
+/// Обновляет признак игры для мыши и запускает подготовку UIA при смене окна браузера.
 /// </summary>
-internal sealed class ForegroundGameMonitor : IDisposable
+internal sealed class ForegroundApplicationMonitor : IDisposable
 {
     private const uint EventSystemForeground = 0x0003;
     private const uint WinEventOutOfContext = 0x0000;
@@ -143,10 +141,11 @@ internal sealed class ForegroundGameMonitor : IDisposable
     private nint _hook;
     private volatile bool _isGame;
     private volatile string _processName = string.Empty;
+    private nint _currentWindow;
     private uint _currentProcessId;
     private bool _disposed;
 
-    internal ForegroundGameMonitor()
+    internal ForegroundApplicationMonitor()
     {
         _callback = OnForegroundChanged;
     }
@@ -195,12 +194,13 @@ internal sealed class ForegroundGameMonitor : IDisposable
             return;
         }
 
-        if (processId == Volatile.Read(ref _currentProcessId))
+        if (window == _currentWindow && processId == _currentProcessId)
         {
             return;
         }
 
-        Volatile.Write(ref _currentProcessId, processId);
+        _currentWindow = window;
+        _currentProcessId = processId;
 
         // Resolved synchronously and without caching. QueryFullProcessImageName is cheap enough
         // for the message pump, and skipping the cache removes two failure modes at once: a stale
@@ -208,6 +208,7 @@ internal sealed class ForegroundGameMonitor : IDisposable
         // game held earlier — which would either kill the trigger in an ordinary application or,
         // worse, fire it inside a game.
         Apply(GameForegroundPolicy.Describe(processId));
+        if (!_isGame) ChromiumFieldWarmup.OnForeground(window, processId, _processName);
     }
 
     private void Apply(ForegroundApplication application)

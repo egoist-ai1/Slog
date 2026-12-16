@@ -242,6 +242,34 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         });
 
     [Fact]
+    public Task Returning_to_the_same_virtual_field_during_recognition_requires_manual_paste() =>
+        dispatcher.RunAsync(async () =>
+        {
+            using var source = HiddenFieldWindow();
+            var insertion = new RecordingInsertion();
+            var clipboard = new NullClipboard();
+            var field = new DictationField(FieldAccess.Writable, source.Handle, [9, 2])
+                { ProviderProcess = (uint)Environment.ProcessId };
+            await using var f = new WindowFixture(
+                configure: capture => capture.ReturnSpeech = true,
+                delivery: new DictationDeliveryService(clipboard, insertion),
+                inspect: (_, _, _, _) => Task.FromResult(field));
+            await f.ReadyAsync();
+            f.Foreground = source.Handle;
+            f.Transcription.SampleHandler = async (_, token) =>
+            {
+                NotifyWinEvent(0x8005, source.Handle, -4, 0);
+                await Task.Delay(50, token);
+                return "Проверка";
+            };
+            f.Press(PushToTalkSource.Keyboard);
+            await WaitUntil(() => f.Window.IsRecording);
+            await f.ReleaseAsync(PushToTalkSource.Keyboard);
+            Assert.Equal(1, clipboard.Copies);
+            Assert.Empty(insertion.Inserted);
+        });
+
+    [Fact]
     public Task Same_window_focus_event_invalidates_an_already_sampled_final_response() => dispatcher.RunAsync(async () =>
     {
         using var source = HiddenFieldWindow();
@@ -295,7 +323,13 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
             () => input = 43, System.Windows.Threading.DispatcherPriority.Input);
         Assert.False(await watch.ConfirmInitialAsync(field, delayed: true));
         Assert.True(await watch.ConfirmInitialAsync(field, delayed: false));
+        var inherited = field with { ProcessFromWindow = true };
+        Assert.False(await watch.ConfirmInitialAsync(inherited, delayed: false));
+        Assert.True(watch.Invalidated(inherited));
+        Assert.False(watch.Invalidated(field));
         input = 42;
+        Assert.True(await watch.ConfirmInitialAsync(inherited, delayed: false));
+        Assert.False(watch.Invalidated(inherited));
         // Синтетическое уведомление от своего скрытого HWND. Фокус и ввод не меняются.
         NotifyWinEvent(0x8005, source.Handle, -4, 0);
         Assert.False(await watch.ConfirmInitialAsync(field, delayed: false));

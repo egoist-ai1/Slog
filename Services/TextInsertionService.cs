@@ -120,7 +120,11 @@ public sealed class TextInsertionService : ITextInsertionService
         return SendInput((uint)inputs.Length, inputs, NativeInputSize) == inputs.Length;
     }
 
-    public Task InsertAsync(string text, nint targetWindow, CancellationToken cancellationToken)
+    public Task InsertAsync(string text, nint targetWindow, CancellationToken cancellationToken) =>
+        InsertCheckedAsync(text, targetWindow, null, cancellationToken);
+
+    public Task InsertCheckedAsync(string text, nint targetWindow, Func<bool>? stillFocused,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -154,7 +158,7 @@ public sealed class TextInsertionService : ITextInsertionService
         cancellationToken.ThrowIfCancellationRequested();
         if (NativeLiveEditTarget.IsPasswordField(effectiveTarget) ||
             NativeLiveEditTarget.FocusForWindow(effectiveTarget) != focus ||
-            NativeMethods.GetForegroundWindow() != effectiveTarget)
+            NativeMethods.GetForegroundWindow() != effectiveTarget || stillFocused?.Invoke() == false)
             throw new InvalidOperationException("Поле ввода изменилось. Текст скопирован.");
         var sent = SendInput((uint)inputs.Length, inputs, NativeInputSize);
         if (sent != inputs.Length)

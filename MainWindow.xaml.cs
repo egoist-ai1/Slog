@@ -79,6 +79,7 @@ public partial class MainWindow : Window, IDisposable
     private GlobalHotkeyService? _hotkey;
     private KeyboardShortcut? _keyboardShortcut;
     private MousePushToTalkService? _mouseHotkey;
+    private ForegroundApplicationMonitor? _keyboardForeground;
     private MouseActivationButtons _mouseButtons;
     private ActivationConfiguration _activationConfiguration = ActivationConfiguration.Default;
     private DateTime _recordingStartedUtc;
@@ -561,6 +562,17 @@ public partial class MainWindow : Window, IDisposable
             }
 
             _pushToTalk.Reset();
+            // Если мышь включена, её поток уже наблюдает за сменой активного окна.
+            if (_mouseHotkey is null && _keyboardForeground is null && _cancelKey is not null)
+            {
+                _keyboardForeground = new ForegroundApplicationMonitor();
+                _keyboardForeground.Start();
+            }
+            else if (_mouseHotkey is not null)
+            {
+                _keyboardForeground?.Dispose();
+                _keyboardForeground = null;
+            }
             _activationConfiguration = configuration;
             if (persist)
             {
@@ -1349,6 +1361,7 @@ public partial class MainWindow : Window, IDisposable
         _lifetimeCancellation.Cancel();
         _hotkey?.Dispose();
         _mouseHotkey?.Dispose();
+        _keyboardForeground?.Dispose();
         _modelManager.ProgressChanged -= OnModelProgressChanged;
         _audioCapture.LevelChanged -= OnAudioLevelChanged;
         _audioCapture.TimbreChanged -= OnAudioTimbreChanged;

@@ -371,6 +371,48 @@ public sealed class DictationDeliveryServiceTests
     }
 
     [Fact]
+    public async Task Losing_focus_at_the_insertion_boundary_does_not_send_input()
+    {
+        var clipboard = new FakeClipboard();
+        var insertion = new FakeInsertion();
+        var service = new DictationDeliveryService(clipboard, insertion);
+        var current = new DictationField(FieldAccess.Writable, 12, [7]);
+        var checks = 0;
+        var result = await service.DeliverToFieldAsync("Проверка", 42, current,
+            () => ++checks < 3, CancellationToken.None, _ => Task.FromResult(current));
+        Assert.Equal(DictationDeliveryStatus.ClipboardFallback, result.Status);
+        Assert.Empty(insertion.Values);
+        Assert.Equal(["Проверка"], clipboard.Values);
+    }
+
+    [Fact]
+    public void Only_selected_browser_hosts_prepare_the_automation_tree()
+    {
+        Assert.True(ChromiumFieldWarmup.IsChromiumHost("msedge"));
+        Assert.True(ChromiumFieldWarmup.IsChromiumHost("Chrome"));
+        Assert.True(ChromiumFieldWarmup.IsChromiumHost("Codex"));
+        Assert.False(ChromiumFieldWarmup.IsChromiumHost("msedgewebview2"));
+        Assert.False(ChromiumFieldWarmup.IsChromiumHost("KeePass"));
+        Assert.False(ChromiumFieldWarmup.IsChromiumHost(""));
+    }
+
+    [Fact]
+    public void Missing_automation_pid_requires_a_verified_ancestor_and_a_live_window()
+    {
+        using var host = new System.Windows.Forms.Form();
+        using var edit = new System.Windows.Forms.TextBox { Parent = host };
+        using var sibling = new System.Windows.Forms.TextBox { Parent = host };
+        _ = host.Handle;
+        var element = System.Windows.Automation.AutomationElement.FromHandle(edit.Handle);
+        Assert.Equal((uint)Environment.ProcessId, MainWindow.ResolveFieldProcess(element, 0, host.Handle));
+        Assert.Equal((uint)Environment.ProcessId, MainWindow.ResolveFieldProcess(element, 0, edit.Handle));
+        Assert.Equal(0u, MainWindow.ResolveFieldProcess(element, 0, sibling.Handle));
+        Assert.Equal(0u, MainWindow.ResolveFieldProcess(element, 0, 0));
+        Assert.Equal(0u, MainWindow.ResolveFieldProcess(element, -1, edit.Handle));
+        Assert.Equal(42u, MainWindow.ResolveFieldProcess(element, 42, edit.Handle));
+    }
+
+    [Fact]
     public void Hidden_windows_fields_expose_styles_without_reading_their_contents()
     {
         using var host = new System.Windows.Forms.Form();

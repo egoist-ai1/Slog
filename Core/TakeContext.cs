@@ -64,6 +64,7 @@ internal sealed class TakeContext
     internal Task? StopTask { get; set; }
 
     internal Task<DictationField>? InitialFieldCheck { get; set; }
+    internal FieldFocusWatch? RecordingFocus { get; set; }
 
     internal CancellationToken InitialProbeToken =>
         (_initialProbe ??= CancellationTokenSource.CreateLinkedTokenSource(Token)).Token;
@@ -116,6 +117,7 @@ internal sealed class TakeContext
     internal void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        RecordingFocus?.Dispose();
         _initialProbe?.Dispose();
         _cancellation.Dispose();
     }

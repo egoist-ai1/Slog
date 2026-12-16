@@ -170,8 +170,8 @@ public sealed class ClipboardService : IRestorableClipboardService
     public Task<ClipboardSnapshot> CopyReplacingAsync(Func<Task<string?>> prepare, ClipboardSnapshot previous,
         CancellationToken cancellationToken) => CopyCoreAsync(prepare, true, previous, cancellationToken);
 
-    private async Task<ClipboardSnapshot> CopyCoreAsync(Func<Task<string?>> prepare, bool captureSnapshot,
-        ClipboardSnapshot? preceding, CancellationToken cancellationToken)
+    internal async Task<ClipboardSnapshot> CopyCoreAsync(Func<Task<string?>> prepare, bool captureSnapshot,
+        ClipboardSnapshot? preceding, CancellationToken cancellationToken, Func<bool>? canPublish = null)
     {
         IDataObject? previous = null;
         var sequence = GetClipboardSequenceNumber();
@@ -201,7 +201,7 @@ public sealed class ClipboardService : IRestorableClipboardService
         cancellationToken.ThrowIfCancellationRequested();
         var sessionId = Guid.NewGuid().ToString("N");
         using var owner = new ClipboardOwner();
-        var written = WriteNativeClipboard(owner.Handle, text, sessionId, sequence, expectedMarker)
+        var written = WriteNativeClipboard(owner.Handle, text, sessionId, sequence, expectedMarker, canPublish)
             ?? throw new InvalidOperationException("Содержимое буфера обмена изменилось.");
         // При CloseClipboard Windows может добавить производные текстовые форматы.
         // Принимаем новый номер только вместе с собственной меткой под блокировкой.
@@ -233,13 +233,17 @@ public sealed class ClipboardService : IRestorableClipboardService
         finally { GlobalUnlock(handle); }
     }
 
-    public Task<bool> TryReplaceAsync(ClipboardSnapshot snapshot, string text, CancellationToken cancellationToken)
+    public Task<bool> TryReplaceAsync(ClipboardSnapshot snapshot, string text, CancellationToken cancellationToken) =>
+        TryReplaceCheckedAsync(snapshot, text, cancellationToken, null);
+
+    internal Task<bool> TryReplaceCheckedAsync(ClipboardSnapshot snapshot, string text,
+        CancellationToken cancellationToken, Func<bool>? canPublish)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (snapshot.SessionId.Length == 0 || snapshot.Sequence == 0) return Task.FromResult(false);
         using var owner = new ClipboardOwner();
         return Task.FromResult(WriteNativeClipboard(owner.Handle, text, snapshot.SessionId, snapshot.Sequence,
-            snapshot.SessionId).HasValue);
+            snapshot.SessionId, canPublish).HasValue);
     }
 
     private bool TryConsumePreCapturedSnapshot(out DataObject? data)
@@ -274,7 +278,8 @@ public sealed class ClipboardService : IRestorableClipboardService
     /// clipboard owner and dropping every dictation. A Win32-owned global-memory block is already
     /// durable after <see cref="SetClipboardData"/>, so it has no second flush phase to deadlock.
     /// </remarks>
-    private static uint? WriteNativeClipboard(nint owner, string text, string sessionId, uint sequence, string? expectedMarker)
+    private static uint? WriteNativeClipboard(nint owner, string text, string sessionId, uint sequence,
+        string? expectedMarker, Func<bool>? canPublish = null)
     {
         var textHandle = AllocateUnicodeClipboardData(text);
         var sessionHandle = AllocateUnicodeClipboardData(sessionId);
@@ -293,6 +298,9 @@ public sealed class ClipboardService : IRestorableClipboardService
             {
                 if (sequence != GetClipboardSequenceNumber() || (expectedMarker is not null && !HasSessionMarker(expectedMarker)))
                     return null;
+                // До EmptyClipboard ещё можно отказаться без потери исходных форматов.
+                // Проверка здесь синхронная, без UIA, OLE и ожидания диспетчера.
+                if (canPublish?.Invoke() == false) return null;
                 if (!EmptyClipboard())
                 {
                     throw CreateClipboardException("EmptyClipboard");

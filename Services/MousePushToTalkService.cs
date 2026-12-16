@@ -58,7 +58,7 @@ public sealed class MousePushToTalkService : IDisposable
     private readonly ManualResetEventSlim _started = new(false);
     private readonly Thread _thread;
     private LowLevelMouseProc? _callback;
-    private ForegroundGameMonitor? _foreground;
+    private ForegroundApplicationMonitor? _foreground;
     // Предыдущее окно сторожа шло при игре на переднем плане (захват границы окна).
     private bool _windowStartedInGame;
     private bool _watchdogPausedLogged;
@@ -140,7 +140,7 @@ public sealed class MousePushToTalkService : IDisposable
                 throw new Win32Exception(Marshal.GetLastWin32Error(), $"Не удалось подключить {ButtonName}.");
             }
 
-            _foreground = new ForegroundGameMonitor();
+            _foreground = new ForegroundApplicationMonitor();
             _foreground.Start();
             LogHookEnvironment();
             _lastHookTick = Environment.TickCount64;

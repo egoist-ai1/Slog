@@ -60,8 +60,7 @@ public partial class MainWindow
             StartedUtc = DateTime.UtcNow
         };
         if (_interactionHooks.InspectField is { } inspect)
-            take.InitialFieldCheck = inspect(take.TargetWindow, GetFocusedChildWindow(take.TargetWindow),
-                take.InitialProbeToken, FieldProbeStage.Initial);
+            take.InitialFieldCheck = InspectInitialFieldAsync(take, inspect);
         _activeTakes.Add(take);
         _latestTake = take;
         return take.StartTask = StartTakeAsync(take);

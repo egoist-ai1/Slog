@@ -156,7 +156,7 @@ internal sealed class AutomationLiveEditTarget(nint window, LiveFieldIdentity id
     private bool CanEdit(CancellationToken token, bool restoring) =>
         !token.IsCancellationRequested && (restoring || gestureUnchanged?.Invoke() is not false);
 
-    private static bool BelongsToWindow(AutomationElement element, nint window)
+    internal static bool BelongsToWindow(AutomationElement element, nint window)
     {
         // Chromium может публиковать сфокусированное поле из другого процесса.
         // Привязываемся к цепочке именно захваченного окна, а не к классу процесса.
