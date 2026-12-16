@@ -31,16 +31,27 @@ try {
     $steps.Add('Offline CPU transcription without .NET installation verified')
     # Настоящий буфер только внутри гостя с отключённым перенаправлением.
     Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName PresentationCore
+    Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class VoiceClipboardTest {
+    [DllImport("user32.dll")] public static extern int CountClipboardFormats();
+}
+'@
     $testText = 'Slog-' + [Guid]::NewGuid().ToString('N')
     foreach ($state in 'text','empty') {
         if ($state -eq 'text') { [System.Windows.Forms.Clipboard]::SetText($testText) }
-        else { [System.Windows.Forms.Clipboard]::Clear() }
+        else {
+            # WinForms Clear в .NET Framework оставляет служебные форматы OLE.
+            [System.Windows.Clipboard]::Clear()
+            if ([VoiceClipboardTest]::CountClipboardFormats() -ne 0) { throw 'Could not prepare an empty clipboard.' }
+        }
         $output = 'C:\VoiceOutput\pipeline-' + $state + '.txt'
         Run-Native $exe @('--pipeline-smoke','C:\VoiceInput\synthetic-russian.wav',$output)
         $summary = Get-Content -LiteralPath $output
         if ($summary[0] -ne 'PASS' -or $summary -notcontains 'restoreScheduled=True') { throw 'WPF paste did not schedule restore.' }
         if ($state -eq 'text' -and [System.Windows.Forms.Clipboard]::GetText() -cne $testText) { throw 'Clipboard text not restored.' }
-        if ($state -eq 'empty' -and [System.Windows.Forms.Clipboard]::ContainsText()) { throw 'Clipboard retained a transcript.' }
+        if ($state -eq 'empty' -and [VoiceClipboardTest]::CountClipboardFormats() -ne 0) { throw 'Clipboard was not restored to empty.' }
     }
     $steps.Add('WPF paste with text and empty clipboard restoration verified')
     # Чистая Windows без .NET: окно настроек и капсула должны подняться и отрисоваться.

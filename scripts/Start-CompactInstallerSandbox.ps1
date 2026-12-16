@@ -27,7 +27,22 @@ foreach ($name in 'compact-installer.json', 'portable-stage.manifest.json') {
 }
 $receipt = Get-Content -LiteralPath (Join-Path $artifact 'compact-installer.json') -Raw | ConvertFrom-Json
 if ((Get-FileHash -LiteralPath $installer.FullName).Hash.ToLowerInvariant() -ne $receipt.sha256) { throw 'Installer hash differs from its receipt.' }
-if (Get-Process -Name WindowsSandbox, WindowsSandboxServer, WindowsSandboxRemoteSession -ErrorAction SilentlyContinue) { throw 'Windows Sandbox is already running; close it first.' }
+function Test-VoiceSandboxBusy {
+    if (Get-Process -Name WindowsSandbox, WindowsSandboxClient, WindowsSandboxRemoteSession -ErrorAction SilentlyContinue) {
+        return $true
+    }
+    if (!(Get-Process -Name WindowsSandboxServer -ErrorAction SilentlyContinue)) { return $false }
+
+    # Даже запрос wsb list оставляет сервер работающим. Продолжать можно лишь
+    # при явном подтверждении Windows, что у сервера нет активных сеансов.
+    $cli = Get-Command wsb.exe -CommandType Application -ErrorAction SilentlyContinue
+    if (!$cli) { return $true }
+    $listing = & $cli.Source list --raw
+    if ($LASTEXITCODE -ne 0) { throw 'Could not check active Windows Sandbox sessions.' }
+    $state = ($listing -join [Environment]::NewLine) | ConvertFrom-Json
+    return ($state.WindowsSandboxEnvironments -isnot [array] -or $state.WindowsSandboxEnvironments.Count -ne 0)
+}
+if (Test-VoiceSandboxBusy) { throw 'Windows Sandbox is running or its state could not be confirmed.' }
 
 if (!$ResultsDir) { $ResultsDir = Join-Path $env:PUBLIC ('SlogInstallerSandbox\' + (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss')) }
 New-Item -ItemType Directory -Force -Path $ResultsDir | Out-Null
@@ -61,4 +76,4 @@ $wsb = Join-Path $results 'slog-installer.wsb'
 </Configuration>
 "@ | Set-Content -LiteralPath $wsb -Encoding utf8
 [pscustomobject]@{ prepared = $true; wsb = $wsb; output = $out; installerSha256 = $receipt.sha256; launched = [bool]$Launch } | ConvertTo-Json
-if ($Launch) { Start-Process -FilePath 'WindowsSandbox.exe' -ArgumentList ('"' + $wsb + '"') }
+if ($Launch) { Start-Process -FilePath 'WindowsSandbox.exe' -ArgumentList ('"' + $wsb + '"') -WindowStyle Hidden }
