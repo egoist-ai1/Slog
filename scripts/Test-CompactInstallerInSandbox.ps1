@@ -29,6 +29,20 @@ try {
     Run-Native $exe @('--local-asr-check','C:\VoiceInput\synthetic-russian.wav','C:\VoiceInput\synthetic-reference.txt','C:\VoiceOutput\asr.json')
     if (!(Get-Content -LiteralPath 'C:\VoiceOutput\asr.json' -Raw | ConvertFrom-Json).passed) { throw 'Guest native ASR failed.' }
     $steps.Add('Offline CPU transcription without .NET installation verified')
+    # Настоящий буфер только внутри гостя с отключённым перенаправлением.
+    Add-Type -AssemblyName System.Windows.Forms
+    $testText = 'Slog-' + [Guid]::NewGuid().ToString('N')
+    foreach ($state in 'text','empty') {
+        if ($state -eq 'text') { [System.Windows.Forms.Clipboard]::SetText($testText) }
+        else { [System.Windows.Forms.Clipboard]::Clear() }
+        $output = 'C:\VoiceOutput\pipeline-' + $state + '.txt'
+        Run-Native $exe @('--pipeline-smoke','C:\VoiceInput\synthetic-russian.wav',$output)
+        $summary = Get-Content -LiteralPath $output
+        if ($summary[0] -ne 'PASS' -or $summary -notcontains 'restoreScheduled=True') { throw 'WPF paste did not schedule restore.' }
+        if ($state -eq 'text' -and [System.Windows.Forms.Clipboard]::GetText() -cne $testText) { throw 'Clipboard text not restored.' }
+        if ($state -eq 'empty' -and [System.Windows.Forms.Clipboard]::ContainsText()) { throw 'Clipboard retained a transcript.' }
+    }
+    $steps.Add('WPF paste with text and empty clipboard restoration verified')
     # Чистая Windows без .NET: окно настроек и капсула должны подняться и отрисоваться.
     Run-Native $exe @('--render-settings-preview','C:\VoiceOutput\settings-general.png','general')
     Run-Native $exe @('--render-state-preview','tail-half','C:\VoiceOutput\capsule-tail-half.png')
