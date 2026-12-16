@@ -124,6 +124,7 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
     private const int WmGetText = 0x000D;
     private const int WmGetTextLength = 0x000E;
     private const int EmGetSel = 0x00B0;
+    private const int EmGetLimitText = 0x00D5;
     private const int EmSetSel = 0x00B1;
     private const int EmReplaceSel = 0x00C2;
     private const uint AbortIfHung = 0x0002;
@@ -158,10 +159,10 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
         var thread = GameForegroundPolicy.GetWindowThreadProcessId(window, out _);
         var focus = FocusForThread(thread);
         return focus != 0 && (GetWindowLong(focus, -16) & PasswordStyle) != 0 &&
-            InspectNativeField(focus).Access == FieldAccess.Sensitive;
+            InspectNativeField(focus, checkCapacity: false).Access == FieldAccess.Sensitive;
     }
 
-    internal static DictationField InspectNativeField(nint focus)
+    internal static DictationField InspectNativeField(nint focus, bool checkCapacity = true)
     {
         if (focus == 0) return default;
         var name = new StringBuilder(128);
@@ -182,9 +183,38 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
         if ((style & PasswordStyle) != 0) return new(FieldAccess.Sensitive, focus);
         if ((style & WsChild) == 0) return default;
         var single = (style & multiline) == 0;
-        return new((style & UnsafeStyles) == 0 && IsWindowEnabled(focus) ? FieldAccess.Writable : FieldAccess.ReadOnly,
+        GameForegroundPolicy.GetWindowThreadProcessId(focus, out var pid);
+        var writable = (style & UnsafeStyles) == 0 && IsWindowEnabled(focus);
+        var remaining = writable && checkCapacity ? RemainingCapacity(focus) : null;
+        return new(writable ? FieldAccess.Writable : FieldAccess.ReadOnly,
             focus, SingleLine: single, NativeMultiline: !single && kind == "EDIT",
-            DigitsOnly: kind == "EDIT" && (style & number) != 0);
+            DigitsOnly: kind == "EDIT" && (style & number) != 0)
+        {
+            ProviderProcess = pid,
+            RemainingCharacters = remaining
+        };
+    }
+
+    // EDIT и RichEdit могут обрезать вставку по MaxLength. Запрашиваем только длины,
+    // без чтения содержимого поля. Если диапазон не помещается в два WORD, считаем
+    // место без выделения: это может потребовать ручной вставки, но не обрежет текст.
+    private static int? RemainingCapacity(nint focus)
+    {
+        if (SendMessageTimeout(focus, EmGetLimitText, 0, 0, AbortIfHung, TimeoutMs, out var limit) == 0)
+            return 0;
+        if (limit <= 0 || limit >= int.MaxValue) return null;
+        if (SendMessageTimeout(focus, WmGetTextLength, 0, 0, AbortIfHung, TimeoutMs, out var length) == 0 ||
+            length < 0 || length > int.MaxValue)
+            return 0;
+        var selected = 0;
+        if (length is > 0 and <= ushort.MaxValue &&
+            SendMessageTimeout(focus, EmGetSel, 0, 0, AbortIfHung, TimeoutMs, out var range) != 0)
+        {
+            var start = (int)(range & 0xffff);
+            var end = (int)((range >> 16) & 0xffff);
+            if (end >= start && end <= length) selected = end - start;
+        }
+        return Math.Max(0, (int)limit - ((int)length - selected));
     }
 
     internal LiveEditSession? Open()

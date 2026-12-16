@@ -14,7 +14,7 @@ internal sealed class FieldProbeLimiter
     private readonly Dictionary<uint, int> _inFlight = [];
 
     internal async Task<DictationField> RunAsync(uint process, Func<DictationField> inspect, CancellationToken token,
-        FieldProbeStage stage = FieldProbeStage.Confirmation, Func<DictationField, ValueTask<bool>>? confirmDelayed = null)
+        FieldProbeStage stage = FieldProbeStage.Confirmation, Func<DictationField, bool, ValueTask<bool>>? confirmInitial = null)
     {
         token.ThrowIfCancellationRequested();
         var started = Stopwatch.GetTimestamp();
@@ -52,16 +52,18 @@ internal sealed class FieldProbeLimiter
                     if (--_inFlight[process] == 0) _inFlight.Remove(process);
             }
         });
-        var watch = initial && confirmDelayed is not null;
+        var watch = initial && confirmInitial is not null;
         try
         {
             var field = await query.WaitAsync(watch ? ColdStartBudget : NormalBudget, token).ConfigureAwait(watch);
-            if (initial && field.Access is FieldAccess.Writable or FieldAccess.ReadOnly &&
-                Stopwatch.GetElapsedTime(started, field.ObservedAt) > NormalBudget &&
-                (confirmDelayed is null || !await confirmDelayed(field)))
+            if (initial && field.Access is FieldAccess.Writable or FieldAccess.ReadOnly)
             {
-                AppLog.Write("Field probe unavailable: stage=Initial, reason=focus-unconfirmed");
-                return default;
+                var delayed = Stopwatch.GetElapsedTime(started, field.ObservedAt) > NormalBudget;
+                if (confirmInitial is null ? delayed : !await confirmInitial(field, delayed))
+                {
+                    AppLog.Write("Field probe unavailable: stage=Initial, reason=focus-unconfirmed");
+                    return default;
+                }
             }
             return field;
         }
@@ -80,16 +82,27 @@ internal readonly record struct DictationField(
 {
     internal long ObservedAt { get; init; }
     internal uint ProviderProcess { get; init; }
+    internal int? RemainingCharacters { get; init; }
 
-    internal bool Accepts(string text) => !DigitsOnly ||
-        (text.Length > 0 && !text.AsSpan().ContainsAnyExceptInRange('0', '9'));
+    internal bool Accepts(string prepared) =>
+        prepared.Length > 0 && !(prepared.Length > RemainingCharacters) &&
+        (!DigitsOnly || !prepared.AsSpan().ContainsAnyExceptInRange('0', '9'));
 
     internal bool IsSameField(DictationField other) =>
-        Focus == other.Focus && (Focus != 0 || RuntimeId is { Length: > 0 }) &&
+        ProviderProcess == other.ProviderProcess && Focus == other.Focus &&
+        (Focus != 0 || RuntimeId is { Length: > 0 }) &&
         RuntimeId.AsSpan().SequenceEqual(other.RuntimeId);
 
     internal string PrepareText(string text)
     {
+        if (DigitsOnly)
+        {
+            // Распознаватель может закончить предложение точкой. Не склеиваем группы
+            // цифр и не отбрасываем знак, единицы измерения или дробную часть.
+            var value = text.AsSpan().Trim(' ');
+            if (value.EndsWith(".")) value = value[..^1];
+            return value.Length == text.Length ? text : value.ToString();
+        }
         const string breaks = "\r\n\v\f\u0085\u2028\u2029";
         if (NativeMultiline) return text.ReplaceLineEndings("\r\n");
         if (!SingleLine || text.AsSpan().IndexOfAny(breaks.AsSpan()) < 0) return text;

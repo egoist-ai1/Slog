@@ -186,6 +186,15 @@ public interface IRestorableClipboardService : IClipboardService
             await CopyAsync(text, captureSnapshot, cancellationToken).ConfigureAwait(false);
     }
 
+    // Каждая попытка, включая повтор после занятости, заново определяет владельца буфера.
+    async Task<ClipboardSnapshot> CopyReplacingAsync(Func<Task<string?>> prepare, ClipboardSnapshot previous,
+        CancellationToken cancellationToken)
+    {
+        var reuse = await IsSnapshotStillActiveAsync(previous, cancellationToken).ConfigureAwait(false);
+        var written = await CopyOnceAsync(prepare, !reuse, cancellationToken).ConfigureAwait(false);
+        return reuse && written.SessionId.Length > 0 ? written with { Data = previous.Data } : written;
+    }
+
     // Заменять разрешено только собственный текст, пока метка и номер буфера не изменились.
     Task<bool> TryReplaceAsync(ClipboardSnapshot snapshot, string text, CancellationToken cancellationToken) =>
         Task.FromResult(false);

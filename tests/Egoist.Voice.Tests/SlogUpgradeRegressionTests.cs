@@ -199,6 +199,10 @@ public sealed class SlogUpgradeRegressionTests
     [InlineData("запусти кубернетес кластер", "Запусти Kubernetes кластер.", "запусти Kubernetes кластер")]
     [InlineData("подними сервис в докере", "Подними сервис в Docker.", "подними сервис в Docker")]
     [InlineData("открой гит хаб проект", "Открой GitHub проект.", "открой GitHub проект")]
+    [InlineData("прошу не надо", "Прошу Nando.", "прошу не надо")]
+    [InlineData("это не надо делать", "Это Nenado делать.", "это не надо делать")]
+    [InlineData("не надо", "Nenado", "не надо")]
+    [InlineData("тут ни разу", "Тут Nirazu.", "тут ни разу")]
     [InlineData("подключи файрбейз базу", "Подключи Firebase базу.", "подключи Firebase базу")]
     [InlineData("привет, тайпскрипт", "Привет, ...TypeScript", "привет, TypeScript")]
     [InlineData("перемести курсор сюда", "Перемести Cursor сюда.", "перемести курсор сюда")]
@@ -352,6 +356,55 @@ public sealed class SlogUpgradeRegressionTests
         Assert.Equal("user-2", restored);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task New_phrase_inherits_original_during_a_slow_restore(bool restored)
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var clipboard = new MarkerAwareClipboard
+        {
+            MarkerStillActive = true, RestoreEntered = started, Resume = resume, SlowRestoreSucceeds = restored
+        };
+        var service = new DictationDeliveryService(clipboard, new NoOpInsertion());
+        await service.DeliverAsync("первая", 0, CancellationToken.None);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var second = service.DeliverAsync("вторая", 0, CancellationToken.None);
+        try { Assert.False(second.IsCompleted); }
+        finally { resume.TrySetResult(); }
+        Assert.Equal(DictationDeliveryStatus.Inserted, (await second.WaitAsync(TimeSpan.FromSeconds(3))).Status);
+        var expectedCaptures = restored ? 2 : 1;
+        Assert.Equal($"user-{expectedCaptures}", await clipboard.WaitForRestoreAsync());
+        Assert.Equal(expectedCaptures, clipboard.SnapshotCaptures);
+    }
+
+    [Fact]
+    public async Task User_copy_during_a_retry_supersedes_the_inherited_snapshot()
+    {
+        var clipboard = new MarkerAwareClipboard { MarkerStillActive = true };
+        var service = new DictationDeliveryService(clipboard, new NoOpInsertion());
+        var field = new DictationField(FieldAccess.Writable, 17);
+        await service.DeliverAsync("тест", 0, CancellationToken.None);
+        clipboard.UserCopyOnRetry = true;
+        var result = await service.DeliverToFieldAsync("ещё", 0, field, () => true, CancellationToken.None,
+            _ => Task.FromResult(field));
+        Assert.Equal(DictationDeliveryStatus.Inserted, result.Status);
+        Assert.Equal("user-2", await clipboard.WaitForRestoreAsync());
+    }
+
+    [Fact]
+    public async Task Cancelled_marker_check_does_not_lose_a_previous_restore()
+    {
+        using var cancel = new CancellationTokenSource();
+        var clipboard = new MarkerAwareClipboard { CheckingMarker = cancel.Cancel };
+        var service = new DictationDeliveryService(clipboard, new NoOpInsertion());
+        await service.DeliverAsync("тест", 0, CancellationToken.None);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.DeliverAsync("отмена", 0, cancel.Token));
+        Assert.Equal("user-1", await clipboard.WaitForRestoreAsync());
+    }
+
     private sealed class NoOpInsertion : ITextInsertionService
     {
         public Task InsertAsync(string text, nint targetWindow, CancellationToken cancellationToken) => Task.CompletedTask;
@@ -363,17 +416,32 @@ public sealed class SlogUpgradeRegressionTests
         private int _captureIndex;
         public int SnapshotCaptures => _captureIndex;
         public bool MarkerStillActive { get; set; }
+        public Action? CheckingMarker { get; init; }
+        public bool UserCopyOnRetry { get; set; }
+        public TaskCompletionSource? RestoreEntered { get; init; }
+        public TaskCompletionSource? Resume { get; init; }
+        public bool SlowRestoreSucceeds { get; init; }
         public bool FailNextCopy { get; set; }
 
         public Task<string> WaitForRestoreAsync() => _restored.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
         public Task CopyAsync(string text, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public Task<bool> IsSnapshotStillActiveAsync(ClipboardSnapshot snapshot, CancellationToken cancellationToken) =>
-            Task.FromResult(MarkerStillActive);
+        public Task<bool> IsSnapshotStillActiveAsync(ClipboardSnapshot snapshot, CancellationToken cancellationToken)
+        {
+            CheckingMarker?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(MarkerStillActive);
+        }
 
         public Task<ClipboardSnapshot> CopyAsync(string text, bool captureSnapshot, CancellationToken cancellationToken)
         {
+            if (UserCopyOnRetry)
+            {
+                UserCopyOnRetry = false;
+                MarkerStillActive = false;
+                throw new System.Runtime.InteropServices.ExternalException("busy");
+            }
             if (FailNextCopy)
             {
                 FailNextCopy = false;
@@ -389,11 +457,16 @@ public sealed class SlogUpgradeRegressionTests
             return Task.FromResult(new ClipboardSnapshot(data, Guid.NewGuid().ToString("N"), text));
         }
 
-        public Task<bool> TryRestoreAsync(ClipboardSnapshot snapshot, CancellationToken cancellationToken)
+        public async Task<bool> TryRestoreAsync(ClipboardSnapshot snapshot, CancellationToken cancellationToken)
         {
+            if (RestoreEntered?.TrySetResult() == true)
+            {
+                await Resume!.Task;
+                return SlowRestoreSucceeds;
+            }
             var text = snapshot.Data?.GetData(System.Windows.DataFormats.UnicodeText) as string ?? "";
             _restored.TrySetResult(text);
-            return Task.FromResult(true);
+            return true;
         }
     }
 

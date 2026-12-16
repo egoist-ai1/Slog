@@ -59,6 +59,7 @@ public sealed class DictationDeliveryService(
     // наследуем исходный снимок пользователя вместо снимка собственной прошлой диктовки.
     private readonly object _pendingRestoreGate = new();
     private ClipboardSnapshot? _pendingOriginalSnapshot;
+    private Task<bool>? _restoreInProgress;
     private long _restoreGeneration;
 
     /// <summary>
@@ -203,10 +204,15 @@ public sealed class DictationDeliveryService(
                     ? DictationDeliveryStatus.SuppressedForSensitiveTarget : DictationDeliveryStatus.UnverifiedTarget;
                 return null;
             }
-            manual |= current.Access == FieldAccess.ReadOnly || !current.Accepts(originalText) ||
+            manual |= current.Access == FieldAccess.ReadOnly ||
                 !field.IsSameField(current) || stillFocused?.Invoke() == false;
             preparedFor = current;
             text = manual ? originalText : current.PrepareText(originalText);
+            if (!manual && !current.Accepts(text))
+            {
+                manual = true;
+                text = originalText;
+            }
             return text;
         }
 
@@ -256,34 +262,28 @@ public sealed class DictationDeliveryService(
         {
             if (restorable is not null)
             {
-                ClipboardSnapshot? pendingSnapshot = null;
+                Task<bool>? restoring;
                 lock (_pendingRestoreGate)
                 {
+                    restoring = _restoreInProgress;
                     if (_pendingOriginalSnapshot is { Data: not null })
                     {
-                        pendingSnapshot = _pendingOriginalSnapshot;
+                        // При отмене самой проверки метки восстановление тоже должно продолжиться.
+                        inheritedOriginal = _pendingOriginalSnapshot;
                         _pendingOriginalSnapshot = null;
                         _restoreGeneration++;
                     }
                 }
 
-                // Наследуем снимок только если в буфере всё ещё лежит наша прошлая диктовка;
-                // если пользователь успел нажать Ctrl+C, снимаем его новый буфер как обычно.
-                if (restore && pendingSnapshot is not null &&
-                    await restorable.IsSnapshotStillActiveAsync(pendingSnapshot, cancellationToken).ConfigureAwait(false))
-                {
-                    inheritedOriginal = pendingSnapshot;
-                }
-
-                var capture = restore && inheritedOriginal is null;
-                var captured = expected is null
-                    ? await restorable.CopyAsync(text, capture, cancellationToken).ConfigureAwait(false)
-                    : await ClipboardService.WithRetriesAsync(
-                        () => restorable.CopyOnceAsync(PrepareWriteAsync, capture, cancellationToken),
-                        cancellationToken).ConfigureAwait(false);
-                snapshot = inheritedOriginal is not null
-                    ? captured with { Data = inheritedOriginal.Data }
-                    : captured;
+                // Не ждём 280 мс отсрочки. Только если старая запись уже возвращается
+                // в буфер, читаем его номер после окончания этой операции.
+                if (restoring is not null && await restoring.WaitAsync(cancellationToken).ConfigureAwait(false))
+                    inheritedOriginal = null;
+                snapshot = await ClipboardService.WithRetriesAsync(
+                    () => restore && inheritedOriginal is not null
+                        ? restorable.CopyReplacingAsync(PrepareWriteAsync, inheritedOriginal, cancellationToken)
+                        : restorable.CopyOnceAsync(PrepareWriteAsync, restore, cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
             }
             else
             {
@@ -330,7 +330,7 @@ public sealed class DictationDeliveryService(
                     AppLog.Write("Clipboard sequence changed before paste; input skipped");
                     return new(DictationDeliveryStatus.ClipboardFailed);
                 }
-                if (final.Access == FieldAccess.ReadOnly || !field.IsSameField(final) ||
+                if (final.Access == FieldAccess.ReadOnly || !field.IsSameField(final) || !final.Accepts(text) ||
                     final.SingleLine != preparedFor.SingleLine || final.NativeMultiline != preparedFor.NativeMultiline ||
                     final.DigitsOnly != preparedFor.DigitsOnly)
                     return await ManualAsync().ConfigureAwait(false);
@@ -382,6 +382,8 @@ public sealed class DictationDeliveryService(
 
         _ = Task.Run(async () =>
         {
+            TaskCompletionSource<bool>? restoring = null;
+            var restored = false;
             try
             {
                 // Settle first: Electron/Chromium/IDE/RDP под нагрузкой могут обрабатывать Ctrl+V
@@ -394,13 +396,25 @@ public sealed class DictationDeliveryService(
                         // Более новая диктовка уже перехватила исходный снимок пользователя.
                         return;
                     }
-                    _pendingOriginalSnapshot = null;
+                    restoring = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _restoreInProgress = restoring.Task;
                 }
-                await restorable.TryRestoreAsync(snapshot, CancellationToken.None).ConfigureAwait(false);
+                restored = await restorable.TryRestoreAsync(snapshot, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception exception)
             {
                 AppLog.Write("Deferred clipboard restore failed", exception);
+            }
+            finally
+            {
+                // Пока STA занят, следующая фраза всё ещё может застать наш текст.
+                // Ей нужен исходный снимок, даже если восстановление уже началось.
+                lock (_pendingRestoreGate)
+                {
+                    if (_restoreInProgress == restoring?.Task) _restoreInProgress = null;
+                    if (_restoreGeneration == generation) _pendingOriginalSnapshot = null;
+                }
+                restoring?.TrySetResult(restored);
             }
         });
     }

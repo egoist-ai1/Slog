@@ -94,7 +94,8 @@ public sealed class DictationDeliveryServiceTests
         foreach (var current in new[]
         {
             original with { Focus = 8 }, original with { RuntimeId = [1, 3] },
-            original with { Access = FieldAccess.ReadOnly }, original with { RuntimeId = null }
+            original with { Access = FieldAccess.ReadOnly }, original with { RuntimeId = null },
+            original with { ProviderProcess = 777 }
         })
         {
             var clipboard = new FakeClipboard();
@@ -221,11 +222,11 @@ public sealed class DictationDeliveryServiceTests
         }
         try
         {
-            var pending = limiter.RunAsync(1, Slow, cancel.Token, FieldProbeStage.Initial, _ => ValueTask.FromResult(true));
+            var pending = limiter.RunAsync(1, Slow, cancel.Token, FieldProbeStage.Initial, (_, _) => ValueTask.FromResult(true));
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
             cancel.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
-            var other = limiter.RunAsync(1, Slow, CancellationToken.None, FieldProbeStage.Initial, _ => ValueTask.FromResult(true));
+            var other = limiter.RunAsync(1, Slow, CancellationToken.None, FieldProbeStage.Initial, (_, _) => ValueTask.FromResult(true));
             var denied = await limiter.RunAsync(1, () => new(FieldAccess.Writable, 3),
                 CancellationToken.None, FieldProbeStage.Initial);
             Assert.Equal(FieldAccess.Unknown, denied.Access);
@@ -293,6 +294,80 @@ public sealed class DictationDeliveryServiceTests
                 return parameters;
             }
         }
+    }
+
+    [Theory]
+    [InlineData("123.", "123")]
+    [InlineData(" 00123. ", "00123")]
+    [InlineData("1.2", null)]
+    [InlineData("1 2", null)]
+    [InlineData("1\n2.", null)]
+    [InlineData("-5.", null)]
+    [InlineData("5 %.", null)]
+    [InlineData("12..", null)]
+    public async Task Number_field_accepts_a_dictated_integer_with_a_sentence_stop_only(
+        string phrase, string? digits)
+    {
+        using var host = new System.Windows.Forms.Form();
+        using var number = new NumberBox { Parent = host };
+        var field = NativeLiveEditTarget.InspectNativeField(number.Handle);
+        var clipboard = new FakeClipboard();
+        var insertion = new FakeInsertion();
+        var service = new DictationDeliveryService(clipboard, insertion);
+        var result = await service.DeliverToFieldAsync(phrase, 42, field, () => true,
+            CancellationToken.None, _ => Task.FromResult(field));
+        Assert.Equal(digits is null ? DictationDeliveryStatus.ClipboardFallback : DictationDeliveryStatus.Inserted, result.Status);
+        Assert.Equal(digits ?? phrase, Assert.Single(clipboard.Values));
+        Assert.Equal(digits, insertion.Values.SingleOrDefault());
+    }
+
+    [Theory]
+    [InlineData(0, "12", true)]
+    [InlineData(0, "123", false)]
+    [InlineData(2, "1234", true)]
+    [InlineData(1, "1234", false)]
+    public async Task Native_limited_field_never_silently_truncates_a_paste(int selection, string input, bool fits)
+    {
+        using var host = new System.Windows.Forms.Form();
+        using var box = new System.Windows.Forms.TextBox { Parent = host, MaxLength = 4, Text = "ab" };
+        _ = box.Handle;
+        box.Select(0, selection);
+        var field = NativeLiveEditTarget.InspectNativeField(box.Handle);
+        var clipboard = new FakeClipboard();
+        var insertion = new FakeInsertion();
+        var service = new DictationDeliveryService(clipboard, insertion);
+        var result = await service.DeliverToFieldAsync(input, 42, field, () => true,
+            CancellationToken.None, _ => Task.FromResult(field));
+        Assert.Equal(fits ? DictationDeliveryStatus.Inserted : DictationDeliveryStatus.ClipboardFallback, result.Status);
+        Assert.Equal(input, Assert.Single(clipboard.Values));
+        Assert.Equal(fits ? 1 : 0, insertion.Values.Count);
+    }
+
+    [Fact]
+    public void Rich_edit_limit_accounts_for_the_selection()
+    {
+        using var host = new System.Windows.Forms.Form();
+        using var box = new System.Windows.Forms.RichTextBox { Parent = host, MaxLength = 4, Text = "ab" };
+        _ = box.Handle;
+        box.Select(0, 0);
+        Assert.False(NativeLiveEditTarget.InspectNativeField(box.Handle).Accepts("123"));
+        box.Select(0, 1);
+        Assert.True(NativeLiveEditTarget.InspectNativeField(box.Handle).Accepts("123"));
+    }
+
+    [Fact]
+    public async Task A_reduced_limit_after_copy_leaves_the_complete_original_for_manual_paste()
+    {
+        var field = new DictationField(FieldAccess.Writable, 7, SingleLine: true, DigitsOnly: true)
+            { RemainingCharacters = 6 };
+        var clipboard = new FakeClipboard();
+        var insertion = new FakeInsertion();
+        var service = new DictationDeliveryService(clipboard, insertion);
+        var result = await service.DeliverToFieldAsync("000123.", 42, field, () => true, CancellationToken.None,
+            _ => Task.FromResult(clipboard.Values.Count == 0 ? field : field with { RemainingCharacters = 4 }));
+        Assert.Equal(DictationDeliveryStatus.ClipboardFallback, result.Status);
+        Assert.Equal(["000123", "000123."], clipboard.Values);
+        Assert.Empty(insertion.Values);
     }
 
     [Fact]

@@ -193,30 +193,37 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
     }
 
     [Theory]
-    [InlineData(false, false, DictationDeliveryStatus.Inserted)]
-    [InlineData(true, false, DictationDeliveryStatus.ClipboardFallback)]
-    [InlineData(false, true, DictationDeliveryStatus.SuppressedForSensitiveTarget)]
-    public Task Whole_phrase_is_inserted_once_into_the_original_nonsensitive_target(bool changedWindow, bool sensitive,
+    [InlineData("same", DictationDeliveryStatus.Inserted)]
+    [InlineData("other", DictationDeliveryStatus.ClipboardFallback)]
+    [InlineData("sensitive", DictationDeliveryStatus.SuppressedForSensitiveTarget)]
+    [InlineData("closed", DictationDeliveryStatus.UnverifiedTarget)]
+    public Task Whole_phrase_is_inserted_once_into_the_original_nonsensitive_target(string scenario,
         DictationDeliveryStatus expected) =>
         dispatcher.RunAsync(async () =>
         {
+            using var source = HiddenFieldWindow();
+            using var other = HiddenFieldWindow();
             var insertion = new RecordingInsertion();
-            await using var f = new WindowFixture(delivery: new(new NullClipboard(), insertion),
+            var clipboard = new NullClipboard();
+            await using var f = new WindowFixture(delivery: new(clipboard, insertion),
                 inspect: (_, _, _, _) => Task.FromResult(new DictationField(FieldAccess.Writable, RuntimeId: [1])));
             await f.ReadyAsync();
+            f.Foreground = source.Handle;
             var take = new TakeContext(900, System.Diagnostics.Stopwatch.GetTimestamp(), f.Foreground, CancellationToken.None)
             {
                 InitialFieldCheck = Task.FromResult(new DictationField(
-                    sensitive ? FieldAccess.Sensitive : FieldAccess.Writable, RuntimeId: [1]))
+                    scenario == "sensitive" ? FieldAccess.Sensitive : FieldAccess.Writable, RuntimeId: [1]))
             };
             try
             {
-                if (changedWindow) f.Foreground++;
+                if (scenario == "closed") f.Foreground = 0;
+                if (scenario == "other") f.Foreground = other.Handle;
                 var result = await (Task<DictationDeliveryResult>)typeof(MainWindow)
                     .GetMethod("DeliverTakeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(f.Window, [take, "Привет, мир!", take.Token])!;
 
                 Assert.Equal(expected, result.Status);
+                if (expected == DictationDeliveryStatus.UnverifiedTarget) Assert.Equal(0, clipboard.Copies);
                 if (expected == DictationDeliveryStatus.Inserted)
                     Assert.Equal(("Привет, мир!", f.Foreground), Assert.Single(insertion.Inserted));
                 else
@@ -235,6 +242,44 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         });
 
     [Fact]
+    public Task Same_window_focus_event_invalidates_an_already_sampled_final_response() => dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        var field = new DictationField(FieldAccess.Writable, source.Handle, [1, 7])
+            { ProviderProcess = (uint)Environment.ProcessId };
+        var insertion = new RecordingInsertion();
+        var clipboard = new NullClipboard();
+        var calls = 0;
+        await using var f = new WindowFixture(delivery: new(clipboard, insertion),
+            inspect: async (_, _, token, _) =>
+            {
+                if (++calls == 2)
+                {
+                    // UIA уже успела снять A, а до возврата снимка у того же HWND появился B.
+                    NotifyWinEvent(0x8005, source.Handle, -4, 0);
+                    await Task.Delay(20, token);
+                }
+                return field;
+            });
+        await f.ReadyAsync();
+        f.Foreground = source.Handle;
+        var take = new TakeContext(901, System.Diagnostics.Stopwatch.GetTimestamp(), f.Foreground, CancellationToken.None)
+        {
+            InitialFieldCheck = Task.FromResult(field)
+        };
+        try
+        {
+            var result = await (Task<DictationDeliveryResult>)typeof(MainWindow)
+                .GetMethod("DeliverTakeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(f.Window, [take, "Тест", take.Token])!;
+            Assert.Equal(DictationDeliveryStatus.UnverifiedTarget, result.Status);
+            Assert.Equal(1, clipboard.Copies);
+            Assert.Empty(insertion.Inserted);
+        }
+        finally { take.Dispose(); }
+    });
+
+    [Fact]
     public Task Windows_focus_change_is_observed_without_activating_a_window() => dispatcher.RunAsync(async () =>
     {
         using var source = HiddenFieldWindow();
@@ -243,21 +288,26 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         using var watch = new FieldFocusWatch(pid, source.Handle, () => input);
         var field = new DictationField(FieldAccess.Writable, RuntimeId: [1]) { ProviderProcess = pid };
         Assert.True(watch.Available);
-        Assert.True(await watch.ConfirmDelayedAsync(field));
-        Assert.False(await watch.ConfirmDelayedAsync(field with { ProviderProcess = pid + 1 }));
+        Assert.True(await watch.ConfirmInitialAsync(field, delayed: true));
+        Assert.False(await watch.ConfirmInitialAsync(field with { ProviderProcess = pid + 1 }, delayed: true));
+        Assert.False(await watch.ConfirmInitialAsync(field with { ProviderProcess = pid + 1 }, delayed: false));
         _ = System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeAsync(
             () => input = 43, System.Windows.Threading.DispatcherPriority.Input);
-        Assert.False(await watch.ConfirmDelayedAsync(field));
+        Assert.False(await watch.ConfirmInitialAsync(field, delayed: true));
+        Assert.True(await watch.ConfirmInitialAsync(field, delayed: false));
         input = 42;
         // Синтетическое уведомление от своего скрытого HWND. Фокус и ввод не меняются.
         NotifyWinEvent(0x8005, source.Handle, -4, 0);
-        Assert.False(await watch.ConfirmDelayedAsync(field));
+        Assert.False(await watch.ConfirmInitialAsync(field, delayed: false));
+        Assert.False(await watch.ConfirmInitialAsync(field, delayed: true));
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task Cold_field_after_switch_inserts_the_first_take_once_only_if_focus_stayed(bool changed) =>
+    [InlineData(false, 300)]
+    [InlineData(true, 300)]
+    [InlineData(false, 20)]
+    [InlineData(true, 20)]
+    public Task Cold_field_after_switch_inserts_the_first_take_once_only_if_focus_stayed(bool changed, int delay) =>
         dispatcher.RunAsync(async () =>
     {
         var insertion = new RecordingInsertion();
@@ -286,18 +336,18 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
                         if (!resume.Wait(TimeSpan.FromSeconds(3), token)) return default;
                     }
                     return new DictationField(FieldAccess.Writable, RuntimeId: [4, focusedId]) { ProviderProcess = process };
-                }, token, stage, watch.ConfirmDelayedAsync);
+                }, token, stage, watch.ConfirmInitialAsync);
                 if (stage == FieldProbeStage.Initial) initial = result;
                 return result;
             });
         await f.ReadyAsync();
         f.Transcription.SampleHandler = (_, _) => Task.FromResult("первая фраза");
-        f.Foreground = 222;
+        f.Foreground = source.Handle;
         f.Press(PushToTalkSource.Keyboard);
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
-            await Task.Delay(300);
+            await Task.Delay(delay);
             Assert.True(f.Window.IsRecording);
             Assert.False(initial!.IsCompleted);
             Assert.Equal(0, clipboard.Copies);
@@ -318,7 +368,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
             Assert.Equal([FieldProbeStage.Initial], stages.ToArray());
             return;
         }
-        Assert.Equal(("первая фраза", (nint)222), Assert.Single(insertion.Inserted));
+        Assert.Equal(("первая фраза", source.Handle), Assert.Single(insertion.Inserted));
         Assert.Equal(1, clipboard.Copies);
         Assert.Equal([FieldProbeStage.Initial, FieldProbeStage.Confirmation, FieldProbeStage.Confirmation],
             stages.ToArray());
@@ -337,6 +387,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         var clipboard = new NullClipboard();
         var insertion = new RecordingInsertion();
         var first = new TaskCompletionSource<DictationField>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var source = HiddenFieldWindow();
         var original = new DictationField(FieldAccess.Writable, RuntimeId: [5, 1]);
         var other = original with { RuntimeId = [5, 2] };
         CancellationToken initialToken = default;
@@ -351,6 +402,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
                 return stage == FieldProbeStage.Initial ? first.Task : Task.FromResult(other);
             });
         await f.ReadyAsync();
+        f.Foreground = source.Handle;
         f.Transcription.SampleHandler = (_, _) => Task.FromResult("тест");
         f.Press(PushToTalkSource.Keyboard);
         await WaitUntil(() => f.Window.IsRecording);

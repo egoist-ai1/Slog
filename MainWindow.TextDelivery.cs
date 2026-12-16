@@ -22,13 +22,29 @@ public partial class MainWindow
         var active = _interactionHooks.CaptureForegroundTarget();
         var focus = GetFocusedChildWindow(active);
         var inspect = _interactionHooks.InspectField ?? InspectFieldAsync;
-        Task<DictationField> Confirm(CancellationToken ct)
+        // Ответ UIA может описывать уже покинутое поле даже при неизменном HWND.
+        // Подписка остаётся на потоке окна до завершения вставки, включая повторы.
+        GameForegroundPolicy.GetWindowThreadProcessId(active, out var pid);
+        var virtualField = initial.RuntimeId is { Length: > 0 };
+        if (virtualField && pid == 0)
+            return new(DictationDeliveryStatus.UnverifiedTarget);
+        using var watch = virtualField ? new FieldFocusWatch(pid, active,
+            childProcess: active == take.TargetWindow ? initial.ProviderProcess : 0) : null;
+        if (watch is { Available: false })
+            return new(DictationDeliveryStatus.UnverifiedTarget);
+        async Task<DictationField> Confirm(CancellationToken ct)
         {
             var window = _interactionHooks.CaptureForegroundTarget();
-            return inspect(window, GetFocusedChildWindow(window), ct, FieldProbeStage.Confirmation);
+            var current = await inspect(window, GetFocusedChildWindow(window), ct, FieldProbeStage.Confirmation)
+                .ConfigureAwait(false);
+            if (watch is null || current.Access is FieldAccess.Sensitive or FieldAccess.Unknown) return current;
+            // Обрабатываем ожидающее событие смены фокуса до передачи снимка службе вставки.
+            return await Dispatcher.InvokeAsync(() => watch.Changed ? default : current,
+                System.Windows.Threading.DispatcherPriority.Background, ct);
         }
 
-        bool StillFocused() => active == take.TargetWindow && _interactionHooks.CaptureForegroundTarget() == take.TargetWindow &&
+        bool StillFocused() => watch?.Changed != true && active == take.TargetWindow &&
+            _interactionHooks.CaptureForegroundTarget() == take.TargetWindow &&
             GetFocusedChildWindow(take.TargetWindow) == focus;
         // Подтверждение свежего UIA-элемента выполняется после подготовки буфера, перед каждой записью.
         return await _delivery.DeliverToFieldAsync(text, take.TargetWindow, initial, StillFocused, token, Confirm);
@@ -44,21 +60,27 @@ public partial class MainWindow
         // Разрешение политики процесса может занять время после переключения окна.
         // Изменения фокуса в этот промежуток также делают поздний снимок ненадёжным.
         GameForegroundPolicy.GetWindowThreadProcessId(targetWindow, out var pid);
-        using var watch = stage == FieldProbeStage.Initial ? new FieldFocusWatch(pid, targetWindow) : null;
+        uint childPid = 0;
+        if (stage == FieldProbeStage.Initial && focus != 0)
+            GameForegroundPolicy.GetWindowThreadProcessId(focus, out childPid);
+        using var watch = stage == FieldProbeStage.Initial
+            ? new FieldFocusWatch(pid, targetWindow, childProcess: childPid) : null;
         var policy = PasteTargetPolicy.ResolveForWindow(targetWindow);
-        var native = NativeLiveEditTarget.InspectNativeField(focus);
-        if (native.Access == FieldAccess.Sensitive || policy.IsSensitive)
+        if (policy.IsSensitive) return new(FieldAccess.Sensitive);
+        var native = NativeLiveEditTarget.InspectNativeField(focus, checkCapacity: stage == FieldProbeStage.Confirmation);
+        if (native.Access == FieldAccess.Sensitive)
             return new(FieldAccess.Sensitive);
         bool MatchesFocus() => NativeMethods.GetForegroundWindow() == targetWindow &&
             GetFocusedChildWindow(targetWindow) == focus;
         if (native.Access != FieldAccess.Unknown) return MatchesFocus() ? native : default;
+        if (watch is { Available: false }) return default;
         return await FieldChecks.RunAsync(pid, () =>
         {
             if (token.IsCancellationRequested || !MatchesFocus()) return default;
             var field = InspectAutomationField(() => AutomationElement.FocusedElement, focus, policy.Method);
             if (field.Access == FieldAccess.Sensitive) return field;
             return MatchesFocus() ? field : default;
-        }, token, stage, watch?.Available == true ? watch.ConfirmDelayedAsync : null)
+        }, token, stage, watch?.Available == true ? watch.ConfirmInitialAsync : null)
             .ConfigureAwait(stage == FieldProbeStage.Initial);
     }
 
@@ -78,7 +100,7 @@ public partial class MainWindow
         if (password is true) return new(FieldAccess.Sensitive);
         if (password is not false || element is null) return default;
         var id = element.GetCachedPropertyValue(AutomationElement.RuntimeIdProperty, true) as int[];
-        if (id is not { Length: > 0 }) return default;
+        if (id is not { Length: > 0 } || element.Cached.ProcessId <= 0) return default;
         var writable = IsWritable(element, method);
         // Edit сам по себе не доказывает однострочность, например WPF TextBox умеет оба режима.
         var single = element.Cached.ControlType == ControlType.Edit &&

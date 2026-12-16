@@ -3,21 +3,24 @@ using System.Windows.Threading;
 
 namespace Egoist.Voice.Services;
 
-// В Chromium у разных полей часто один HWND. Пока UIA готовит первый снимок,
+// В Chromium у разных полей часто один HWND. Пока UIA готовит снимок,
 // замечаем смену фокуса в целевом процессе, не запрашивая имя или текст элемента.
 internal sealed class FieldFocusWatch : IDisposable
 {
     private const uint ObjectFocus = 0x8005;
     private readonly WinEventProc _callback;
     private readonly nint _hook;
+    private readonly nint _childHook;
+    private readonly uint _childProcess;
     private readonly uint _process;
     private readonly Func<uint?> _lastInput;
     private readonly uint? _initialInput;
-    private bool _changed;
+    private volatile bool _changed;
 
-    internal FieldFocusWatch(uint process, nint target, Func<uint?>? lastInput = null)
+    internal FieldFocusWatch(uint process, nint target, Func<uint?>? lastInput = null, uint childProcess = 0)
     {
         _process = process;
+        _childProcess = childProcess != process ? childProcess : 0;
         _lastInput = lastInput ?? NativeMethods.LastInputTick;
         _initialInput = _lastInput();
         _callback = (_, _, hwnd, _, _, _, _) =>
@@ -26,24 +29,31 @@ internal sealed class FieldFocusWatch : IDisposable
         };
         // Уведомления и снятие подписки должны выполняться на одном потоке с очередью сообщений.
         if (process != 0 && SynchronizationContext.Current is DispatcherSynchronizationContext)
+        {
             _hook = SetWinEventHook(ObjectFocus, ObjectFocus, 0, _callback, process, 0, 0);
+            if (_childProcess != 0)
+                _childHook = SetWinEventHook(ObjectFocus, ObjectFocus, 0, _callback, _childProcess, 0, 0);
+        }
     }
 
-    internal bool Available => _hook != 0 && _initialInput.HasValue;
+    internal bool Available => _hook != 0 && (_childProcess == 0 || _childHook != 0) && _initialInput.HasValue;
+    internal bool Changed => _changed;
 
-    internal async ValueTask<bool> ConfirmDelayedAsync(DictationField field)
+    internal async ValueTask<bool> ConfirmInitialAsync(DictationField field, bool delayed)
     {
         // Вложенный провайдер может не посылать WinEvent от имени процесса окна.
         // Для позднего ответа дополнительно требуем тот же PID и отсутствие нового ввода.
-        if (!Available || field.ProviderProcess != _process) return false;
+        if (!Available || field.ProviderProcess == 0 ||
+            (field.ProviderProcess != _process && (delayed || field.ProviderProcess != _childProcess))) return false;
         // Ответ UIA и событие фокуса могут попасть в очередь почти одновременно.
         // Сначала даём потоку обработать уже ожидающие уведомления Windows.
         await Dispatcher.Yield(DispatcherPriority.Background);
-        return !_changed && _lastInput() == _initialInput;
+        return !_changed && (!delayed || _lastInput() == _initialInput);
     }
 
     public void Dispose()
     {
+        if (_childHook != 0) UnhookWinEvent(_childHook);
         if (_hook != 0) UnhookWinEvent(_hook);
         GC.KeepAlive(_callback);
     }
