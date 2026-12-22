@@ -80,12 +80,14 @@ public static class RussianNumberNormalizer
             .GroupBy(word => (word.Length, word[0]))
             .ToDictionary(group => group.Key, group => group.ToArray());
 
-    private static bool ContainsNumberWord(ReadOnlySpan<char> text)
+    private static bool ContainsNumberWord(ReadOnlySpan<char> text, out bool hasDigits)
     {
+        hasDigits = false;
         for (var i = 0; i < text.Length;)
         {
             if (!char.IsLetter(text[i]))
             {
+                hasDigits |= char.IsAsciiDigit(text[i]);
                 i++;
                 continue;
             }
@@ -104,9 +106,14 @@ public static class RussianNumberNormalizer
 
     public static string Normalize(string text)
     {
-        if (string.IsNullOrEmpty(text) || !ContainsNumberWord(text))
+        if (string.IsNullOrEmpty(text))
         {
             return text;
+        }
+
+        if (!ContainsNumberWord(text, out var hasDigits))
+        {
+            return hasDigits ? SpokenRatioNormalizer.Normalize(text) : text;
         }
 
         var tokens = Tokenize(text);
@@ -153,7 +160,7 @@ public static class RussianNumberNormalizer
             index++;
         }
 
-        return builder.ToString();
+        return SpokenRatioNormalizer.Normalize(builder.ToString());
     }
 
     private static readonly HashSet<string> StandaloneScales = new(StringComparer.Ordinal)
@@ -170,6 +177,9 @@ public static class RussianNumberNormalizer
 
         var before = start >= 2 && IsListSeparator(tokens[start - 1]) ? tokens[start - 2].Normalized : "";
         var after = start + 2 < tokens.Count && IsListSeparator(tokens[start + 1]) ? tokens[start + 2].Normalized : "";
+        if (SpokenRatioNormalizer.IsExplicitSeparator(before) && start >= 3 && HasOperand(tokens, start - 3, beforeSeparator: true) ||
+            SpokenRatioNormalizer.IsExplicitSeparator(after) && start + 3 < tokens.Count && HasOperand(tokens, start + 3, beforeSeparator: false))
+            return true;
         if (after == "из" || before == "ни") return false;
         if (Units.ContainsKey(before) || Units.ContainsKey(after)) return true;
         if (before is "номер" or "код" or "цифра" or "число" or "версия" or "шаг" or "пункт" or "этаж"
@@ -186,6 +196,16 @@ public static class RussianNumberNormalizer
 
         static bool IsBorder(Token t) => !t.IsWord && t.Text.All(c => char.IsWhiteSpace(c) || char.IsPunctuation(c));
         static bool IsListSeparator(Token t) => IsHorizontalSpace(t) || (!t.IsWord && t.Text.AsSpan().Trim(' ').SequenceEqual(","));
+        static bool HasOperand(IReadOnlyList<Token> tokens, int index, bool beforeSeparator)
+        {
+            if (IsHorizontalSpace(tokens[index])) index += beforeSeparator ? -1 : 1;
+            if (index < 0 || index >= tokens.Count) return false;
+            var token = tokens[index];
+            if (token.IsWord)
+                return Units.ContainsKey(token.Normalized) || StandaloneScales.Contains(token.Normalized);
+            var digits = token.Text.AsSpan().Trim();
+            return !digits.IsEmpty && char.IsAsciiDigit(beforeSeparator ? digits[^1] : digits[0]);
+        }
     }
 
     private static readonly HashSet<string> OrdinalUnitPrefixes = new(StringComparer.Ordinal)
