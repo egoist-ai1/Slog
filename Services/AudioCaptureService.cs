@@ -785,16 +785,18 @@ public sealed class AudioCaptureService : IAudioCaptureService
                 return;
             }
             bool silent;
+            var clearSpeech = false;
             if (measured)
             {
-                silent = ClassifyChunkLocked(rms, rawTreble, sparseIdle: !measureSpectrum && !emitIdle);
+                silent = ClassifyChunkLocked(rms, rawTreble, sparseIdle: !measureSpectrum && !emitIdle,
+                    out clearSpeech);
                 _lastIdleSilent = silent;
             }
             else
             {
                 silent = !measureSpectrum && _lastIdleSilent;
             }
-            _buffer?.Append(args.Buffer.AsSpan(0, args.BytesRecorded), timestamp, silent);
+            _buffer?.Append(args.Buffer.AsSpan(0, args.BytesRecorded), timestamp, silent, clearSpeech);
             CheckTailLocked();
         }
         if (!measured || (!measureSpectrum && !emitIdle))
@@ -871,8 +873,9 @@ public sealed class AudioCaptureService : IAudioCaptureService
     }
 
     // Тишина = и RMS, и верхние частоты (шипящие затухают последними) не выше шума + SilenceMarginDb.
-    private bool ClassifyChunkLocked(double rms, double treble, bool sparseIdle)
+    private bool ClassifyChunkLocked(double rms, double treble, bool sparseIdle, out bool clearSpeech)
     {
+        clearSpeech = false;
         var sessionActive = _buffer?.IsSessionActive == true;
         var rmsDb = Math.Max(20 * Math.Log10(Math.Max(rms, 0.000001)), MinFloorDb);
         // Цифровой ноль (часто приходит сразу после открытия устройства) — не оценка шума:
@@ -881,7 +884,11 @@ public sealed class AudioCaptureService : IAudioCaptureService
         var trebleDb = Math.Max(20 * Math.Log10(Math.Max(treble, 0.000001)), MinFloorDb);
         _noiseFloorDb = TrackFloor(_noiseFloorDb, rmsDb, sessionActive, sparseIdle);
         _trebleFloorDb = TrackFloor(_trebleFloorDb, trebleDb, sessionActive, sparseIdle);
-        return IsSilent(rmsDb, _noiseFloorDb!.Value, trebleDb, _trebleFloorDb!.Value);
+        var silent = IsSilent(rmsDb, _noiseFloorDb!.Value, trebleDb, _trebleFloorDb!.Value);
+        // Для сокращения паузы требуем отчётливый сигнал. Тихая речь и шипящие
+        // по-прежнему считаются звуком по обычным порогам.
+        clearSpeech = sessionActive && !silent && rmsDb >= -50 && rmsDb >= _noiseFloorDb.Value + 12;
+        return silent;
     }
 
     internal const double MinFloorDb = -90;
@@ -902,7 +909,7 @@ public sealed class AudioCaptureService : IAudioCaptureService
     // Завершает ожидание хвоста: прошёл минимум от отпускания и накоплена тишина, либо достигнут максимум.
     private void CheckTailLocked()
     {
-        if (_tailWait is { } wait && _buffer is { IsSessionActive: true } buffer
+        if (_tailWait is { Task.IsCompleted: false } wait && _buffer is { IsSessionActive: true } buffer
             && buffer.IsTailComplete(_tailRelease, ReleaseTailMinimum, ReleaseTailSilence, ReleaseTailMaximum))
         {
             wait.TrySetResult();
@@ -1431,7 +1438,8 @@ internal sealed class CaptureSessionBuffer
     private bool _capReached;
 
     // Отметка одного колбэка: диапазон байтов кольца и момент его прихода.
-    private readonly record struct ChunkMark(long StartOffset, long EndOffset, long StartTimestamp, long EndTimestamp, bool Silent);
+    private readonly record struct ChunkMark(
+        long StartOffset, long EndOffset, long StartTimestamp, long EndTimestamp, bool Silent, bool ClearSpeech);
 
     internal CaptureSessionBuffer(int preRollCapacity, int blockAlign, WaveFormat? format = null)
     {
@@ -1538,22 +1546,28 @@ internal sealed class CaptureSessionBuffer
     // Даже после паузы до отпускания ждём пакет с возможным окончанием на +210 мс.
     private const double ConfirmedSpeechTailSeconds = 0.220;
     private const double ConfirmedSpeechSeconds = 0.060;
+    private const double ConfirmedPauseSeconds = 0.040;
+    private const double ClearSpeechSeconds = 0.120;
+    private const double ClearSpeechPauseSeconds = 0.020;
 
     /// <summary>Пауза после речи сокращает ожидание. Любой звук после отпускания отменяет сокращение.</summary>
     internal bool IsTailComplete(long releaseTimestamp, TimeSpan minimum, TimeSpan silence, TimeSpan maximum)
     {
         if (_marks.Count == 0) return false;
+        var lastTimestamp = _marks.Last().EndTimestamp;
         // Следующая запись уже нажата: дальше этот хвост не нужен, ждать минимум нечего.
-        if (_tailCap is { } cap && _marks.Last().EndTimestamp >= cap) return true;
+        if (_tailCap is { } cap && lastTimestamp >= cap) return true;
         var frequency = (double)System.Diagnostics.Stopwatch.Frequency;
-        var elapsed = (_marks.Last().EndTimestamp - releaseTimestamp) / frequency;
+        var elapsed = (lastTimestamp - releaseTimestamp) / frequency;
         if (elapsed >= maximum.TotalSeconds) return true;
         var confirmedMinimum = Math.Min(minimum.TotalSeconds, ConfirmedSpeechTailSeconds);
         if (elapsed < confirmedMinimum) return false;
+        var canFinishEarly = elapsed < minimum.TotalSeconds;
 
         long preReleaseSilent = 0;
         long postReleaseSilent = 0;
         long speechTicks = 0;
+        long clearSpeechTicks = 0;
         var silentPackets = 0;
         var sawPreReleaseSpeech = false;
         var hadPostReleaseSpeech = false;
@@ -1563,6 +1577,7 @@ internal sealed class CaptureSessionBuffer
             if (IsSessionActive && (mark.EndOffset <= _sessionStart || mark.EndTimestamp <= _pressTimestamp)) continue;
             if (mark.EndTimestamp <= releaseTimestamp)
             {
+                if (!canFinishEarly) continue;
                 if (mark.Silent)
                 {
                     if (sawPreReleaseSpeech)
@@ -1573,7 +1588,10 @@ internal sealed class CaptureSessionBuffer
                 else if (mark.StartTimestamp >= _pressTimestamp)
                 {
                     sawPreReleaseSpeech = true;
-                    speechTicks += mark.EndTimestamp - mark.StartTimestamp;
+                    var duration = mark.EndTimestamp - mark.StartTimestamp;
+                    speechTicks += duration;
+                    if (preReleaseSilent > 0) clearSpeechTicks = 0;
+                    clearSpeechTicks = mark.ClearSpeech ? clearSpeechTicks + duration : 0;
                     preReleaseSilent = 0;
                 }
                 continue;
@@ -1595,13 +1613,14 @@ internal sealed class CaptureSessionBuffer
 
         var quietAfterRelease = postReleaseSilent / frequency;
         if (quietAfterRelease < silence.TotalSeconds) return false;
-        if (elapsed >= minimum.TotalSeconds) return true;
+        if (!canFinishEarly) return true;
 
         // Только подтверждённая речь и несколько реальных пакетов после отпускания.
-        // При щелчке или крупном буфере устройства остаётся прежний запас.
-        return !hadPostReleaseSpeech && quietAfterRelease >= confirmedMinimum &&
-            speechTicks / frequency >= ConfirmedSpeechSeconds &&
-            preReleaseSilent / frequency >= 0.040 && silentPackets >= 3;
+        // Короткую паузу принимаем после непрерывного отчётливого сигнала.
+        if (hadPostReleaseSpeech || quietAfterRelease < confirmedMinimum || silentPackets < 3) return false;
+        var quietBeforeRelease = preReleaseSilent / frequency;
+        return (quietBeforeRelease >= ConfirmedPauseSeconds && speechTicks / frequency >= ConfirmedSpeechSeconds) ||
+            (quietBeforeRelease >= ClearSpeechPauseSeconds && clearSpeechTicks / frequency >= ClearSpeechSeconds);
     }
 
     private void BeginFrom(int initialCapacity, long fromOffset, long throughOffset)
@@ -1632,7 +1651,7 @@ internal sealed class CaptureSessionBuffer
     internal void Append(ReadOnlySpan<byte> bytes) =>
         Append(bytes, System.Diagnostics.Stopwatch.GetTimestamp(), silent: false);
 
-    internal void Append(ReadOnlySpan<byte> bytes, long endTimestamp, bool silent)
+    internal void Append(ReadOnlySpan<byte> bytes, long endTimestamp, bool silent, bool clearSpeech = false)
     {
         var start = _preRoll.TotalWritten;
         var sessionBytes = SessionBytesBefore(bytes.Length, endTimestamp);
@@ -1648,7 +1667,7 @@ internal sealed class CaptureSessionBuffer
         {
             var duration = _bytesPerSecond > 0
                 ? (long)(written * (double)System.Diagnostics.Stopwatch.Frequency / _bytesPerSecond) : 0;
-            _marks.Enqueue(new(start, start + written, endTimestamp - duration, endTimestamp, silent));
+            _marks.Enqueue(new(start, start + written, endTimestamp - duration, endTimestamp, silent, clearSpeech));
         }
         while (_marks.Count > 0 && _marks.Peek().EndOffset <= _preRoll.OldestOffset) _marks.Dequeue();
     }
