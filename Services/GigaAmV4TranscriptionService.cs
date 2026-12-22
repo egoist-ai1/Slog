@@ -68,14 +68,18 @@ internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, i
     }
 
     public Task<(string Raw, string Formatted)> DecodeAsync(
-        ReadOnlyMemory<float> samples, bool format, CancellationToken cancellationToken) => Task.Run(() =>
+        ReadOnlyMemory<float> samples, bool format, CancellationToken cancellationToken) =>
+        DecodeAsync(samples, format, contextualTerms: false, cancellationToken);
+
+    public Task<(string Raw, string Formatted)> DecodeAsync(
+        ReadOnlyMemory<float> samples, bool format, bool contextualTerms, CancellationToken cancellationToken) => Task.Run(() =>
     {
         lock (_inferenceLock)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(_disposed, this);
             var inference = _inference ?? throw new InvalidOperationException("Модель GigaAM v4 ещё не готова.");
-            return inference.Decode(samples, format, cancellationToken);
+            return inference.Decode(samples, format, cancellationToken, contextualTerms);
         }
     }, cancellationToken);
 

@@ -27,7 +27,8 @@ internal sealed class FieldFocusWatch : IDisposable
     private long _firstFocusChange;
     private uint? _releaseInput;
     private uint? _awaySince;
-    private bool _ambiguous;
+    private volatile bool _ambiguous;
+    private bool _foregroundReturned;
     private const int TransientMs = 220;
 
     internal FieldFocusWatch(uint process, nint target, Func<uint?>? lastInput = null, uint childProcess = 0,
@@ -69,7 +70,8 @@ internal sealed class FieldFocusWatch : IDisposable
         }
     }
 
-    internal bool Available => !_disposed && _hook != 0 && (_childProcess == 0 || _childHook != 0) && _initialInput.HasValue;
+    internal bool Available => !_disposed && _hook != 0 && (_childProcess == 0 || _childHook != 0) &&
+        (!_trackForeground || _foregroundHook != 0) && _initialInput.HasValue;
     internal bool Changed => _changed;
     internal bool InterveningInput => _interveningInput;
 
@@ -90,9 +92,14 @@ internal sealed class FieldFocusWatch : IDisposable
     // Время события Windows учитывает и задержку очереди диспетчера.
     internal void ObserveForeground(bool original, uint eventTime)
     {
-        if (!original) _awaySince ??= eventTime;
+        if (!original)
+        {
+            if (_foregroundReturned) _ambiguous = true;
+            _awaySince ??= eventTime;
+        }
         else if (_awaySince is { } left)
         {
+            _foregroundReturned = true;
             if (unchecked(eventTime - left) > TransientMs) _ambiguous = true;
             _awaySince = null;
         }
@@ -111,7 +118,6 @@ internal sealed class FieldFocusWatch : IDisposable
     }
 
     internal bool CanResume(DictationField initial, bool waiting = false) =>
-        (!_trackForeground || _foregroundHook != 0) &&
         (!_awaySince.HasValue || waiting && unchecked((uint)Environment.TickCount - _awaySince.Value) <= TransientMs) &&
         Available && !_ambiguous && _releaseInput.HasValue && _releaseInput == _lastInput() &&
         initial.Access == FieldAccess.Writable && initial.Focus != 0 && initial.ObservedAt > 0 &&

@@ -91,7 +91,7 @@ public sealed class SpokenRatioTests
             Task.CompletedTask;
 
         public Task<(string Raw, string Formatted)> DecodeAsync(
-            ReadOnlyMemory<float> samples, bool format, CancellationToken cancellationToken) =>
+            ReadOnlyMemory<float> samples, bool format, bool contextualTerms, CancellationToken cancellationToken) =>
             Task.FromResult((raw, format ? formatted : ""));
 
         public Task<TranscriptionResult> TranscribeSamplesAsync(

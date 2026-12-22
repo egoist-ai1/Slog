@@ -297,6 +297,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
     [InlineData("earlier-event", false)]
     [InlineData("new-input", false)]
     [InlineData("short-overlay", true)]
+    [InlineData("second-overlay", false)]
     [InlineData("long-overlay", false)]
     [InlineData("still-covered", false)]
     [InlineData("unknown-child", false)]
@@ -314,6 +315,13 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         if (scenario == "click") input++;
         NotifyWinEvent(0x8005, source.Handle, -4, 0);
         await WaitUntil(() => watch.Changed);
+        if (scenario == "second-overlay")
+        {
+            watch.ObserveForeground(false, 10);
+            watch.ObserveForeground(true, 30);
+            watch.ObserveForeground(false, 40);
+            watch.ObserveForeground(true, 60);
+        }
         if (scenario is "short-overlay" or "long-overlay" or "still-covered")
         {
             watch.ObserveForeground(false, uint.MaxValue - 50);

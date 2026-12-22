@@ -3,6 +3,7 @@ using System.IO;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
+using Egoist.Voice.Core;
 using Microsoft.ML.OnnxRuntime;
 
 namespace Egoist.Voice.Services;
@@ -160,7 +161,8 @@ internal sealed class GigaAmV4Inference : IDisposable
     private const int ArenaShrinkThresholdSamples = 80_000;
 
     internal (string Raw, string Formatted) Decode(
-        ReadOnlyMemory<float> samples, bool includeFormatting, CancellationToken cancellationToken)
+        ReadOnlyMemory<float> samples, bool includeFormatting, CancellationToken cancellationToken,
+        bool contextualTerms = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -232,6 +234,13 @@ internal sealed class GigaAmV4Inference : IDisposable
         var formatted = includeFormatting
             ? DecodeHead(tokenIds, FormattedHead, _formattedVocabulary, " ")
             : string.Empty;
+        if (contextualTerms && includeFormatting)
+        {
+            var replace = SpokenGameEnding.CandidateLength(raw, formatted);
+            if (replace > 0 && SpokenGameEnding.Confirmed(encoded.First().GetTensorDataAsSpan<float>(),
+                    encoded.Last().GetTensorDataAsSpan<long>()[0], samples.Span))
+                raw = string.Concat(raw.AsSpan(0, raw.Length - replace), "GTA пять");
+        }
         return (raw, formatted);
     }
 
@@ -405,9 +414,13 @@ internal sealed class GigaAmV4Inference : IDisposable
         return vocabulary;
     }
 
-    private static string DecodeHead(ReadOnlySpan<long> tokens, int head, string[] vocabulary, string unknownSurface)
+    internal static string DecodeHead(ReadOnlySpan<long> tokens, int head, string[] vocabulary, string unknownSurface)
     {
-        var text = new StringBuilder();
+        // Короткая диктовка помещается в один блок. Для длинной сохраняем
+        // заполненные блоки до конца фразы без ограничения длины результата.
+        Span<char> buffer = stackalloc char[256];
+        int count = 0;
+        StringBuilder? overflow = null;
         for (var index = head; index < tokens.Length; index += HeadCount)
         {
             var id = tokens[index];
@@ -415,21 +428,22 @@ internal sealed class GigaAmV4Inference : IDisposable
                 continue;
             if (id < 0 || id > BlankId)
                 throw new InvalidDataException("Токен GigaAM v4 вне диапазона словаря.");
-            if (id == UnknownId)
-            {
-                text.Append(unknownSurface);
-                continue;
-            }
-
-            var piece = vocabulary[(int)id].AsSpan();
+            var piece = (id == UnknownId ? unknownSurface : vocabulary[(int)id]).AsSpan();
             // SentencePiece убирает маркер начала слова, пока текст ещё пуст.
-            if (text.Length == 0 && piece[0] == SpaceMarker)
+            if (count == 0 && overflow is null && id != UnknownId && piece[0] == SpaceMarker)
                 piece = piece[1..];
 
             foreach (var symbol in piece)
-                text.Append(symbol == SpaceMarker ? ' ' : symbol);
+            {
+                if (count == buffer.Length)
+                {
+                    (overflow ??= new StringBuilder(buffer.Length * 2)).Append(buffer);
+                    count = 0;
+                }
+                buffer[count++] = symbol == SpaceMarker ? ' ' : symbol;
+            }
         }
 
-        return text.ToString();
+        return overflow is null ? new string(buffer[..count]) : overflow.Append(buffer[..count]).ToString();
     }
 }

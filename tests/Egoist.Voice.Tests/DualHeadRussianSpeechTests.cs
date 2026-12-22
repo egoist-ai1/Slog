@@ -38,10 +38,12 @@ public sealed class DualHeadRussianSpeechTests
         using var service = new RussianSpeechQualityService(engine);
         var result = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
         Assert.Equal("Подключи второй MCP-сервер.", result.Text);
+        Assert.True(engine.RequestedTerms);
         Assert.Equal(1, engine.DecodeCalls);
         service.UseContextualTerms = false;
         var literal = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
         Assert.Equal("Подключи второй Эмси-сервер.", literal.Text);
+        Assert.False(engine.RequestedTerms);
         Assert.Equal(2, engine.DecodeCalls);
     }
 
@@ -258,6 +260,7 @@ public sealed class DualHeadRussianSpeechTests
         public string EngineName => "GigaAM v4 fixture";
         public int DecodeCalls { get; private set; }
         public bool RequestedFormatting { get; private set; }
+        public bool RequestedTerms { get; private set; }
         public int LargestChunk { get; private set; }
         public string Raw { get; init; } = "проверь docker";
         public string Formatted { get; init; } = "Проверь Docker.";
@@ -266,11 +269,12 @@ public sealed class DualHeadRussianSpeechTests
             Task.CompletedTask;
 
         public Task<(string Raw, string Formatted)> DecodeAsync(
-            ReadOnlyMemory<float> samples, bool format, CancellationToken cancellationToken)
+            ReadOnlyMemory<float> samples, bool format, bool contextualTerms, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             DecodeCalls++;
             RequestedFormatting = format;
+            RequestedTerms = contextualTerms;
             LargestChunk = Math.Max(LargestChunk, samples.Length);
             return Task.FromResult((Raw, format ? Formatted : ""));
         }

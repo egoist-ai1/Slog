@@ -307,11 +307,11 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
         var chunkStart = Stopwatch.GetTimestamp();
         if (_primary is IRussianDualHeadEngine dualHead)
         {
-            var result = await dualHead.DecodeAsync(audio, format, cancellationToken).ConfigureAwait(false);
+            var terms = UseContextualTerms;
+            var result = await dualHead.DecodeAsync(audio, format, terms, cancellationToken).ConfigureAwait(false);
             if (timings is not null) timings.PrimaryMs += Stopwatch.GetElapsedTime(chunkStart).TotalMilliseconds;
             cancellationToken.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var terms = UseContextualTerms;
             var raw = result.Raw;
             if (format && terms)
             {

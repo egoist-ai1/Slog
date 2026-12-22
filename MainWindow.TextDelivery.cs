@@ -60,7 +60,7 @@ public partial class MainWindow
         if (virtualField && pid == 0)
             return new(DictationDeliveryStatus.UnverifiedTarget);
         using var watch = virtualField ? new FieldFocusWatch(pid, active,
-            childProcess: active == take.TargetWindow ? initial.ProviderProcess : 0) : null;
+            childProcess: active == take.TargetWindow ? initial.ProviderProcess : 0, trackForeground: true) : null;
         if (watch is { Available: false })
             return new(DictationDeliveryStatus.UnverifiedTarget);
         // Непрерывная подписка записи не сбрасывается. Уведомление во время
