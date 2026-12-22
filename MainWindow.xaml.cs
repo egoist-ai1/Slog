@@ -725,7 +725,6 @@ public partial class MainWindow : Window, IDisposable
             foreach (var take in _activeTakes.Where(take => take.Phase is TakePhase.Starting or TakePhase.Recording).ToArray())
                 CancelTake(take);
             _isRecording = false;
-            _interactionHooks.DisarmCancel();
             ShowError("Запись отменена");
         }
         if (change.Kind == AudioCaptureChangeKind.DeviceUnavailable)

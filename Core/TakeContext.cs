@@ -130,6 +130,7 @@ internal sealed class TakeContext
     internal void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        QueueFocus?.FinishPointer();
         RecordingFocus?.Dispose();
         _initialProbe?.Dispose();
         _cancellation.Dispose();

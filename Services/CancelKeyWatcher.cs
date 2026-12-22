@@ -38,6 +38,7 @@ public sealed class CancelKeyWatcher : IDisposable
     private uint _threadId;
     private nint _hook;
     private volatile bool _armed;
+    private volatile FieldFocusWatch? _dictationPointer;
     private volatile bool _disposed;
 
     public CancelKeyWatcher(int virtualKey = 0x1B)
@@ -60,6 +61,10 @@ public sealed class CancelKeyWatcher : IDisposable
 
     public event EventHandler? Cancelled;
 
+    // Для Mouse PTT запоминаем только факт нажатия во время диктовки.
+    // Последующее движение мыши может заменить метку клавиши в LastInputInfo.
+    internal void TrackPointer(FieldFocusWatch? pointer) => _dictationPointer = pointer;
+
     /// <summary>Starts listening. Installs WH_KEYBOARD_LL only for the active dictation.</summary>
     public void Arm()
     {
@@ -73,6 +78,7 @@ public sealed class CancelKeyWatcher : IDisposable
     public void Disarm()
     {
         _armed = false;
+        _dictationPointer = null;
         var threadId = Volatile.Read(ref _threadId);
         if (threadId != 0) PostThreadMessage(threadId, WmDisarm, 0, 0);
     }
@@ -140,6 +146,8 @@ public sealed class CancelKeyWatcher : IDisposable
             try
             {
                 var input = Marshal.PtrToStructure<KeyboardHookStruct>(data);
+                if (input.ExtraInfo != TextInsertionService.InjectionSignature)
+                    _dictationPointer?.NoteAction();
                 if (input.VirtualKey == VirtualKey && input.ExtraInfo != TextInsertionService.InjectionSignature)
                 {
                     _armed = false;

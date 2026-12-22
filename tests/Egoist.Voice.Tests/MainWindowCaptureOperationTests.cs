@@ -553,6 +553,7 @@ internal sealed class WindowFixture:IAsyncDisposable
     internal MainWindow Window {get;}
     internal nint Foreground {get;set;}=1234;
     internal int ForegroundReads {get;private set;}
+    internal int DisarmCount {get;private set;}
     internal WindowFixture(Action<ControlledCapture>? configure = null, bool paused = false, bool? initialReducedMotion = null,
         DictationDeliveryService? delivery = null, FieldInspector? inspect = null)
     {
@@ -582,7 +583,7 @@ internal sealed class WindowFixture:IAsyncDisposable
             };
         }
         Window=new(Capture,Transcription,delivery??new(new ClipboardService(),new TextInsertionService()),new FakeWindowModels(),Settings,new RecentRecordingHistoryService(Path.Combine(_root,"history")),_theme,
-            new MainWindowInteractionHooks(()=>{ForegroundReads++;return Foreground;},()=>{},()=>{},()=>true,inspect));
+            new MainWindowInteractionHooks(()=>{ForegroundReads++;return Foreground;},()=>{},()=>DisarmCount++,()=>true,inspect));
         Window.ShowActivated=false;Window.Left=-20000;Window.Top=-20000;
     }
     internal async Task ReadyAsync()

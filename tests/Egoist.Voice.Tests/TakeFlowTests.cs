@@ -437,7 +437,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         try
         {
             if (scenario != "missing") watch.NoteSample(field);
-            if (scenario == "click") pointer.NoteClick();
+            if (scenario == "click") pointer.NoteAction();
             take.Release(200);
             Assert.Equal(!expected, probe.IsCancellationRequested);
             Assert.False(take.HasVerifiedOrigin);
@@ -465,7 +465,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         using var watch = new FieldFocusWatch(pid, source.Handle, () => input, trackForeground: true, pointer: pointer);
         var field = new DictationField(FieldAccess.Writable, source.Handle, [4, 2])
             { ProviderProcess = pid, ObservedAt = 150, FocusSampleTick = 100 };
-        if (clicked) pointer.NoteClick();
+        if (clicked) pointer.NoteAction();
         pointer.NoteMovement(++input);
         watch.ObserveFocusChange(110, knownWindow: true);
         Assert.Equal(expected, await watch.ConfirmInitialAsync(field, delayed: true));
@@ -621,6 +621,33 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
     });
 
     [Fact]
+    public Task Finishing_previous_take_does_not_disarm_the_next_released_take() => dispatcher.RunAsync(async () =>
+    {
+        await using var f = new WindowFixture(configure: capture => capture.ReturnSpeech = true,
+            delivery: new DictationDeliveryService(new NullClipboard(), new RecordingInsertion()));
+        await f.ReadyAsync();
+        var first = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Transcription.SampleHandler = (call, _) => call == 1 ? first.Task : second.Task;
+        f.Press(PushToTalkSource.Mouse);
+        var releaseA = f.ReleaseAsync(PushToTalkSource.Mouse);
+        await WaitUntil(() => f.Transcription.SampleCalls == 1);
+        f.Press(PushToTalkSource.Mouse);
+        var releaseB = f.ReleaseAsync(PushToTalkSource.Mouse);
+        await WaitUntil(() => f.Transcription.SampleCalls == 2);
+        first.SetResult("первый");
+        try
+        {
+            await releaseA.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, f.Window.ActiveTakeCount);
+            Assert.Equal(0, f.DisarmCount);
+        }
+        finally { second.SetResult("второй"); }
+        await releaseB.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, f.DisarmCount);
+    });
+
+    [Fact]
     public Task New_recording_starts_while_previous_is_recognizing_and_inserts_in_order_to_own_windows() =>
         dispatcher.RunAsync(async () =>
         {
@@ -732,10 +759,112 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         watch.CheckHeldInput();
         Assert.True(watch.InterveningInput);
         using var click = new FieldFocusWatch((uint)Environment.ProcessId, source.Handle, () => tick);
-        click.NoteClick();
+        click.NoteAction();
         click.NoteMovement(125);
         click.CheckHeldInput();
         Assert.True(click.InterveningInput);
+        await Task.CompletedTask;
+    });
+
+    [Fact]
+    public async Task Slow_return_probe_leaves_capacity_for_first_press_and_final_check()
+    {
+        var probes = new FieldProbeLimiter();
+        var field = new DictationField(FieldAccess.Writable, (nint)1, [1, 2]);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        var held = probes.RunAsync(7, () =>
+        {
+            started.SetResult();
+            resume.Wait(TimeSpan.FromSeconds(5));
+            return field;
+        }, CancellationToken.None, FieldProbeStage.Return);
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(FieldAccess.Unknown, (await held).Access);
+            var second = await probes.RunAsync(7, () => field, CancellationToken.None, FieldProbeStage.Return);
+            Assert.Equal(FieldAccess.Unknown, second.Access);
+            foreach (var stage in new[] { FieldProbeStage.Initial, FieldProbeStage.Confirmation })
+                Assert.Equal(field.Access, (await probes.RunAsync(7, () => field, CancellationToken.None, stage)).Access);
+        }
+        finally { resume.Set(); }
+    }
+
+    [Theory]
+    [InlineData("same", true)]
+    [InlineData("different", false)]
+    [InlineData("password", false)]
+    [InlineData("unknown", false)]
+    [InlineData("interrupted", false)]
+    [InlineData("click", false)]
+    [InlineData("new-key", false)]
+    public Task Separate_focus_episodes_require_verified_return_between_them(string scenario, bool expected) =>
+        dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        uint input = 42;
+        using var pointer = new FieldFocusWatch(pid, source.Handle, () => input);
+        using var watch = new FieldFocusWatch(pid, source.Handle, () => input, pointer: pointer);
+        var field = new DictationField(FieldAccess.Writable, source.Handle, [7, 5])
+            { ProviderProcess = pid, ObservedAt = 100, FocusSampleTick = 100 };
+        var probes = 0;
+        watch.TrackReturns(field, () =>
+        {
+            probes++;
+            if (scenario == "interrupted") watch.ObserveFocusChange(190, true);
+            return Task.FromResult(scenario switch
+            {
+                "different" => field with { RuntimeId = [7, 6] },
+                "password" => field with { Access = FieldAccess.Sensitive },
+                "unknown" => default,
+                _ => field
+            });
+        });
+        watch.ObserveFocusChange(120, true);
+        watch.ObserveFocusChange(160, true);
+        await WaitUntil(() => probes == 1);
+        if (scenario == "click") pointer.NoteAction();
+        if (scenario == "new-key") input++;
+        watch.ObserveFocusChange(2120, true);
+        watch.NoteRelease(System.Diagnostics.Stopwatch.GetTimestamp());
+        Assert.Equal(expected, watch.CanResume(field));
+        Assert.True(watch.Changed);
+        await Task.Delay(130);
+        Assert.Equal(1, probes);
+    });
+
+    [Theory]
+    [InlineData("motion", true)]
+    [InlineData("click", false)]
+    [InlineData("keyboard", false)]
+    public Task Own_button_and_motion_across_release_do_not_hide_an_intervening_action(string scenario, bool expected) =>
+        dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        uint input = 42;
+        using var pointer = new FieldFocusWatch(pid, source.Handle, () => input);
+        using var watch = new FieldFocusWatch(pid, source.Handle, () => input, pointer: pointer);
+        var field = new DictationField(FieldAccess.Writable, source.Handle, [7, 5])
+            { ProviderProcess = pid, ObservedAt = 100, FocusSampleTick = 100, ProcessFromWindow = true };
+        pointer.NoteTrigger(++input);
+        pointer.CheckHeldInput();
+        pointer.NoteMovement(++input);
+        pointer.NoteMovement(input + 1);
+        pointer.CheckHeldInput();
+        Assert.False(pointer.InterveningInput);
+        input += 4;
+        pointer.NoteTrigger(input);
+        watch.ObserveFocusChange(160, true);
+        watch.NoteRelease(System.Diagnostics.Stopwatch.GetTimestamp());
+        using var delivery = new FieldFocusWatch(pid, source.Handle, () => input, pointer: pointer);
+        if (scenario == "click") pointer.NoteAction();
+        pointer.NoteMovement(++input);
+        if (scenario == "keyboard") input++;
+        Assert.Equal(expected, watch.CanResume(field));
+        Assert.Equal(!expected, delivery.Invalidated(field));
         await Task.CompletedTask;
     });
 

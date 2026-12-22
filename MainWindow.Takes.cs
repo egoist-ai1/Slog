@@ -76,6 +76,7 @@ public partial class MainWindow
         _idleWorkingSetTimer.Stop();
         _recordingStartedUtc = take.StartedUtc;
         _isRecording = true;
+        _cancelKey?.TrackPointer(take.QueueFocus);
         _interactionHooks.ArmCancel();
         var started = false;
         var shown = false;
@@ -107,7 +108,6 @@ public partial class MainWindow
         catch (OperationCanceledException) when (!started || take.IsCancellationRequested)
         {
             if (ReferenceEquals(_latestTake, take)) _isRecording = false;
-            if (!_isRecording) _interactionHooks.DisarmCancel();
             var hide = shown && !take.IsCancellationRequested && OwnsCapsule(take);
             FinalizeTake(take);
             if (hide)
@@ -125,7 +125,6 @@ public partial class MainWindow
                 _isRecording = false;
                 _pushToTalk.Reset();
             }
-            if (!_isRecording) _interactionHooks.DisarmCancel();
             AppLog.Write("StartRecording failed", exception);
             try
             {
@@ -437,7 +436,6 @@ public partial class MainWindow
         {
             take.Turn?.Complete();
             EndProcessing(take);
-            if (!_isRecording && !_isStartingCapture) _interactionHooks.DisarmCancel();
 
             // Persistence is deliberately queued only after capture has completed and speech has
             // been accepted. Escape/pause cancellation never reaches this branch, and Media
@@ -493,6 +491,9 @@ public partial class MainWindow
         take.Dispose();
         if (_activeTakes.Count == 0)
         {
+            // Старшая запись может закончиться, пока следующая уже отпущена
+            // и ждёт доставки. До последней вставки сохраняем защиту от Tab.
+            _interactionHooks.DisarmCancel();
             _delivery.ClearPreparedClipboardSnapshot();
             RefreshIdleMemoryTimer();
         }

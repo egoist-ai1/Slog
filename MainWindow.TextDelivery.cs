@@ -59,7 +59,8 @@ public partial class MainWindow
         if (virtualField && pid == 0)
             return new(DictationDeliveryStatus.UnverifiedTarget);
         using var watch = virtualField ? new FieldFocusWatch(pid, active,
-            childProcess: active == take.TargetWindow ? initial.ProviderProcess : 0, trackForeground: true) : null;
+            childProcess: active == take.TargetWindow ? initial.ProviderProcess : 0, trackForeground: true,
+            pointer: take.QueueFocus) : null;
         if (watch is { Available: false })
             return new(DictationDeliveryStatus.UnverifiedTarget);
         // Непрерывная подписка записи не сбрасывается. Уведомление во время
@@ -88,7 +89,7 @@ public partial class MainWindow
             GetFocusedChildWindow(take.TargetWindow) == focus;
         // Подтверждение свежего UIA-элемента выполняется после подготовки буфера, перед каждой записью.
         return await _delivery.DeliverToFieldAsync(text, take.TargetWindow, initial, StillFocused, token, Confirm,
-            () => !Invalidated());
+            () => !Invalidated(), take.QueueFocus);
     }
 
     private static nint GetFocusedChildWindow(nint targetWindow) => NativeLiveEditTarget.FocusForWindow(targetWindow);
@@ -118,7 +119,7 @@ public partial class MainWindow
             GetFocusedChildWindow(targetWindow) == focus;
         if (native.Access != FieldAccess.Unknown) return MatchesFocus() ? native : default;
         if (watch is { Available: false }) return default;
-        return await FieldChecks.RunAsync(pid, () =>
+        var result = await FieldChecks.RunAsync(pid, () =>
         {
             if (token.IsCancellationRequested || !MatchesFocus()) return default;
             uint? sampleTick = null;
@@ -140,6 +141,9 @@ public partial class MainWindow
             return MatchesFocus() ? field : default;
         }, token, stage, watch?.Available == true ? watch.ConfirmInitialAsync : null, recording)
             .ConfigureAwait(stage == FieldProbeStage.Initial);
+        if (stage == FieldProbeStage.Initial && recording is not null && !token.IsCancellationRequested)
+            recording.TrackReturns(result, () => InspectFieldAsync(targetWindow, focus, token, FieldProbeStage.Return));
+        return result;
     }
 
     internal static DictationField InspectAutomationField(Func<AutomationElement?> focused, nint focus, PasteMethod method,

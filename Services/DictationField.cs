@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace Egoist.Voice.Services;
 
 internal enum FieldAccess { Unknown, Sensitive, ReadOnly, Writable }
-internal enum FieldProbeStage { Confirmation, Initial }
+internal enum FieldProbeStage { Confirmation, Initial, Return }
 
 // Зависший провайдер не должен занять все рабочие потоки. После тайм-аута
 // слот остаётся за вызовом до его фактического завершения.
@@ -22,6 +22,9 @@ internal sealed class FieldProbeLimiter
         var initial = stage == FieldProbeStage.Initial;
         lock (_inFlight)
         {
+            // Необязательная проверка возврата не должна занять последний
+            // слот, даже если предыдущий вызов UIA пережил свой тайм-аут.
+            if (stage == FieldProbeStage.Return && _inFlight.Count != 0) return default;
             var count = _inFlight.GetValueOrDefault(process);
             if (process == 0 || count >= 2 || _inFlight.Values.Sum() >= 4)
             {

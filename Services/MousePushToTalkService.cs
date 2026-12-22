@@ -37,6 +37,8 @@ public sealed class MousePushToTalkService : IDisposable
     private const int WmMouseMove = 0x0200;
     private const int WmLeftButtonDown = 0x0201;
     private const int WmRightButtonDown = 0x0204;
+    private const int WmMouseWheel = 0x020A;
+    private const int WmMouseHWheel = 0x020E;
     private static readonly int MouseTimeOffset = Marshal.OffsetOf<MsllHookStruct>(nameof(MsllHookStruct.Time)).ToInt32();
     private const int WmXButtonDown = 0x020B;
     private const int WmMiddleButtonDown = 0x0207;
@@ -64,6 +66,8 @@ public sealed class MousePushToTalkService : IDisposable
     private LowLevelMouseProc? _callback;
     private ForegroundApplicationMonitor? _foreground;
     private FieldFocusWatch? _pressWatch;
+    private FieldFocusWatch? _releasedPointer;
+    private long _pointerUntil;
     // Предыдущее окно сторожа шло при игре на переднем плане (захват границы окна).
     private bool _windowStartedInGame;
     private bool _watchdogPausedLogged;
@@ -462,6 +466,10 @@ public sealed class MousePushToTalkService : IDisposable
     private void FinishRelease(PushToTalkEventArgs args)
     {
         EndInputCheck();
+        // После отпускания до вставки мышь может продолжать двигаться.
+        // Подписки WinEvent снимаются здесь же. Остаются только метки мыши.
+        _releasedPointer = args.IsShortTap ? null : _pressWatch;
+        _pointerUntil = Environment.TickCount64 + 30_000;
         _pressWatch?.Dispose();
         _pressWatch = null;
         if (args.IsShortTap)
@@ -479,10 +487,12 @@ public sealed class MousePushToTalkService : IDisposable
             message is not (WmMiddleButtonDown or WmMiddleButtonUp or WmXButtonDown or WmXButtonUp))
         {
             Volatile.Write(ref _lastHookTick, Environment.TickCount64);
-            if (code >= 0 && !_disposed && _pressWatch is { } watch)
+            if (code >= 0 && !_disposed && (_pressWatch ?? _releasedPointer) is { } watch)
             {
-                if (message is WmLeftButtonDown or WmRightButtonDown) watch.NoteClick();
-                else if (message == WmMouseMove && data != 0)
+                if (_pressWatch is null && (watch.PointerFinished || _lastHookTick >= _pointerUntil))
+                    _releasedPointer = null;
+                else if (message is WmLeftButtonDown or WmRightButtonDown) watch.NoteAction();
+                else if (message is WmMouseMove or WmMouseWheel or WmMouseHWheel && data != 0)
                     watch.NoteMovement(unchecked((uint)Marshal.ReadInt32(data, MouseTimeOffset)));
             }
             return CallNextHookEx(_hook, code, message, data);
@@ -533,6 +543,7 @@ public sealed class MousePushToTalkService : IDisposable
                 var input = Marshal.PtrToStructure<MsllHookStruct>(data);
                 var button = DecodeButton(message, input.MouseData);
                 var down = message is WmMiddleButtonDown or WmXButtonDown;
+                if (down && (_buttons & button) == 0) (_pressWatch ?? _releasedPointer)?.NoteAction();
                 if ((_buttons & button) != 0)
                 {
                     // Отметка берётся первым делом: потребителю нужен момент нажатия, а не момент,
@@ -543,8 +554,9 @@ public sealed class MousePushToTalkService : IDisposable
                     var injected = (input.Flags & LlmhfInjected) != 0;
                     if (down)
                     {
-                        if (_heldButtons.Any || HandleDown(timestamp, injected))
+                        if (_heldButtons.Any || HandleDown(timestamp, injected, input.Time))
                         {
+                            _pressWatch?.NoteTrigger(input.Time);
                             _heldButtons.Press(button);
                             swallow = true;
                         }
@@ -554,6 +566,7 @@ public sealed class MousePushToTalkService : IDisposable
                         var release = _heldButtons.Release(button);
                         if (release != MouseButtonRelease.Ignored)
                         {
+                            _pressWatch?.NoteTrigger(input.Time);
                             if (release == MouseButtonRelease.Last) HandleUp(timestamp, injected);
                             swallow = true;
                         }
@@ -576,7 +589,7 @@ public sealed class MousePushToTalkService : IDisposable
         return CallNextHookEx(_hook, code, message, data);
     }
 
-    private bool HandleDown(long timestamp, bool injected)
+    private bool HandleDown(long timestamp, bool injected, uint tick)
     {
         // Созревшее, но не подтверждённое таймером отпускание фиксируем до разбора нового нажатия.
         if (_debounce.TryCommitRelease(timestamp, out var committed))
@@ -599,13 +612,15 @@ public sealed class MousePushToTalkService : IDisposable
         {
             case DebounceDownResult.Press:
                 _trace.Add(timestamp, injected ? 'd' : 'D');
+                _releasedPointer = null;
                 // Виртуальные поля браузера делят один HWND. Наблюдение начинается до
                 // постановки в очередь WPF и снимается здесь же на потоке Win32.
                 uint child = 0;
                 if (target.Focus != 0) GameForegroundPolicy.GetWindowThreadProcessId(target.Focus, out child);
                 _pressWatch = new FieldFocusWatch(target.Process, target.Window, childProcess: child, nativeMessageLoop: true);
-                // Отпускание само заменяет метку последнего ввода. Проверяем только
-                // её во время удержания, без перехвата клавиатуры и без UIA-опроса.
+                _pressWatch.NoteTrigger(tick);
+                // Отпускание само заменяет метку последнего ввода.
+                // Проверка меток не требует опроса UIA.
                 _heldInputTimerId = SetTimer(0, 0, 80, 0);
                 Raise(Pressed, new PushToTalkEventArgs(timestamp, 0, target with { QueueWatch = _pressWatch }));
                 return true;

@@ -150,19 +150,20 @@ public sealed class DictationDeliveryService(
 
     internal Task<DictationDeliveryResult> DeliverToFieldAsync(string text, nint targetWindow,
         DictationField initial, Func<bool> stillFocused, CancellationToken token,
-        Func<CancellationToken, Task<DictationField>> confirm, Func<bool>? publicationStillSafe = null)
+        Func<CancellationToken, Task<DictationField>> confirm, Func<bool>? publicationStillSafe = null,
+        FieldFocusWatch? pointer = null)
     {
         token.ThrowIfCancellationRequested();
         if (initial.Access == FieldAccess.Sensitive)
             return Task.FromResult(new DictationDeliveryResult(DictationDeliveryStatus.SuppressedForSensitiveTarget));
         if (initial.Access == FieldAccess.Unknown)
             return Task.FromResult(new DictationDeliveryResult(DictationDeliveryStatus.UnverifiedTarget));
-        return DeliverCoreAsync(text, targetWindow, initial, stillFocused, confirm, token, publicationStillSafe);
+        return DeliverCoreAsync(text, targetWindow, initial, stillFocused, confirm, token, publicationStillSafe, pointer);
     }
 
     private async Task<DictationDeliveryResult> DeliverCoreAsync(string originalText, nint targetWindow,
         DictationField? expected, Func<bool>? stillFocused, Func<CancellationToken, Task<DictationField>>? confirm,
-        CancellationToken cancellationToken, Func<bool>? publicationStillSafe = null)
+        CancellationToken cancellationToken, Func<bool>? publicationStillSafe = null, FieldFocusWatch? pointer = null)
     {
         var target = PasteTargetPolicy.ResolveForWindow(targetWindow);
         if (target.IsSensitive || NativeLiveEditTarget.IsPasswordField(targetWindow))
@@ -180,15 +181,17 @@ public sealed class DictationDeliveryService(
         var snapshot = ClipboardSnapshot.None;
         ClipboardSnapshot? inheritedOriginal = null;
         var text = originalText;
-        var manual = expected?.Access == FieldAccess.ReadOnly;
+        string? manualReason = expected?.Access == FieldAccess.ReadOnly ? "initial-readonly" : null;
         var preparedFor = default(DictationField);
         DictationDeliveryStatus? blocked = null;
         nint approvedWindow = 0;
         uint? approvedInput = null;
+        int? approvedActions = null;
 
         async Task<DictationField> ConfirmAsync()
         {
             approvedWindow = NativeMethods.GetForegroundWindow();
+            approvedActions = pointer?.ActionVersion;
             approvedInput = NativeMethods.LastInputTick();
             try { return await confirm!(cancellationToken).ConfigureAwait(false); }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -208,16 +211,25 @@ public sealed class DictationDeliveryService(
                     ? DictationDeliveryStatus.SuppressedForSensitiveTarget : DictationDeliveryStatus.UnverifiedTarget;
                 return null;
             }
-            manual |= current.Access == FieldAccess.ReadOnly ||
-                !field.IsSameField(current) || stillFocused?.Invoke() == false;
+            if (current.Access == FieldAccess.ReadOnly) manualReason ??= "readonly";
+            else if (!field.IsSameField(current)) manualReason ??= "identity";
+            else if (stillFocused?.Invoke() == false)
+                manualReason ??= pointer?.InterveningInput == true ? "input" : "focus";
             preparedFor = current;
-            text = manual ? originalText : current.PrepareText(originalText);
-            if (!manual && !current.Accepts(text))
+            text = manualReason is not null ? originalText : current.PrepareText(originalText);
+            if (manualReason is null && !current.Accepts(text))
             {
-                manual = true;
+                manualReason = "capacity";
                 text = originalText;
             }
             return text;
+        }
+
+        bool InputStillSafe()
+        {
+            var input = NativeMethods.LastInputTick();
+            return approvedInput.HasValue && (approvedInput == input || pointer?.IsMovement(input) == true) &&
+                   approvedActions == pointer?.ActionVersion;
         }
 
         bool CanPublish()
@@ -225,8 +237,7 @@ public sealed class DictationDeliveryService(
             if (publicationStillSafe?.Invoke() != false &&
                 approvedWindow != 0 && approvedWindow == NativeMethods.GetForegroundWindow() &&
                 preparedFor.Focus == NativeLiveEditTarget.FocusForWindow(approvedWindow) &&
-                (preparedFor.RuntimeId is not { Length: > 0 } ||
-                    (approvedInput.HasValue && approvedInput == NativeMethods.LastInputTick())))
+                (preparedFor.RuntimeId is not { Length: > 0 } || InputStillSafe()))
                 return true;
             blocked = DictationDeliveryStatus.UnverifiedTarget;
             return false;
@@ -245,7 +256,7 @@ public sealed class DictationDeliveryService(
                 ? DictationDeliveryStatus.SuppressedForSensitiveTarget : DictationDeliveryStatus.UnverifiedTarget);
         }
 
-        async Task<DictationDeliveryResult> ManualAsync(string? error = null)
+        async Task<DictationDeliveryResult> ManualAsync(string reason, string? error = null)
         {
             async Task<DictationDeliveryResult> TryManualAsync()
             {
@@ -270,6 +281,7 @@ public sealed class DictationDeliveryService(
                     if (blocked.HasValue) return await RollbackAsync(FieldAccess.Unknown).ConfigureAwait(false);
                     if (!replaced) return new(DictationDeliveryStatus.ClipboardFailed);
                 }
+                AppLog.Write($"Manual paste: reason={reason}");
                 return new(DictationDeliveryStatus.ClipboardFallback, error);
             }
             try
@@ -364,10 +376,10 @@ public sealed class DictationDeliveryService(
                 if (final.Access == FieldAccess.ReadOnly || !field.IsSameField(final) || !final.Accepts(text) ||
                     final.SingleLine != preparedFor.SingleLine || final.NativeMultiline != preparedFor.NativeMultiline ||
                     final.DigitsOnly != preparedFor.DigitsOnly)
-                    return await ManualAsync().ConfigureAwait(false);
+                    return await ManualAsync("final-field").ConfigureAwait(false);
             }
-            if (manual || stillFocused?.Invoke() == false)
-                return await ManualAsync().ConfigureAwait(false);
+            if (manualReason is not null || stillFocused?.Invoke() == false)
+                return await ManualAsync(manualReason ?? "final-focus").ConfigureAwait(false);
             await textInsertion.InsertCheckedAsync(text, targetWindow,
                 expected is null ? stillFocused : () => snapshot.IsCurrent && stillFocused?.Invoke() != false,
                 cancellationToken).ConfigureAwait(false);
@@ -395,7 +407,7 @@ public sealed class DictationDeliveryService(
                 _restoreGeneration++;
             }
             AppLog.Write("Direct insertion failed; clipboard fallback is ready", exception);
-            return await ManualAsync(exception.Message).ConfigureAwait(false);
+            return await ManualAsync("send", exception.Message).ConfigureAwait(false);
         }
     }
 

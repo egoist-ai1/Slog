@@ -21,11 +21,20 @@ internal sealed class FieldFocusWatch : IDisposable
     private readonly uint? _initialInput;
     private readonly FieldFocusWatch? _pointer;
     private volatile bool _changed;
-    private volatile bool _interveningInput;
+    private int _actions;
     private long _lastMovement = -1;
+    private long _previousMovement = -1;
+    private long _triggerTick = -1;
+    private volatile bool _pointerFinished;
     private volatile bool _disposed;
     private long _handoffTick = -1;
     private uint _firstFocusEventTime;
+    private uint? _episodeStarted;
+    private int _focusVersion;
+    private DispatcherTimer? _settle;
+    private Func<Task<DictationField>>? _recheck;
+    private DictationField _origin;
+    private bool _checking;
     private long _sampleCompleted;
     private uint? _releaseInput;
     private uint? _awaySince;
@@ -69,30 +78,109 @@ internal sealed class FieldFocusWatch : IDisposable
     internal bool Available => !_disposed && _hook != 0 && (_childProcess == 0 || _childHook != 0) &&
         (!_trackForeground || _foregroundHook != 0) && _initialInput.HasValue;
     internal bool Changed => _changed;
-    internal bool InterveningInput => _interveningInput;
+    internal int ActionVersion => Volatile.Read(ref _actions);
+    internal bool InterveningInput => ActionVersion != 0;
 
     // Соседнее поле может получить и вернуть фокус за один такт Chromium,
     // без EVENT_OBJECT_FOCUS. Не запоминаем ни клавиши, ни координаты.
-    internal void NoteClick() => _interveningInput = true;
-    internal void NoteMovement(uint tick) => Volatile.Write(ref _lastMovement, tick);
-    private bool IsMovement(uint? tick) => tick.HasValue && tick.Value == Volatile.Read(ref _lastMovement);
+    internal void NoteAction() => Interlocked.Increment(ref _actions);
+    internal void NoteTrigger(uint tick) => Volatile.Write(ref _triggerTick, tick);
+    internal void FinishPointer() => _pointerFinished = true;
+    internal bool PointerFinished => _pointerFinished;
+
+    internal void NoteMovement(uint tick)
+    {
+        // Хук видит движение раньше, чем Windows обновит GetLastInputInfo.
+        var last = Volatile.Read(ref _lastMovement);
+        if (last == tick) return;
+        Volatile.Write(ref _previousMovement, last);
+        Volatile.Write(ref _lastMovement, tick);
+    }
+
+    internal bool IsMovement(uint? tick) => !InterveningInput && tick.HasValue &&
+        (tick.Value == Volatile.Read(ref _lastMovement) || tick.Value == Volatile.Read(ref _previousMovement));
+
+    private bool IsOwnInput(uint? tick) => IsMovement(tick) ||
+        (!InterveningInput && tick.HasValue && tick.Value == Volatile.Read(ref _triggerTick));
 
     internal void ObserveFocusChange(uint eventTime, bool knownWindow)
     {
         if (!_changed) _firstFocusEventTime = eventTime;
+        _episodeStarted ??= eventTime;
+        _focusVersion++;
         // Время callback может отставать от события, если занят диспетчер.
         var input = _lastInput();
-        if (!knownWindow || input != (_releaseInput ?? _initialInput) && _pointer?.IsMovement(input) != true ||
-            unchecked(eventTime - _firstFocusEventTime) > TransientMs)
+        if (!knownWindow || input != (_releaseInput ?? _initialInput) && _pointer?.IsOwnInput(input) != true ||
+            unchecked(eventTime - _episodeStarted.Value) > TransientMs)
             _ambiguous = true;
         _changed = true;
+        ScheduleRecheck();
+    }
+
+    // Отдельные краткие сбросы фокуса в длинной фразе не складываются
+    // в один уход, только если между ними UIA подтвердила исходное поле.
+    internal void TrackReturns(DictationField origin, Func<Task<DictationField>> recheck)
+    {
+        if (_disposed || _releaseInput.HasValue || _pointer is null ||
+            origin.Access != FieldAccess.Writable || origin.RuntimeId is not { Length: > 0 }) return;
+        _origin = origin;
+        _recheck = recheck;
+        if (_changed) ScheduleRecheck();
+    }
+
+    private void ScheduleRecheck()
+    {
+        if (_recheck is null || _awaySince.HasValue || _checking || !CanKeepSample(_origin, false) ||
+            _pointer?.InterveningInput == true) return;
+        if (_settle is null)
+        {
+            _settle = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(96) };
+            _settle.Tick += RecheckAfterReturn;
+        }
+        _settle.Stop();
+        _settle.Start();
+    }
+
+    private async void RecheckAfterReturn(object? sender, EventArgs args)
+    {
+        _settle?.Stop();
+        if (_recheck is not { } probe || _pointer?.InterveningInput == true || !CanKeepSample(_origin, false)) return;
+        var version = _focusVersion;
+        _checking = true;
+        try
+        {
+            var current = await probe();
+            if (_recheck is null || _disposed) return;
+            if (current.Access is FieldAccess.Sensitive ||
+                current.Access == FieldAccess.Writable && !_origin.IsSameField(current))
+                _ambiguous = true;
+            if (version == _focusVersion && current.Access == FieldAccess.Writable &&
+                _origin.IsSameField(current) && _pointer?.InterveningInput != true && CanKeepSample(_origin, false))
+                _episodeStarted = null;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { AppLog.Write("Field probe unavailable: stage=Return, reason=provider"); }
+        finally
+        {
+            _checking = false;
+            if (version != _focusVersion) ScheduleRecheck();
+        }
+    }
+
+    private void StopRechecks()
+    {
+        _recheck = null;
+        if (_settle is null) return;
+        _settle.Stop();
+        _settle.Tick -= RecheckAfterReturn;
+        _settle = null;
     }
 
     internal void CheckHeldInput()
     {
         var last = _lastInput();
-        if (last.HasValue && last != _initialInput && !IsMovement(last))
-            _interveningInput = true;
+        if (last.HasValue && last != _initialInput && !IsOwnInput(last))
+            NoteAction();
     }
 
     // EVENT_OBJECT_FOCUS одного процесса не видит момент ухода в другое окно.
@@ -131,9 +219,10 @@ internal sealed class FieldFocusWatch : IDisposable
     // Только подписка записи. Отпускание PTT само может обновить LastInputInfo.
     internal void NoteRelease(long releaseTimestamp)
     {
+        StopRechecks();
         _releaseInput = _lastInput();
         if (_releaseInput is not { } input) { _ambiguous = true; return; }
-        if (input == _initialInput) return;
+        if (input == _initialInput || _pointer?.IsOwnInput(input) == true) return;
         var releaseTick = unchecked((uint)(Environment.TickCount -
             (long)Stopwatch.GetElapsedTime(releaseTimestamp).TotalMilliseconds));
         // GetLastInputInfo и часы записи квантуются по-разному.
@@ -147,16 +236,25 @@ internal sealed class FieldFocusWatch : IDisposable
         initial.ProviderProcess != 0 && initial.RuntimeId is { Length: > 0 } &&
         initial.FocusSampleTick is { } sample && (!_changed || unchecked((int)(_firstFocusEventTime - sample)) > 0);
 
-    internal bool CanResume(DictationField initial, bool waiting = false) =>
-        _releaseInput.HasValue && _releaseInput == _lastInput() && CanKeepSample(initial, waiting);
+    internal bool CanResume(DictationField initial, bool waiting = false)
+    {
+        var input = _lastInput();
+        return _releaseInput.HasValue && (_releaseInput == input || _pointer?.IsMovement(input) == true) &&
+               _pointer?.InterveningInput != true && CanKeepSample(initial, waiting);
+    }
 
     internal void HandOffToRecording() =>
         Volatile.Write(ref _handoffTick, unchecked((uint)Environment.TickCount));
 
     // Chromium может объединить быстрые переходы A → B → A в одно состояние.
     // При отсутствии PID у UIA дополнительно проверяем ввод в пределах самого запроса.
-    internal bool Invalidated(DictationField field, bool requireStableInput = false) =>
-        _changed || ((field.ProcessFromWindow || requireStableInput) && _lastInput() != _initialInput);
+    internal bool Invalidated(DictationField field, bool requireStableInput = false)
+    {
+        if (_changed) return true;
+        if (!field.ProcessFromWindow && !requireStableInput) return false;
+        var input = _lastInput();
+        return input != _initialInput && _pointer?.IsMovement(input) != true;
+    }
 
     internal async ValueTask<bool> ConfirmInitialAsync(DictationField field, bool delayed)
     {
@@ -172,7 +270,7 @@ internal sealed class FieldFocusWatch : IDisposable
             return field.ObservedAt == Volatile.Read(ref _sampleCompleted) && CanResume(field, waiting: true);
         if (!Invalidated(field, delayed)) return true;
         var input = _lastInput();
-        return (input == _initialInput || _pointer?.IsMovement(input) == true) &&
+        return (input == _initialInput || _pointer?.IsOwnInput(input) == true) &&
                CanKeepSample(field, waiting: true);
     }
 
@@ -180,6 +278,7 @@ internal sealed class FieldFocusWatch : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        StopRechecks();
         if (_foregroundHook != 0) UnhookWinEvent(_foregroundHook);
         if (_childHook != 0) UnhookWinEvent(_childHook);
         if (_hook != 0) UnhookWinEvent(_hook);
