@@ -26,6 +26,7 @@ internal sealed class FieldFocusWatch : IDisposable
     private volatile bool _disposed;
     private long _handoffTick = -1;
     private uint _firstFocusEventTime;
+    private long _sampleCompleted;
     private uint? _releaseInput;
     private uint? _awaySince;
     private volatile bool _ambiguous;
@@ -111,6 +112,22 @@ internal sealed class FieldFocusWatch : IDisposable
         }
     }
 
+    // Запоминаем только время готовности метаданных на рабочем потоке.
+    // Решение о пригодности поля остаётся за ConfirmInitialAsync в диспетчере.
+    internal void NoteSample(DictationField field)
+    {
+        if (field.Access == FieldAccess.Writable && field.Focus != 0 && field.FocusSampleTick.HasValue &&
+            field.ProviderProcess != 0 && field.RuntimeId is { Length: > 0 })
+            Volatile.Write(ref _sampleCompleted, field.ObservedAt);
+    }
+
+    internal bool SampleReadyBy(long releaseTimestamp)
+    {
+        var sampled = Volatile.Read(ref _sampleCompleted);
+        return sampled > 0 && sampled <= releaseTimestamp && Available && !_ambiguous &&
+               _pointer?.InterveningInput != true;
+    }
+
     // Только подписка записи. Отпускание PTT само может обновить LastInputInfo.
     internal void NoteRelease(long releaseTimestamp)
     {
@@ -150,8 +167,13 @@ internal sealed class FieldFocusWatch : IDisposable
         // Ответ UIA и событие фокуса могут попасть в очередь почти одновременно.
         // Сначала даём потоку обработать уже ожидающие уведомления Windows.
         await Dispatcher.Yield(DispatcherPriority.Background);
+        if (_pointer?.InterveningInput == true) return false;
+        if (_releaseInput.HasValue)
+            return field.ObservedAt == Volatile.Read(ref _sampleCompleted) && CanResume(field, waiting: true);
         if (!Invalidated(field, delayed)) return true;
-        return _lastInput() == _initialInput && CanKeepSample(field, waiting: true);
+        var input = _lastInput();
+        return (input == _initialInput || _pointer?.IsMovement(input) == true) &&
+               CanKeepSample(field, waiting: true);
     }
 
     public void Dispose()

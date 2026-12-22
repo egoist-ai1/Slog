@@ -24,8 +24,7 @@ public partial class MainWindow
         if (target is { } press && !press.Matches(NativeMethods.GetForegroundWindow(), process, focus))
             return Task.FromResult(default(DictationField));
         take.QueueFocus = target?.QueueWatch;
-        // Release должен видеть готовность самого запроса без второго await в очереди окна.
-        return inspect(take.TargetWindow, focus, take.InitialProbeToken, FieldProbeStage.Initial);
+        return inspect(take.TargetWindow, focus, take.InitialProbeToken, FieldProbeStage.Initial, take.RecordingFocus);
     }
 
     private async Task<DictationDeliveryResult> DeliverTakeAsync(TakeContext take, string text, CancellationToken token)
@@ -95,7 +94,7 @@ public partial class MainWindow
     private static nint GetFocusedChildWindow(nint targetWindow) => NativeLiveEditTarget.FocusForWindow(targetWindow);
 
     internal static async Task<DictationField> InspectFieldAsync(nint targetWindow, nint focus, CancellationToken token,
-        FieldProbeStage stage = FieldProbeStage.Confirmation)
+        FieldProbeStage stage = FieldProbeStage.Confirmation, FieldFocusWatch? recording = null)
     {
         if (targetWindow == 0 || token.IsCancellationRequested || NativeMethods.GetForegroundWindow() != targetWindow)
             return default;
@@ -105,8 +104,11 @@ public partial class MainWindow
         uint childPid = 0;
         if (stage == FieldProbeStage.Initial && focus != 0)
             GameForegroundPolicy.GetWindowThreadProcessId(focus, out childPid);
-        using var watch = stage == FieldProbeStage.Initial
+        // Во время диктовки одна непрерывная подписка видит и снимок поля,
+        // и ввод мыши. Для самостоятельной диагностики создаём свою.
+        using var localWatch = stage == FieldProbeStage.Initial && recording is null
             ? new FieldFocusWatch(pid, targetWindow, childProcess: childPid, trackForeground: true) : null;
+        var watch = recording ?? localWatch;
         var policy = PasteTargetPolicy.ResolveForWindow(targetWindow);
         if (policy.IsSensitive) return new(FieldAccess.Sensitive);
         var native = NativeLiveEditTarget.InspectNativeField(focus, checkCapacity: stage == FieldProbeStage.Confirmation);
@@ -136,7 +138,7 @@ public partial class MainWindow
             if (stage == FieldProbeStage.Initial)
                 return sampleTick.HasValue ? field with { FocusSampleTick = sampleTick } : default;
             return MatchesFocus() ? field : default;
-        }, token, stage, watch?.Available == true ? watch.ConfirmInitialAsync : null)
+        }, token, stage, watch?.Available == true ? watch.ConfirmInitialAsync : null, recording)
             .ConfigureAwait(stage == FieldProbeStage.Initial);
     }
 

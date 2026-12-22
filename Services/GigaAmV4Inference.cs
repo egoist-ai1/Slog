@@ -53,6 +53,9 @@ internal sealed class GigaAmV4Inference : IDisposable
         // - decoder (advance) оптимален на 2..4 потоках (при явном threads=1 тоже остаётся на 1 потоке).
         var decoderThreads = threads <= 1 ? 1 : Math.Clamp(threads / 2, 2, 4);
         using var encoderOptions = CreateSessionOptions(threads, allowShortSpin: threads > 1);
+        // Длина каждой фразы своя. Не сохраняем в сессии энкодера отдельный
+        // план размещения промежуточных тензоров для каждого размера входа.
+        encoderOptions.EnableMemoryPattern = false;
         using var decoderOptions = CreateSessionOptions(decoderThreads, allowShortSpin: decoderThreads > 1);
         using var frontendOptions = CreateSessionOptions(1, allowShortSpin: false);
 
@@ -156,8 +159,8 @@ internal sealed class GigaAmV4Inference : IDisposable
         return options;
     }
 
-    // После длинного чанка (>= 5 с) сжимаем CPU-арену активаций только у энкодера,
-    // где сосредоточены крупные промежуточные тензоры (frontend и decoder арену не раздувают).
+    // На длинных фрагментах (>= 5 с) возвращаем свободные блоки препроцессора
+    // до запуска энкодера, затем освобождаем временные блоки самого энкодера.
     private const int ArenaShrinkThresholdSamples = 80_000;
 
     internal (string Raw, string Formatted) Decode(
@@ -176,21 +179,20 @@ internal sealed class GigaAmV4Inference : IDisposable
             return (string.Empty, string.Empty);
 
         using var runOptions = new RunOptions();
-        var shrinkEncoder = samples.Length >= ArenaShrinkThresholdSamples;
-        using var encoderRunOptions = shrinkEncoder ? new RunOptions() : null;
-        if (encoderRunOptions is not null)
-            encoderRunOptions.AddRunConfigEntry("memory.enable_memory_arena_shrinkage", "cpu:0");
+        using var compactOptions = samples.Length >= ArenaShrinkThresholdSamples ? new RunOptions() : null;
+        compactOptions?.AddRunConfigEntry("memory.enable_memory_arena_shrinkage", "cpu:0");
+        var acousticOptions = compactOptions ?? runOptions;
 
         using var cancelRegistration = cancellationToken.CanBeCanceled
             ? cancellationToken.Register(static state =>
             {
-                var (primary, encoder) = ((RunOptions, RunOptions?))state!;
+                var (primary, acoustic) = ((RunOptions, RunOptions?))state!;
                 try { primary.Terminate = true; } catch (ObjectDisposedException) { }
-                if (encoder is not null)
+                if (acoustic is not null)
                 {
-                    try { encoder.Terminate = true; } catch (ObjectDisposedException) { }
+                    try { acoustic.Terminate = true; } catch (ObjectDisposedException) { }
                 }
-            }, (runOptions, encoderRunOptions))
+            }, (runOptions, compactOptions))
             : default;
 
         // Входной граф только читает PCM. OrtValue удерживает исходный срез до конца Run.
@@ -202,7 +204,7 @@ internal sealed class GigaAmV4Inference : IDisposable
         // При отмене runOptions.Terminate = true заставляет ONNX Runtime бросить OnnxRuntimeException —
         // переводим его в OperationCanceledException, чтобы отмена не выглядела как ошибка распознавания.
         using var features = RunCancellable(
-            _frontend, runOptions, FrontendInputs, [waveform, sampleCount], FrontendOutputs, cancellationToken);
+            _frontend, acousticOptions, FrontendInputs, [waveform, sampleCount], FrontendOutputs, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
         var featureShape = features.First().GetTensorTypeAndShape().Shape;
@@ -215,7 +217,7 @@ internal sealed class GigaAmV4Inference : IDisposable
         }
 
         using var encoded = RunCancellable(
-            _encoder, encoderRunOptions ?? runOptions, EncoderInputs, features, EncoderOutputs, cancellationToken);
+            _encoder, acousticOptions, EncoderInputs, features, EncoderOutputs, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
         using var decoded = RunCancellable(

@@ -14,7 +14,8 @@ internal sealed class FieldProbeLimiter
     private readonly Dictionary<uint, int> _inFlight = [];
 
     internal async Task<DictationField> RunAsync(uint process, Func<DictationField> inspect, CancellationToken token,
-        FieldProbeStage stage = FieldProbeStage.Confirmation, Func<DictationField, bool, ValueTask<bool>>? confirmInitial = null)
+        FieldProbeStage stage = FieldProbeStage.Confirmation, Func<DictationField, bool, ValueTask<bool>>? confirmInitial = null,
+        FieldFocusWatch? recording = null)
     {
         token.ThrowIfCancellationRequested();
         var started = Stopwatch.GetTimestamp();
@@ -39,7 +40,10 @@ internal sealed class FieldProbeLimiter
                 if (token.IsCancellationRequested || Stopwatch.GetElapsedTime(started) > NormalBudget)
                     return default;
                 var field = inspect();
-                return initial ? field with { ObservedAt = Stopwatch.GetTimestamp() } : field;
+                if (!initial) return field;
+                field = field with { ObservedAt = Stopwatch.GetTimestamp() };
+                recording?.NoteSample(field);
+                return field;
             }
             catch (Exception)
             {

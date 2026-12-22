@@ -227,7 +227,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
             var insertion = new RecordingInsertion();
             var clipboard = new NullClipboard();
             await using var f = new WindowFixture(delivery: new(clipboard, insertion),
-                inspect: (_, _, _, _) => Task.FromResult(new DictationField(FieldAccess.Writable, RuntimeId: [1])));
+                inspect: (_, _, _, _, _) => Task.FromResult(new DictationField(FieldAccess.Writable, RuntimeId: [1])));
             await f.ReadyAsync();
             f.Foreground = source.Handle;
             var take = new TakeContext(900, System.Diagnostics.Stopwatch.GetTimestamp(), f.Foreground, CancellationToken.None)
@@ -274,7 +274,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
             await using var f = new WindowFixture(
                 configure: capture => capture.ReturnSpeech = true,
                 delivery: new DictationDeliveryService(clipboard, insertion),
-                inspect: (_, _, _, _) => Task.FromResult(field));
+                inspect: (_, _, _, _, _) => Task.FromResult(field));
             await f.ReadyAsync();
             f.Foreground = source.Handle;
             f.Transcription.SampleHandler = async (_, token) =>
@@ -347,7 +347,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         var clipboard = new NullClipboard();
         var calls = 0;
         await using var f = new WindowFixture(delivery: new(clipboard, insertion),
-            inspect: async (_, _, token, _) =>
+            inspect: async (_, _, token, _, _) =>
             {
                 if (++calls == 2)
                 {
@@ -405,6 +405,73 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
     });
 
     [Theory]
+    [InlineData("ready", true)]
+    [InlineData("late", false)]
+    [InlineData("missing", false)]
+    [InlineData("click", false)]
+    [InlineData("sensitive", false)]
+    [InlineData("unknown", false)]
+    [InlineData("no-provider", false)]
+    public Task Release_keeps_only_metadata_obtained_before_mouse_up(string scenario, bool expected) =>
+        dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        using var pointer = new FieldFocusWatch(pid, source.Handle, () => 42);
+        using var watch = new FieldFocusWatch(pid, source.Handle, () => 42, trackForeground: true, pointer: pointer);
+        var take = new TakeContext(1, 1, source.Handle, CancellationToken.None) { RecordingFocus = watch };
+        var pending = new TaskCompletionSource<DictationField>(TaskCreationOptions.RunContinuationsAsynchronously);
+        take.InitialFieldCheck = pending.Task;
+        var probe = take.InitialProbeToken;
+        var access = scenario switch
+        {
+            "sensitive" => FieldAccess.Sensitive,
+            "unknown" => FieldAccess.Unknown,
+            _ => FieldAccess.Writable
+        };
+        var field = new DictationField(access, source.Handle, [4, 7])
+        {
+            ProviderProcess = scenario == "no-provider" ? 0 : pid, FocusSampleTick = 100,
+            ObservedAt = scenario == "late" ? 201 : 150
+        };
+        try
+        {
+            if (scenario != "missing") watch.NoteSample(field);
+            if (scenario == "click") pointer.NoteClick();
+            take.Release(200);
+            Assert.Equal(!expected, probe.IsCancellationRequested);
+            Assert.False(take.HasVerifiedOrigin);
+            if (expected)
+            {
+                watch.ObserveFocusChange(110, knownWindow: true);
+                Assert.True(await watch.ConfirmInitialAsync(field, delayed: true));
+            }
+            pending.SetResult(field);
+            Assert.Equal(expected, take.HasVerifiedOrigin);
+        }
+        finally { take.Dispose(); }
+    });
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public Task Pointer_movement_during_passive_blur_cannot_hide_a_click(bool clicked, bool expected) =>
+        dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        uint input = 41;
+        using var pointer = new FieldFocusWatch(pid, source.Handle, () => input);
+        using var watch = new FieldFocusWatch(pid, source.Handle, () => input, trackForeground: true, pointer: pointer);
+        var field = new DictationField(FieldAccess.Writable, source.Handle, [4, 2])
+            { ProviderProcess = pid, ObservedAt = 150, FocusSampleTick = 100 };
+        if (clicked) pointer.NoteClick();
+        pointer.NoteMovement(++input);
+        watch.ObserveFocusChange(110, knownWindow: true);
+        Assert.Equal(expected, await watch.ConfirmInitialAsync(field, delayed: true));
+    });
+
+    [Theory]
     [InlineData(101u, false, true)]
     [InlineData(99u, false, false)]
     [InlineData(100u, false, false)]
@@ -447,7 +514,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         await using var f = new WindowFixture(
             configure: capture => capture.ReturnSpeech = true,
             delivery: new DictationDeliveryService(clipboard, insertion) { RestoreClipboard = false },
-            inspect: (_, _, token, stage) =>
+            inspect: (_, _, token, stage, _) =>
             {
                 stages.Enqueue(stage);
                 var result = probes.RunAsync(process, () =>
@@ -517,7 +584,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         await using var f = new WindowFixture(
             configure: capture => capture.ReturnSpeech = true,
             delivery: new DictationDeliveryService(clipboard, insertion) { RestoreClipboard = false },
-            inspect: (_, _, token, stage) =>
+            inspect: (_, _, token, stage, _) =>
             {
                 lookups++;
                 if (stage == FieldProbeStage.Initial) initialToken = token;

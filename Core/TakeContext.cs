@@ -85,6 +85,9 @@ internal sealed class TakeContext
         RecordingFocus?.NoteRelease(timestamp);
         // Остановить отложенный запрос, не отменяя распознавание самой фразы.
         if (InitialFieldCheck is not { IsCompleted: false }) return;
+        // Mouse Up (Send) может опередить подтверждение уже снятого поля
+        // (Background). Новый запрос после отпускания никогда не запускаем.
+        if (RecordingFocus?.SampleReadyBy(timestamp) == true) return;
         InitialFieldCheck = Task.FromResult(default(DictationField));
         _initialProbe?.Cancel();
         AppLog.Write("Field probe unavailable: stage=Initial, reason=released");
