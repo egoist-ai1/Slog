@@ -2,7 +2,7 @@
 
 ## Текущий маршрут — 2026-12-23
 
-Сначала [статус](../STATUS.md), затем [выпуск 3.8.1 и план возврата](releases/3.8.1.md) и актуальный раздел [архитектуры](ARCHITECTURE.md). Для распознавания GTA прочитайте [описание калибровки](gta-ending.md) и `SpokenGameEndingTests`. Для вставки сверяйте `MainWindow.TextDelivery.cs`, `FieldFocusWatch`, `MousePushToTalkService` и `TakeFlowTests`. Для оформления нужны EV-2204, `PopularTermsTests` и `SpokenRatioTests`.
+Сначала [статус](../STATUS.md), затем [выпуск 3.8.2 и план возврата](releases/3.8.2.md) и актуальный раздел [архитектуры](ARCHITECTURE.md). Для распознавания GTA прочитайте [описание калибровки](gta-ending.md) и `SpokenGameEndingTests`. Для вставки сверяйте `MainWindow.TextDelivery.cs`, `FieldFocusWatch`, `MousePushToTalkService` и `TakeFlowTests`. Для оформления нужны EV-2204, `PopularTermsTests` и `SpokenRatioTests`.
 
 ## Предыдущий маршрут — 2026-12-22
 
