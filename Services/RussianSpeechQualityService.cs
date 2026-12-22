@@ -311,7 +311,14 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
             if (timings is not null) timings.PrimaryMs += Stopwatch.GetElapsedTime(chunkStart).TotalMilliseconds;
             cancellationToken.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(_disposed, this);
-            return FormatDualHead(result.Raw, result.Formatted, format, UseContextualTerms);
+            var terms = UseContextualTerms;
+            var raw = result.Raw;
+            if (format && terms)
+            {
+                raw = SpokenSqlEnding.Reconcile(raw, result.Formatted, audio);
+                raw = ContextualTerms.ConfirmClusterObject(raw, result.Formatted);
+            }
+            return FormatDualHead(raw, result.Formatted, format, terms);
         }
         // The formatter decodes the same samples concurrently with the primary engine: each engine
         // serializes on its own decode lock, so only wall-clock time changes, not the result.

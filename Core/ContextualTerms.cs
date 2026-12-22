@@ -3,7 +3,15 @@ namespace Egoist.Voice.Core;
 /// <summary>Small literal index for high-confidence Russian pronunciations. No large dictionary or second decode.</summary>
 internal static class ContextualTerms
 {
-    private static readonly SpellingIndex Terms = new(Vocabulary());
+    private static readonly SpellingIndex Terms;
+    private static readonly string[] ClusterNames;
+
+    static ContextualTerms()
+    {
+        var vocabulary = Vocabulary().ToArray();
+        Terms = new(vocabulary);
+        ClusterNames = vocabulary.Where(e => e.Written == "Kubernetes").Select(e => e.Spoken).Distinct().ToArray();
+    }
     private static readonly string[] PythonSignals =
         ["верси", "скрипт", "код на ", "язык", "функци", "программ", "интерпретатор", "разработ", "библиотек", "установ", "обнови", "запусти", "пакет", "модуль", "напиши на ", "курс по ", "фреймворк", "проект на ", "pip "];
     private static readonly string[] PythonAnimals =
@@ -20,11 +28,15 @@ internal static class ContextualTerms
         ["сервер", "кэш", "кеш", "хранилищ", "подключ", "установ", "кластер", "перезапусти", "базу данных"];
     private static readonly string[] Vegetables = ["овощ", "салат", "грядк", "редиск", "семен", "огород", "урожай"];
     private static readonly string[] ClusterSignals =
-        ["кластер", "разверн", "сервис", "установ", "контейнер", "оркестрац", "деплой", "логи", "конфигурац", "настрой"];
+        ["кластер", "разверн", "сервис", "установ", "контейнер", "оркестрац", "деплой", "логи", "конфигурац", "настрой", "перезапусти"];
     private static readonly string[] QuerySignals =
         ["запрос на ", "запроса на ", "запросы на ", "запросов на ", "синтаксис ", "языке ", "запрос в файле "];
     private static readonly string[] ServerSignals = ["протокол ", "протокола ", "протоколу ", "сервер ", "сервера "];
     private static readonly string[] PodSignals = ["под ", "поды ", "подов "];
+    private static readonly string[] PodActions = ["настрой ", "перезапусти ", "разверни ", "масштабируй ", "проверь ", "удали старые "];
+    private static readonly string[] PodLists = ["логи ", "список ", "статус "];
+    private static readonly string[] DocumentSignals =
+        ["файл", "документ", "отчёт", "отчет", "формат", "экспорт", "печат", "генерац", "конверт", "скан", "pdf"];
     private static readonly string[] DatabaseSignals = ["база данных ", "базы данных ", "базе данных ", "базу данных ", "базой данных ", "субд "];
     private static readonly string[] SplitQuerySignals = ["запрос в файле. "];
     private static readonly string[] GamingSignals = ["minecraft", "майнкрафт", "игров", "игры", "плагин для игры"];
@@ -62,10 +74,54 @@ internal static class ContextualTerms
         return candidate.Equals(formatted, StringComparison.OrdinalIgnoreCase) ? candidate : composed;
     }
 
+    internal static string ConfirmClusterObject(string raw, string formatted)
+    {
+        // In «поды в» the unstressed ending and devoiced preposition can be
+        // joined to the cluster name. Keep a normal singular «под в» intact.
+        var firstSpace = raw.IndexOf(' ');
+        if (firstSpace > 0 && firstSpace < 20 && EndsWithAny(raw.AsSpan(0, firstSpace + 1), PodActions) &&
+            formatted.AsSpan().StartsWith(raw.AsSpan(0, firstSpace + 1), StringComparison.OrdinalIgnoreCase))
+        {
+            var rest = raw.AsSpan(firstSpace + 1);
+            var other = formatted.AsSpan(firstSpace + 1).TrimEnd(".!?");
+            if (rest.StartsWith("под ", StringComparison.Ordinal) && IsFusedCluster(rest[4..]) &&
+                StartsWithAny(other, FusedPodReadings) && other.Length < 30)
+                return raw[..(firstSpace + 1)] + "поды в Kubernetes";
+            if (rest.StartsWith("фд в ", StringComparison.Ordinal) && IsClusterName(rest[5..]) &&
+                other.StartsWith("ФТ в ", StringComparison.OrdinalIgnoreCase) && IsClusterName(other[5..]))
+                return raw[..(firstSpace + 1)] + "поды в Kubernetes";
+        }
+        const string command = "проверь в кластере ";
+        if (!raw.StartsWith(command, StringComparison.OrdinalIgnoreCase) ||
+            !IsClusterName(raw.AsSpan(command.Length))) return raw;
+        // A fused preposition in the other head can hide a short direct object.
+        foreach (var form in ClusterReadings)
+        {
+            if (!formatted.StartsWith(form, StringComparison.OrdinalIgnoreCase)) continue;
+            var name = formatted.AsSpan(form.Length).TrimEnd(".!?");
+            if (IsClusterName(name)) return raw.Insert("проверь ".Length, "поды ");
+        }
+        return raw;
+    }
+
+    private static readonly string[] ClusterReadings =
+        ["проверь пдф-кластере ", "проверь подфкластере ", "проверь пдф кластере "];
+    private static readonly string[] FusedPodReadings =
+        ["под эвкубер", "подфубер", "подфкубер", "под фубер", "под эт хубер"];
+    private static bool IsFusedCluster(ReadOnlySpan<char> word) =>
+        word is "фкубернитеси" or "фгубернитеси" or "фгубернитесе" or "фубернитеси" or "фубернитесь" or "фуберните";
+
+    private static readonly SpellingIndex BrokenCommands = new(
+        [new("Настрой. пдф Kubernetes", "Настрой поды в Kubernetes")]);
+
     internal static string Apply(string text, bool structure)
     {
         if (IsFenced(text)) return text;
         text = Terms.Apply(text, Allowed);
+        if (structure && text.Contains(". пдф ", StringComparison.Ordinal))
+            text = BrokenCommands.Apply(text, static (input, at, term) =>
+                input.AsSpan(at, term.Spoken.Length).SequenceEqual(term.Spoken) &&
+                IsClusterSequence(Neighbourhood(input, at)));
         // The punctuation head sometimes splits the name from its generic noun at the very end.
         if (structure && text.EndsWith("базу данных. PostgreSQL", StringComparison.OrdinalIgnoreCase))
             return text[..^". PostgreSQL".Length] + " PostgreSQL.";
@@ -81,6 +137,8 @@ internal static class ContextualTerms
 
     internal static bool Allowed(string text, int index, SpellingIndex.Entry entry)
     {
+        if (entry.Written.StartsWith("поды", StringComparison.Ordinal) || entry.Written == "подов")
+            return AllowPods(text, index, entry);
         // postgres is also a command, account and database identifier.
         if (entry.Spoken == "postgres") return EndsWithAny(text.AsSpan(0, index), DatabaseSignals);
         var shortSql = entry.Spoken is "эскью" or "эскю";
@@ -108,7 +166,8 @@ internal static class ContextualTerms
             if (entry.Written == "логи подов" && !right.StartsWith(" в ", StringComparison.OrdinalIgnoreCase))
                 return false;
             var name = right.StartsWith(" в ", StringComparison.OrdinalIgnoreCase) ? right[2..] : right;
-            return name.StartsWith(" кубернит", StringComparison.OrdinalIgnoreCase) ||
+            return name.StartsWith(" кластере ", StringComparison.OrdinalIgnoreCase) && Has(name, ClusterNames) ||
+                   name.StartsWith(" кубернит", StringComparison.OrdinalIgnoreCase) ||
                    name.StartsWith(" кубернет", StringComparison.OrdinalIgnoreCase) ||
                    name.StartsWith(" Kubernetes", StringComparison.OrdinalIgnoreCase);
         }
@@ -133,6 +192,57 @@ internal static class ContextualTerms
     }
 
     private static bool IsBreak(char ch) => ch is '.' or '!' or '?' or ';' or '\n' or '\r' or ',' or '…';
+
+    private static bool AllowPods(string text, int index, SpellingIndex.Entry entry)
+    {
+        // Only repair a direct object in a Kubernetes command. Never turn an
+        // explicit PDF, a document action, or a lone «под» into a plural noun.
+        var left = text.AsSpan(0, index);
+        var right = text.AsSpan(index + entry.Spoken.Length);
+        var list = entry.Written == "подов";
+        var comparison = EndsWithAny(left, ComparisonSignals);
+        if (!EndsWithAny(left, list ? PodLists : PodActions) && !comparison) return false;
+        if (text.AsSpan(index).StartsWith("ПДФ", StringComparison.Ordinal)) return false;
+        var hasPreposition = right.StartsWith(" в ", StringComparison.OrdinalIgnoreCase);
+        if (hasPreposition != (entry.Written is "подов" or "поды")) return false;
+        if (right.IsEmpty || right[0] != ' ') return false;
+        var name = right[(hasPreposition ? 3 : 1)..];
+        var wordEnd = name.IndexOfAny(" .,!?:;\r\n");
+        var word = wordEnd < 0 ? name : name[..wordEnd];
+        if (!IsClusterName(word) || !DictationWordBoundary.IsStandalone(text, text.Length - name.Length, word.Length)) return false;
+        var nearby = Neighbourhood(text, index);
+        if (comparison)
+        {
+            // In a mixed comparison keep the document in the second position literal.
+            if (hasPreposition || list || wordEnd < 0 || !name[wordEnd..].StartsWith(" и файл ", StringComparison.OrdinalIgnoreCase) ||
+                word.Equals("Kubernetes", StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        else if (Has(nearby, DocumentSignals)) return false;
+        if (entry.Spoken != "пдф") return true;
+        return !hasPreposition && !word.Equals("Kubernetes", StringComparison.OrdinalIgnoreCase) ||
+               IsClusterSequence(nearby);
+    }
+
+    private static ReadOnlySpan<char> Neighbourhood(string text, int at)
+    {
+        var from = Math.Max(0, at - 80);
+        return text.AsSpan(from, Math.Min(text.Length, at + 128) - from);
+    }
+
+    // Explicit PDF and document language take precedence even inside deployment instructions.
+    private static bool IsClusterSequence(ReadOnlySpan<char> nearby) =>
+        !Has(nearby, DocumentSignals) && Has(nearby, ClusterOperations) && Has(nearby, WorkloadOperations);
+
+    private static bool IsClusterName(ReadOnlySpan<char> word)
+    {
+        foreach (var form in ClusterNames)
+            if (word.Equals(form, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static readonly string[] ComparisonSignals = ["сравни "];
+    private static readonly string[] ClusterOperations = ["проверь кластер ", "перезапусти кластер ", "узлы кластера "];
+    private static readonly string[] WorkloadOperations = ["разверни сервис ", "логи подов ", "создай контейнер "];
 
     private static bool Has(ReadOnlySpan<char> local, string[] markers)
     {
@@ -193,13 +303,24 @@ internal static class ContextualTerms
             yield return new(form + suffix, "MCP-сервер" + suffix);
         // Russian «в» before the first consonant can be decoded as a joined /f/.
         foreach (var form in new[] { "фкубернитеси", "фгубернитеси", "фубернитеси", "фубернитесь", "фуберните",
-                     "вкубернитесе", "вкубернетесе" })
+                     "фгубернитесе", "вкубернитесе", "вкубернетесе", "вкубернитесь", "вкубернете" })
             yield return new(form, "в Kubernetes");
         foreach (var stem in new[] { "эскью", "эскю", "эскьюл", "эскюл", "эскюэл", "эскьюэл", "sql" })
         foreach (var separator in new[] { "-", " " })
         foreach (var ending in nounCases)
             yield return new(stem + separator + "запрос" + ending, "SQL-запрос" + ending);
         yield return new("логиподов", "логи подов");
+        foreach (var alias in new[] { "логипадов", "логиподофф", "логиподох" })
+            yield return new(alias, "логи подов");
+        foreach (var alias in new[] { "пдф", "фдф", "подв" })
+        {
+            yield return new(alias, "поды");
+            yield return new(alias, "поды в");
+        }
+        foreach (var alias in new[] { "пдф", "фдф", "подоф", "пэдов", "фодов" })
+            yield return new(alias, "подов");
+        foreach (var alias in new[] { "пдф кластере", "пдф-кластере", "под фкластере" })
+            yield return new(alias, "поды в кластере");
         yield return new("логи под", "логи подов");
         yield return new("гластер", "кластер");
         yield return new("docker", "докер");
@@ -209,7 +330,8 @@ internal static class ContextualTerms
             ("API", ["эй пи ай", "айпиай", "api"]), ("MCP", ["эм си пи", "mcp"]),
             ("SQL", ["эс кью эл", "эскью эл", "эскьюэл", "эскюэл", "эс кью эль", "эскьюэль", "эскьюл", "эскюл", "эскью", "эскю", "sql"]),
             ("MCP", ["мсип"]),
-            ("Kubernetes", ["кубернитеси", "кубернитиз", "кубернитесь", "куберни тесси", "губернитесе", "губернитеси", "хубернитеси", "губернитесь",
+            ("Kubernetes", ["кубернитеси", "кубернитиз", "кубернитесь", "кубернетесь", "куберни тесси", "губернитесе", "губернитеси", "хубернитеси", "губернитесь",
+                "хубернитесь", "хубернетеси", "хубернитесси", "хубернитис", "хубернитес", "kubernetesi",
                 "кибернетесе", "кибернитесь", "кибернитеса", "кибернитиса", "kubernitis", "kubernities", "kubernetes'а"]),
             ("HTML", ["эйч ти эм эл", "html"]), ("CSS", ["си эс эс", "css"]),
             ("HTTP", ["эйч ти ти пи", "http"]), ("HTTPS", ["эйч ти ти пи эс", "https"]),

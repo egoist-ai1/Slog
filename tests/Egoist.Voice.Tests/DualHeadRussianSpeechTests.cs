@@ -54,6 +54,78 @@ public sealed class DualHeadRussianSpeechTests
     }
 
     [Fact]
+    public async Task Query_ending_needs_matching_audio_words_and_enabled_terms_without_a_second_decode()
+    {
+        const string raw = "база данных принимает запросы на языке";
+        var engine = new FakeDualHeadEngine { Raw = raw, Formatted = "База данных принимает запросы на языке SQL." };
+        using var service = new RussianSpeechQualityService(engine);
+        var audio = QueryEnding();
+        var original = audio.ToArray();
+        var recovered = await service.TranscribeSamplesAsync(audio, 16000, default);
+        Assert.Equal(engine.Formatted, recovered.Text);
+        Assert.Equal(1, engine.DecodeCalls);
+        Assert.Equal(original, audio);
+        service.UseContextualTerms = false;
+        Assert.DoesNotContain("SQL", (await service.TranscribeSamplesAsync(audio, 16000, default)).Text);
+        service.UseContextualTerms = true;
+        service.FormatSpeechPunctuation = false;
+        Assert.Equal(raw, (await service.TranscribeSamplesAsync(audio, 16000, default)).Text);
+        Assert.Equal(3, engine.DecodeCalls);
+    }
+
+    [Fact]
+    public void Query_ending_uses_the_same_silence_trim_as_the_decoder()
+    {
+        const string raw = "запросы на языке";
+        var padded = QueryEnding().Concat(new float[32000]).ToArray();
+        Assert.Equal(raw + " SQL", Egoist.Voice.Core.SpokenSqlEnding.Reconcile(raw, "Запросы на языке SQL.", padded));
+    }
+
+    private static float[] QueryEnding()
+    {
+        var audio = new float[32000];
+        for (int i = 8640; i < 11840; i++) audio[i] = .09f * MathF.Sin(i * .1f);
+        for (int i = 12000; i < 13600; i++) audio[i] = .04f * MathF.Sin(i * 2.3f);
+        for (int i = 16000; i < 20160; i++) audio[i] = .12f * MathF.Sin(i * .08f);
+        return audio;
+    }
+
+    [Theory]
+    [InlineData("запрос на языке", "Запрос на языке Python.")]
+    [InlineData("запрос на языке", "Запрос на языке SQL и HTML.")]
+    [InlineData("запрос на языке", "Запрос на языке SQL! SQL!")]
+    [InlineData("запрос на языке", "Пример на языке SQL.")]
+    [InlineData("на языке", "На языке SQL.")]
+    [InlineData("запрос на языке питон", "Запрос на языке SQL.")]
+    [InlineData("не отправляй запрос на языке", "Отправляй запрос на языке SQL.")]
+    [InlineData("C:\\путь\\запрос на языке", "C:\\путь\\запрос на языке SQL.")]
+    public void Audio_alone_cannot_override_words(string raw, string formatted) =>
+        Assert.Same(raw, Egoist.Voice.Core.SpokenSqlEnding.Reconcile(raw, formatted, QueryEnding()));
+
+    [Fact]
+    public void Silence_clicks_and_persistent_hiss_do_not_add_a_term()
+    {
+        const string raw = "запросы на языке";
+        const string formatted = "Запросы на языке SQL.";
+        var click = Samples();
+        click[500] = .95f;
+        var burst = QueryEnding();
+        Array.Clear(burst, 0, 12000);
+        foreach (var audio in new[] { Array.Empty<float>(), new float[32000], click, burst,
+                     Enumerable.Range(0, 16000).Select(i => .12f * MathF.Sin(i * 2.3f)).ToArray() })
+            Assert.Same(raw, Egoist.Voice.Core.SpokenSqlEnding.Reconcile(raw, formatted, audio));
+    }
+
+    [Theory]
+    [InlineData("настрой под фгубернитеси", "Настрой под эвкубернитеси.", "настрой поды в Kubernetes")]
+    [InlineData("настрой под фгубернитеси", "Настрой под в Kubernetes.", "настрой под фгубернитеси")]
+    [InlineData("настрой под в кубернитесе", "Настрой под в Kubernetes.", "настрой под в кубернитесе")]
+    [InlineData("проверь в кластере кубернитис", "Проверь ПДФ в кластере Kubernetes.", "проверь в кластере кубернитис")]
+    [InlineData("проверь в кластере кубернитис", "Проверь подфкластере Кубернитис.", "проверь поды в кластере кубернитис")]
+    public void Fused_pod_pronunciations_need_both_readings(string raw, string formatted, string expected) =>
+        Assert.Equal(expected, Egoist.Voice.Core.ContextualTerms.ConfirmClusterObject(raw, formatted));
+
+    [Fact]
     public async Task An_unheard_term_cannot_be_invented_from_only_the_punctuation_head()
     {
         var engine = new FakeDualHeadEngine { Raw = "запросы на языке", Formatted = "Запросы на языке SQL." };
