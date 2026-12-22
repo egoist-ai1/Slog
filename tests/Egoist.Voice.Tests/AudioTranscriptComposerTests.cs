@@ -114,6 +114,17 @@ public sealed class AudioTranscriptComposerTests
     }
 
     [Fact]
+    public void Single_letter_words_fill_token_buffer_up_to_the_limit()
+    {
+        var text = string.Join(' ', Enumerable.Repeat("я", 512));
+
+        Assert.Equal(text + ".", AudioTranscriptComposer.Compose(text, "я."));
+        Assert.Equal(text + " я", AudioTranscriptComposer.Compose(text + " я", "я."));
+        Assert.Equal("я.", AudioTranscriptComposer.Compose("я", text + "."));
+        Assert.Equal("я", AudioTranscriptComposer.Compose("я", text + " я."));
+    }
+
+    [Fact]
     public void Moderate_alignment_is_deterministic_and_retains_every_primary_word()
     {
         var primary = string.Join(' ', Enumerable.Range(0, 300).Select(index => $"слово{index}"));

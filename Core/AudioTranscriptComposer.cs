@@ -24,27 +24,36 @@ public static class AudioTranscriptComposer
 
         if (string.IsNullOrWhiteSpace(secondaryAudioTranscript) ||
             primary.Length > MaximumInputCharacters ||
-            secondaryAudioTranscript.Length > MaximumInputCharacters ||
-            !IsPlainPrimary(primary))
+            secondaryAudioTranscript.Length > MaximumInputCharacters)
         {
             return primary;
         }
 
-        if (!TryTokenize(primary, out var words) ||
-            !TryTokenize(secondaryAudioTranscript, out var formattedWords) ||
-            words.Count == 0 || formattedWords.Count == 0 ||
-            (long)(words.Count + 1) * (formattedWords.Count + 1) > MaximumAlignmentCells)
+        // Each pair of words needs at least one separating UTF-16 code unit.
+        // At most 8 KiB of stack storage across both hypotheses.
+        Span<Token> primaryBuffer = stackalloc Token[Math.Min(MaximumTokens, (primary.Length + 1) / 2)];
+        if (!TryTokenize(primary, primaryBuffer, requirePlain: true, out var primaryCount) || primaryCount == 0)
+        {
+            return primary;
+        }
+
+        Span<Token> secondaryBuffer = stackalloc Token[Math.Min(MaximumTokens, (secondaryAudioTranscript.Length + 1) / 2)];
+        if (!TryTokenize(secondaryAudioTranscript, secondaryBuffer, requirePlain: false, out var secondaryCount) ||
+            secondaryCount == 0 ||
+            (long)(primaryCount + 1) * (secondaryCount + 1) > MaximumAlignmentCells)
         {
             return primary;
         }
 
         // Если слова совпали, выравнивание уже известно: не строим таблицу расстояний
         // и не материализуем отдельную строку для каждого слова обеих гипотез.
+        var words = primaryBuffer[..primaryCount];
+        var formattedWords = secondaryBuffer[..secondaryCount];
         var mapping = WordsMatch(primary, words, secondaryAudioTranscript, formattedWords)
             ? null : Align(Keys(primary, words), Keys(secondaryAudioTranscript, formattedWords));
         var result = new StringBuilder(primary.Length);
         var joinWithHyphen = false;
-        for (var index = 0; index < words.Count; index++)
+        for (var index = 0; index < words.Length; index++)
         {
             if (index > 0 && !joinWithHyphen)
             {
@@ -69,7 +78,7 @@ public static class AudioTranscriptComposer
             if (otherIndex >= 0)
             {
                 var other = formattedWords[otherIndex];
-                var afterEnd = otherIndex + 1 < formattedWords.Count
+                var afterEnd = otherIndex + 1 < formattedWords.Length
                     ? formattedWords[otherIndex + 1].Start
                     : secondaryAudioTranscript.Length;
                 for (var offset = other.Start + other.Length; offset < afterEnd; offset++)
@@ -79,8 +88,8 @@ public static class AudioTranscriptComposer
                     {
                         var isIntraWordHyphen = offset == other.Start + other.Length &&
                             afterEnd == offset + 1 &&
-                            otherIndex + 1 < formattedWords.Count &&
-                            index + 1 < words.Count &&
+                            otherIndex + 1 < formattedWords.Length &&
+                            index + 1 < words.Length &&
                             (mapping is null || mapping[index + 1] == otherIndex + 1);
                         if (isIntraWordHyphen)
                         {
@@ -101,8 +110,8 @@ public static class AudioTranscriptComposer
                     {
                         var isIntraWordDash = offset == other.Start + other.Length &&
                             afterEnd == offset + 1 &&
-                            otherIndex + 1 < formattedWords.Count &&
-                            index + 1 < words.Count &&
+                            otherIndex + 1 < formattedWords.Length &&
+                            index + 1 < words.Length &&
                             (mapping is null || mapping[index + 1] == otherIndex + 1);
                         if (isIntraWordDash)
                         {
@@ -133,23 +142,6 @@ public static class AudioTranscriptComposer
         return result.ToString();
     }
 
-    private static bool IsPlainPrimary(string text)
-    {
-        // Explicit punctuation/line structure, code, URLs, paths, decimal/version literals and
-        // identifiers with separators already have meaning. Do not reconstruct their syntax.
-        // This deliberately protects the whole primary when such a span occurs in a phrase.
-        foreach (var rune in text.EnumerateRunes())
-        {
-            if (rune.Value is '\r' or '\n' ||
-                (!IsLexical(rune) && !Rune.IsWhiteSpace(rune)))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     private static bool CanCapitalize(string text, Token word)
     {
         // Only the first Cyrillic letter may change case. Mixed/Latin names and digit labels
@@ -172,9 +164,9 @@ public static class AudioTranscriptComposer
 
     private static bool IsLexical(Rune rune) => Rune.IsLetter(rune) || Rune.IsNumber(rune);
 
-    private static bool TryTokenize(string text, out List<Token> tokens)
+    private static bool TryTokenize(string text, Span<Token> tokens, bool requirePlain, out int count)
     {
-        tokens = new List<Token>();
+        count = 0;
         var offset = 0;
         while (offset < text.Length)
         {
@@ -184,11 +176,16 @@ public static class AudioTranscriptComposer
             }
             if (!IsLexical(rune))
             {
+                // Protect explicit primary syntax, including line breaks, code, URLs and literals.
+                if (requirePlain && (rune.Value is '\r' or '\n' || !Rune.IsWhiteSpace(rune)))
+                {
+                    return false;
+                }
                 offset += rune.Utf16SequenceLength;
                 continue;
             }
 
-            if (tokens.Count == MaximumTokens)
+            if (count == tokens.Length)
             {
                 return false;
             }
@@ -208,16 +205,16 @@ public static class AudioTranscriptComposer
             }
             while (IsLexical(rune));
 
-            tokens.Add(new Token(start, offset - start));
+            tokens[count++] = new Token(start, offset - start);
         }
 
         return true;
     }
 
-    private static bool WordsMatch(string first, List<Token> left, string second, List<Token> right)
+    private static bool WordsMatch(string first, ReadOnlySpan<Token> left, string second, ReadOnlySpan<Token> right)
     {
-        if (left.Count != right.Count) return false;
-        for (var i = 0; i < left.Count; i++)
+        if (left.Length != right.Length) return false;
+        for (var i = 0; i < left.Length; i++)
         {
             var a = first.AsSpan(left[i].Start, left[i].Length);
             var b = second.AsSpan(right[i].Start, right[i].Length);
@@ -226,9 +223,9 @@ public static class AudioTranscriptComposer
         return true;
     }
 
-    private static string[] Keys(string text, List<Token> words)
+    private static string[] Keys(string text, ReadOnlySpan<Token> words)
     {
-        var keys = new string[words.Count];
+        var keys = new string[words.Length];
         for (var i = 0; i < keys.Length; i++)
             keys[i] = text.Substring(words[i].Start, words[i].Length).ToLowerInvariant().Replace('ё', 'е');
         return keys;
