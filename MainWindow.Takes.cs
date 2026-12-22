@@ -119,13 +119,21 @@ public partial class MainWindow
         catch (Exception exception)
         {
             if (started) TryDelete(await CancelCaptureAsync());
-            if (ReferenceEquals(_latestTake, take)) _isRecording = false;
-            _pushToTalk.Reset();
+            // При отмене захвата пользователь уже мог начать следующую фразу.
+            if (ReferenceEquals(_latestTake, take))
+            {
+                _isRecording = false;
+                _pushToTalk.Reset();
+            }
             if (!_isRecording) _interactionHooks.DisarmCancel();
             AppLog.Write("StartRecording failed", exception);
             try
             {
-                if (shown && !_disposed && OwnsCapsule(take)) ShowError(GetMicrophoneError(exception));
+                if (OwnsCapsule(take))
+                {
+                    if (shown) ShowError(GetMicrophoneError(exception));
+                    else if (IsVisible) Hide();
+                }
             }
             catch (Exception displayError) { AppLog.Write("Could not show capture error", displayError); }
             finally { FinalizeTake(take); }

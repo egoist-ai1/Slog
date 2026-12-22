@@ -69,6 +69,43 @@ public sealed class MainWindowCaptureOperationTests(CaptureWindowDispatcher disp
     });
 
     [Fact]
+    public Task Failure_after_first_show_does_not_leave_an_arming_capsule() => dispatcher.RunAsync(async () =>
+    {
+        await using var f = new WindowFixture();
+        await f.ReadyAsync();
+        f.Window.Resources.Remove("EnterStoryboard");
+        f.Window.Resources.Remove("EnterReducedStoryboard");
+        await f.Window.ToggleRecordingAsync();
+        Assert.False(f.Capture.Active);
+        Assert.Equal(0, f.Window.ActiveTakeCount);
+        Assert.False(f.Window.IsVisible);
+    });
+
+    [Fact]
+    public Task Failed_first_start_does_not_clear_a_second_mouse_hold_during_cleanup() => dispatcher.RunAsync(async () =>
+    {
+        await using var f = new WindowFixture();
+        await f.ReadyAsync();
+        f.Capture.FailNextState = true;
+        var cleanup = f.Capture.Block("cancel");
+        f.Press(PushToTalkSource.Mouse);
+        Task released;
+        try
+        {
+            await cleanup.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            released = f.ReleaseAsync(PushToTalkSource.Mouse);
+            f.Press(PushToTalkSource.Mouse);
+        }
+        finally { cleanup.Release.Set(); }
+        await released;
+        await f.ReleaseAsync(PushToTalkSource.Mouse);
+        Assert.Equal(2, f.Capture.StartCount);
+        Assert.Equal(1, f.Capture.StopCount);
+        Assert.False(f.Capture.Active);
+        Assert.Equal(0, f.Window.ActiveTakeCount);
+    });
+
+    [Fact]
     public Task Pause_discovered_during_cold_press_hides_the_capsule_without_opening_capture() => dispatcher.RunAsync(async () =>
     {
         ControlledCapture.Gate? inventory = null;
