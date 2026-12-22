@@ -1425,6 +1425,7 @@ internal sealed class CaptureSessionBuffer
     private readonly Queue<ChunkMark> _marks = new();
     private double _previousQuietRms = -1;
     private long _lastSoftOnset;
+    private long _lastQuietRise;
     private readonly int _blockAlign;
     private readonly int _bytesPerSecond;
     private StreamingCaptureConverter? _converter;
@@ -1626,8 +1627,12 @@ internal sealed class CaptureSessionBuffer
         if (_lastSoftOnset > releaseTimestamp && (lastTimestamp - _lastSoftOnset) / frequency < 0.040)
             return false;
         var quietBeforeRelease = preReleaseSilent / frequency;
-        return (quietBeforeRelease >= ConfirmedPauseSeconds && speechTicks / frequency >= ConfirmedSpeechSeconds) ||
-            (quietBeforeRelease >= ClearSpeechPauseSeconds && clearSpeechTicks / frequency >= ClearSpeechSeconds);
+        if (quietBeforeRelease >= ConfirmedPauseSeconds && speechTicks / frequency >= ConfirmedSpeechSeconds)
+            return true;
+        // При сокращённой паузе до отпускания не рискуем даже при малом росте
+        // в последних пакетах. Иначе можно остановиться до усиления согласного.
+        return quietBeforeRelease >= ClearSpeechPauseSeconds && clearSpeechTicks / frequency >= ClearSpeechSeconds &&
+            (_lastQuietRise <= releaseTimestamp || (lastTimestamp - _lastQuietRise) / frequency >= 0.040);
     }
 
     private void BeginFrom(int initialCapacity, long fromOffset, long throughOffset)
@@ -1673,8 +1678,11 @@ internal sealed class CaptureSessionBuffer
         if (IsSessionActive && sessionBytes > 0) _sessionEnd = start + Math.Min(sessionBytes, written);
         if (written > 0)
         {
-            if (quietRms > 0 && _previousQuietRms >= 0 && quietRms > _previousQuietRms * 1.10)
-                _lastSoftOnset = endTimestamp;
+            if (_previousQuietRms >= 0 && quietRms > _previousQuietRms)
+            {
+                _lastQuietRise = endTimestamp;
+                if (quietRms > _previousQuietRms * 1.10) _lastSoftOnset = endTimestamp;
+            }
             _previousQuietRms = quietRms;
             var duration = _bytesPerSecond > 0
                 ? (long)(written * (double)System.Diagnostics.Stopwatch.Frequency / _bytesPerSecond) : 0;

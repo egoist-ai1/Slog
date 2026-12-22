@@ -50,13 +50,10 @@ internal static class DictationWordBoundary
         var prefix = text.AsSpan(0, start);
         var slash = prefix.LastIndexOfAny('\\', '/');
         if (slash < 0) return false;
-        // CI/CD and similar names are ordinary words, not a filesystem root.
-        if (prefix[slash] == '/' && slash > 0 && char.IsLetterOrDigit(prefix[slash - 1]))
-        {
-            var token = prefix[..slash];
-            var boundary = token.LastIndexOfAny(" \t\r\n«\"");
-            if (token[(boundary + 1)..].IndexOfAny('/', '\\') < 0) return false;
-        }
+        // CI/CD is a common spoken term. A relative path such as docs/my file.txt
+        // can also have just one slash, so do not exempt every single-slash token.
+        if (slash >= 2 && (slash == 2 || char.IsWhiteSpace(prefix[slash - 3])) &&
+            prefix[(slash - 2)..].StartsWith("CI/CD ", StringComparison.OrdinalIgnoreCase)) return false;
         // A path or URL may contain spaces. A closing quote or sentence boundary returns to prose.
         var tail = prefix[(slash + 1)..];
         return tail.IndexOfAny("\r\n\"»”’'!?;,") < 0 && !tail.Contains(". ", StringComparison.Ordinal);

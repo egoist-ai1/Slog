@@ -101,9 +101,11 @@ public sealed class AdaptiveCaptureTailTests
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public async Task A_subthreshold_onset_at_210_ms_keeps_the_following_word(int pausePackets)
+    [InlineData(1, 0.00013f)]
+    [InlineData(2, 0.00013f)]
+    [InlineData(1, 0.00011f)]
+    [InlineData(1, 0.000101f)]
+    public async Task A_subthreshold_onset_at_210_ms_keeps_the_following_word(int pausePackets, float onset)
     {
         using var feed = new TimedCapture();
         using var service = feed.CreateService();
@@ -112,7 +114,7 @@ public sealed class AdaptiveCaptureTailTests
         feed.Push(Background, packets: pausePackets);
         var stop = service.StopAsync(feed.Now, CancellationToken.None);
         feed.Push(Background, packets: 10);
-        feed.Push(Background, secondHalf: 0.00013f);
+        feed.Push(Background, secondHalf: onset);
         Assert.NotSame(stop, await Task.WhenAny(stop, Task.Delay(50)));
         feed.Push(0.003f);
         feed.Push(Background, packets: 10);
