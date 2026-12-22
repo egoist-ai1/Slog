@@ -95,17 +95,13 @@ internal static class ContextualTerms
         if (!raw.StartsWith(command, StringComparison.OrdinalIgnoreCase) ||
             !IsClusterName(raw.AsSpan(command.Length))) return raw;
         // A fused preposition in the other head can hide a short direct object.
-        foreach (var form in ClusterReadings)
-        {
-            if (!formatted.StartsWith(form, StringComparison.OrdinalIgnoreCase)) continue;
-            var name = formatted.AsSpan(form.Length).TrimEnd(".!?");
-            if (IsClusterName(name)) return raw.Insert("проверь ".Length, "поды ");
-        }
+        const string fused = "проверь подфкластере ";
+        if (formatted.StartsWith(fused, StringComparison.OrdinalIgnoreCase) &&
+            IsClusterName(formatted.AsSpan(fused.Length).TrimEnd(".!?")))
+            return raw.Insert("проверь ".Length, "поды ");
         return raw;
     }
 
-    private static readonly string[] ClusterReadings =
-        ["проверь пдф-кластере ", "проверь подфкластере ", "проверь пдф кластере "];
     private static readonly string[] FusedPodReadings =
         ["под эвкубер", "подфубер", "подфкубер", "под фубер", "под эт хубер"];
     private static bool IsFusedCluster(ReadOnlySpan<char> word) =>
@@ -319,8 +315,7 @@ internal static class ContextualTerms
         }
         foreach (var alias in new[] { "пдф", "фдф", "подоф", "пэдов", "фодов" })
             yield return new(alias, "подов");
-        foreach (var alias in new[] { "пдф кластере", "пдф-кластере", "под фкластере" })
-            yield return new(alias, "поды в кластере");
+        yield return new("под фкластере", "поды в кластере");
         yield return new("логи под", "логи подов");
         yield return new("гластер", "кластер");
         yield return new("docker", "докер");

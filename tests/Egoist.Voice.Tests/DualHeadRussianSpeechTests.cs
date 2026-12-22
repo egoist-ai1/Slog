@@ -121,6 +121,8 @@ public sealed class DualHeadRussianSpeechTests
     [InlineData("настрой под фгубернитеси", "Настрой под в Kubernetes.", "настрой под фгубернитеси")]
     [InlineData("настрой под в кубернитесе", "Настрой под в Kubernetes.", "настрой под в кубернитесе")]
     [InlineData("проверь в кластере кубернитис", "Проверь ПДФ в кластере Kubernetes.", "проверь в кластере кубернитис")]
+    [InlineData("проверь в кластере кубернитис", "Проверь ПДФ-кластере Kubernetes.", "проверь в кластере кубернитис")]
+    [InlineData("проверь в кластере кубернитис", "Проверь ПДФ кластере Kubernetes.", "проверь в кластере кубернитис")]
     [InlineData("проверь в кластере кубернитис", "Проверь подфкластере Кубернитис.", "проверь поды в кластере кубернитис")]
     public void Fused_pod_pronunciations_need_both_readings(string raw, string formatted, string expected) =>
         Assert.Equal(expected, Egoist.Voice.Core.ContextualTerms.ConfirmClusterObject(raw, formatted));

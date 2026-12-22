@@ -158,6 +158,8 @@ public sealed class DictationQualityTests
     [InlineData("Настрой PDF в Kubernetes. Проверь кластер Kubernetes.")]
     [InlineData("Настрой ПДФ в Kubernetes. Проверь кластер Kubernetes.")]
     [InlineData("Проверь ПДФ-кластере Kubernetes.")]
+    [InlineData("Проверь Пдф-кластере Kubernetes.")]
+    [InlineData("Проверь Пдф кластере Kubernetes.")]
     [InlineData("Проверь пдф в Kubernetes. Проверь кластер Kubernetes.")]
     [InlineData("Настрой. пдф Kubernetes для экспорта документа.")]
     [InlineData("Настрой под фгуберниталог.")]
