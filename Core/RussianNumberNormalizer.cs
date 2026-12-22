@@ -17,7 +17,7 @@ public static class RussianNumberNormalizer
     private static readonly Dictionary<string, long> Units = new(StringComparer.Ordinal)
     {
         ["ноль"] = 0, ["нуль"] = 0,
-        ["один"] = 1, ["одна"] = 1, ["одно"] = 1,
+        ["один"] = 1, ["одна"] = 1, ["одно"] = 1, ["одну"] = 1,
         ["два"] = 2, ["две"] = 2,
         ["три"] = 3, ["четыре"] = 4, ["пять"] = 5, ["шесть"] = 6,
         ["семь"] = 7, ["восемь"] = 8, ["девять"] = 9,
@@ -52,19 +52,31 @@ public static class RussianNumberNormalizer
         "процент", "процента", "процентов"
     };
 
-    /// <summary>
-    /// Standalone "один"/"одна"/"одно" stays a word: in running speech it is far more often an
-    /// article-like pronoun ("один из них") than a quantity, and turning it into "1" reads as a bug.
-    /// </summary>
     private static readonly HashSet<string> AmbiguousAlone = new(StringComparer.Ordinal)
     {
-        "один", "одна", "одно"
+        "один", "одна", "одно", "одну"
+    };
+
+    // Формы родительного падежа разбираются только после явной границы диапазона.
+    // Иначе «один из двух» и «с одной стороны» потеряют естественное написание.
+    private static readonly Dictionary<string, long> RangeUnits = new(StringComparer.Ordinal)
+    {
+        ["нуля"] = 0, ["ноля"] = 0, ["одного"] = 1, ["одной"] = 1, ["двух"] = 2,
+        ["трех"] = 3, ["четырех"] = 4, ["пяти"] = 5, ["шести"] = 6, ["семи"] = 7,
+        ["восьми"] = 8, ["девяти"] = 9, ["десяти"] = 10, ["одиннадцати"] = 11,
+        ["двенадцати"] = 12, ["тринадцати"] = 13, ["четырнадцати"] = 14, ["пятнадцати"] = 15,
+        ["шестнадцати"] = 16, ["семнадцати"] = 17, ["восемнадцати"] = 18, ["девятнадцати"] = 19,
+        ["двадцати"] = 20, ["тридцати"] = 30, ["сорока"] = 40, ["пятидесяти"] = 50,
+        ["шестидесяти"] = 60, ["семидесяти"] = 70, ["восьмидесяти"] = 80, ["девяноста"] = 90,
+        ["ста"] = 100, ["двухсот"] = 200, ["трехсот"] = 300, ["четырехсот"] = 400,
+        ["пятисот"] = 500, ["шестисот"] = 600, ["семисот"] = 700, ["восьмисот"] = 800,
+        ["девятисот"] = 900
     };
 
     // Профиль v4 вызывает нормализацию для обеих версий фразы. Пока не встретилось
     // хотя бы одно числительное, не создаём список токенов и копии слов.
     private static readonly Dictionary<(int Length, char First), string[]> NumberWords =
-        Units.Keys.Concat(Scales.Keys).Concat(OrdinalDays.Keys)
+        Units.Keys.Concat(RangeUnits.Keys).Concat(Scales.Keys).Concat(OrdinalDays.Keys)
             .GroupBy(word => (word.Length, word[0]))
             .ToDictionary(group => group.Key, group => group.ToArray());
 
@@ -149,6 +161,33 @@ public static class RussianNumberNormalizer
         "тысяча", "тысячу", "миллион", "миллиард"
     };
 
+    private static bool IsQuantity(IReadOnlyList<Token> tokens, int start)
+    {
+        // Отдельная диктовка числа, в том числе с пунктуацией второй головы.
+        if (start <= 1 && tokens.Count - start <= 2 &&
+            (start == 0 || IsBorder(tokens[0])) &&
+            (start + 1 == tokens.Count || IsBorder(tokens[start + 1]))) return true;
+
+        var before = start >= 2 && IsListSeparator(tokens[start - 1]) ? tokens[start - 2].Normalized : "";
+        var after = start + 2 < tokens.Count && IsListSeparator(tokens[start + 1]) ? tokens[start + 2].Normalized : "";
+        if (after == "из" || before == "ни") return false;
+        if (Units.ContainsKey(before) || Units.ContainsKey(after)) return true;
+        if (before is "номер" or "код" or "цифра" or "число" or "версия" or "шаг" or "пункт" or "этаж"
+            or "страница" or "равно" or "плюс" or "минус") return true;
+        if (before is "введи" or "запиши" && tokens[start].Normalized == "один" && after == "") return true;
+        if (after is "плюс" or "минус" or "равно") return true;
+        return after is "рубль" or "рублей" or "доллар" or "долларов" or "евро" or "юань" or "юаней"
+            or "секунда" or "секунду" or "секунд" or "минута" or "минуту" or "минут" or "час" or "часов"
+            or "день" or "дней" or "неделя" or "неделю" or "недель" or "месяц" or "месяцев" or "год" or "лет"
+            or "миллисекунда" or "миллисекунду" or "миллисекунд" or "метр" or "метров" or "километр" or "километров"
+            or "грамм" or "граммов" or "килограмм" or "килограммов" or "литр" or "литров" or "штука" or "штуку" or "штук"
+            or "файл" or "файлов" or "страница" or "страницу" or "страниц" or "билет" or "билетов" or "человек"
+            or "сообщение" or "сообщений" or "слово" or "слов" or "символ" or "символов" or "балл" or "баллов";
+
+        static bool IsBorder(Token t) => !t.IsWord && t.Text.All(c => char.IsWhiteSpace(c) || char.IsPunctuation(c));
+        static bool IsListSeparator(Token t) => IsHorizontalSpace(t) || (!t.IsWord && t.Text.AsSpan().Trim(' ').SequenceEqual(","));
+    }
+
     private static readonly HashSet<string> OrdinalUnitPrefixes = new(StringComparer.Ordinal)
     {
         "перв", "втор", "трет", "четверт", "пят", "шест", "седьм", "восьм", "девят"
@@ -168,6 +207,9 @@ public static class RussianNumberNormalizer
         var wordCount = 0;
         var lastMagnitude = long.MaxValue;
         var lastScale = long.MaxValue;
+        var range = start >= 2 && start < tokens.Count && IsHorizontalSpace(tokens[start - 1]) &&
+            tokens[start - 2].Normalized is "от" or "до" && RangeUnits.ContainsKey(tokens[start].Normalized);
+        var units = range ? RangeUnits : Units;
 
         for (var index = start; index < tokens.Count; index++)
         {
@@ -183,7 +225,7 @@ public static class RussianNumberNormalizer
             }
 
             var word = token.Normalized;
-            if (Units.TryGetValue(word, out var unit))
+            if (units.TryGetValue(word, out var unit))
             {
                 // Magnitudes have to strictly decrease inside one number: "двадцать пять" is 25,
                 // but "пять пять" is somebody reading digits aloud and must stay two numbers.
@@ -204,6 +246,9 @@ public static class RussianNumberNormalizer
 
             if (Scales.TryGetValue(word, out var scale))
             {
+                // В «от двух до трёх тысяч» масштаб относится ко всему диапазону.
+                // Оставляем его на месте, чтобы не получить «от 2 до 3000».
+                if (range) break;
                 // Явный ноль не означает неявную единицу перед масштабом.
                 if (sawNumber && group == 0 && lastMagnitude == 1) break;
                 if (scale < lastScale && (sawNumber || StandaloneScales.Contains(word)))
@@ -244,9 +289,29 @@ public static class RussianNumberNormalizer
             return false;
         }
 
+        if (range && total + group == 1)
+        {
+            var next = SkipWhitespace(tokens, start + consumed);
+            var following = next < tokens.Count ? tokens[next].Normalized : "";
+            var paired = following == "до" && next + 2 < tokens.Count && IsHorizontalSpace(tokens[next + 1]) &&
+                RangeUnits.ContainsKey(tokens[next + 2].Normalized);
+            if (tokens[start - 2].Normalized == "до")
+            {
+                var prior = start - 4;
+                if (prior >= 2 && tokens[prior].Normalized is "дней" or "часов" or "минут" or "секунд" or "недель" or "месяцев" or "лет"
+                    && IsHorizontalSpace(tokens[prior - 1])) prior -= 2;
+                paired = prior >= 0 && IsHorizontalSpace(tokens[start - 3]) && RangeUnits.ContainsKey(tokens[prior].Normalized);
+            }
+            if (following == "из" || (!paired && following is not ("процента" or "рубля" or "доллара"
+                or "дня" or "часа" or "минуты" or "секунды" or "недели" or "месяца" or "года"
+                or "метра" or "километра" or "грамма" or "килограмма" or "литра" or "файла" or "балла"
+                or "тысячи" or "миллиона" or "миллиарда")))
+                return false;
+        }
+
         if (!allowAmbiguousOne && wordCount == 1 &&
             (AmbiguousAlone.Contains(tokens[start].Normalized) || StandaloneScales.Contains(tokens[start].Normalized)) &&
-            !TryReadPercent(tokens, start + consumed, out _))
+            !TryReadPercent(tokens, start + consumed, out _) && !IsQuantity(tokens, start))
         {
             return false;
         }

@@ -1,6 +1,8 @@
 # Egoist Voice — application map
 
-## Переносной Compact 3.6.0-rc.1
+## Compact 3.6.0
+
+Границы быстрых нажатий, оценку фона и окончание записи проверяют `Services/AudioCaptureService.cs` и `AudioCaptureServiceTests`. Запись чисел проверяют `Core/RussianNumberNormalizer.cs`, `PostProcessingTests` и `DualHeadRussianSpeechTests`.
 
 Окно на нажатии фиксируют `Services/PushToTalkInput.cs`, `GlobalHotkeyService.cs` и `MousePushToTalkService.cs`. Границу передачи фокуса в WPF контролируют `FieldFocusWatch.cs` и `MainWindow.TextDelivery.cs`. Размещение ведут `MainWindow.xaml.cs`, `Services/NativeMethods.cs`, `LiveEditSession.cs` и `CapsulePositionService.cs`. При импорте файлов `AudioSampleReader` использует `Services/StereoSpeechReader.cs` для двухканальной записи. [Проверки](<../reports/2026-12-22 Слог — диктовка/Отчёт.md>).
 

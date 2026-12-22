@@ -124,6 +124,41 @@ public sealed class PostProcessingTests
     public void A_standalone_one_stays_a_word(string text) =>
         Assert.Equal(text, RussianNumberNormalizer.Normalize(text));
 
+    [Theory]
+    [InlineData("Один.", "1.")]
+    [InlineData("Одна минута.", "1 минута.")]
+    [InlineData("Открой один файл.", "Открой 1 файл.")]
+    [InlineData("Через одну минуту.", "Через 1 минуту.")]
+    [InlineData("Запиши один два три", "Запиши 1 2 3")]
+    [InlineData("Три, два, один!", "3, 2, 1!")]
+    [InlineData("номер один", "номер 1")]
+    [InlineData("один плюс один", "1 плюс 1")]
+    [InlineData("Стоимость тысяча рублей.", "Стоимость 1000 рублей.")]
+    [InlineData("От двух до пяти минут.", "От 2 до 5 минут.")]
+    [InlineData("До двадцати пяти процентов.", "До 25 %.")]
+    [InlineData("от одной до трёх секунд", "от 1 до 3 секунд")]
+    [InlineData("Я один.", "Я один.")]
+    [InlineData("Он один из двух.", "Он один из двух.")]
+    [InlineData("С одной стороны и с другой.", "С одной стороны и с другой.")]
+    [InlineData("Один на один.", "Один на один.")]
+    [InlineData("однажды я был один", "однажды я был один")]
+    [InlineData("по одному", "по одному")]
+    [InlineData("до одного из них", "до одного из них")]
+    [InlineData("Все до одного.", "Все до одного.")]
+    [InlineData("От одной мысли страшно.", "От одной мысли страшно.")]
+    [InlineData("От одного дня до трёх.", "От 1 дня до 3.")]
+    [InlineData("От пяти до одного.", "От 5 до 1.")]
+    [InlineData("Однажды один из двух.", "Однажды один из двух.")]
+    [InlineData("От одной до другой двери.", "От одной до другой двери.")]
+    [InlineData("Запиши одно, а прочитай другое.", "Запиши одно, а прочитай другое.")]
+    [InlineData("От трёх минут до одной.", "От 3 минут до 1.")]
+    [InlineData("От двух до трёх тысяч рублей.", "От 2 до 3 тысяч рублей.")]
+    [InlineData("От одной до двух тысяч рублей.", "От 1 до 2 тысяч рублей.")]
+    [InlineData("От двух миллионов до пяти миллионов.", "От 2 миллионов до 5 миллионов.")]
+    [InlineData("тысяча", "1000")]
+    public void Dictated_quantities_use_digits_without_changing_pronouns(string input, string expected) =>
+        Assert.Equal(expected, RussianNumberNormalizer.Normalize(input));
+
     [Fact]
     public void A_compound_number_containing_one_is_still_converted() =>
         Assert.Equal("21", RussianNumberNormalizer.Normalize("двадцать один"));

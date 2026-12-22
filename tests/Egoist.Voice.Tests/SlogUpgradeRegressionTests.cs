@@ -141,12 +141,12 @@ public sealed class SlogUpgradeRegressionTests
         for (var i = 0; i < 12; i++) { t += chunkTicks; buffer.Append(silenceBytes, t, silent: true); }
         var release = t;
 
-        // Двух коротких пакетов недостаточно даже при длинной паузе.
-        for (var i = 0; i < 2; i++) { t += chunkTicks; buffer.Append(silenceBytes, t, silent: true); }
+        // Даже длинная пауза до отпускания не разрешает закончить на 200 мс.
+        for (var i = 0; i < 10; i++) { t += chunkTicks; buffer.Append(silenceBytes, t, silent: true); }
         Assert.False(buffer.IsTailComplete(release, AudioCaptureService.ReleaseTailMinimum,
             AudioCaptureService.ReleaseTailSilence, AudioCaptureService.ReleaseTailMaximum));
 
-        // Третий пакет подтверждает 60 мс тишины после отпускания.
+        // При 220 мс тишины можно закончить раньше обычного минимума в 250 мс.
         t += chunkTicks;
         buffer.Append(silenceBytes, t, silent: true);
         Assert.True(buffer.IsTailComplete(release, AudioCaptureService.ReleaseTailMinimum,

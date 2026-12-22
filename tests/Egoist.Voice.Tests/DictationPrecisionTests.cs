@@ -51,6 +51,7 @@ public sealed class DictationPrecisionTests
     [Theory]
     [InlineData(0)]
     [InlineData(20)]
+    [InlineData(100)]
     public void Late_ending_after_two_hundred_ms_is_still_captured(int pause)
     {
         var format = WaveFormat.CreateIeeeFloatWaveFormat(16_000, 1);
@@ -60,7 +61,7 @@ public sealed class DictationPrecisionTests
         void Push(bool silent) => buffer.Append(packet, now += Stopwatch.Frequency / 50, silent);
         buffer.Begin(4096, now, TimeSpan.Zero);
         for (var i = 0; i < 24; i++) Push(false);
-        if (pause != 0) Push(true);
+        for (var ms = 0; ms < pause; ms += 20) Push(true);
         var release = now;
         for (var ms = 20; ms <= 420; ms += 20)
         {
@@ -132,14 +133,13 @@ public sealed class DictationPrecisionTests
     [InlineData(0, 240, false)]
     [InlineData(0, 260, true)]
     [InlineData(20, 200, false)]
-    [InlineData(40, 160, true)]
-    [InlineData(100, 80, false)]
-    [InlineData(100, 100, true)]
-    [InlineData(120, 60, false)]
-    [InlineData(120, 80, true)]
-    [InlineData(180, 40, false)]
-    [InlineData(180, 60, true)]
-    [InlineData(220, 60, true)]
+    [InlineData(20, 220, false)]
+    [InlineData(40, 200, false)]
+    [InlineData(40, 220, true)]
+    [InlineData(100, 200, false)]
+    [InlineData(100, 220, true)]
+    [InlineData(220, 200, false)]
+    [InlineData(220, 220, true)]
     public void Tail_counts_actual_silence_on_both_sides_of_release(int before, int after, bool expected) =>
         Assert.Equal(expected, TailComplete(before, after));
 

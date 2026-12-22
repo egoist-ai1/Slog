@@ -1316,6 +1316,32 @@ public sealed class AudioCaptureServiceTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task Delayed_start_keeps_quiet_onset_and_late_ending_after_a_pause()
+    {
+        var capture = new ControlledCapture();
+        using var rig = new CaptureRig(capture);
+        var feed = new TimedFeed(capture);
+        using var service = rig.CreateService(clock: feed.Clock);
+        feed.PushQuiet(10);
+        feed.PushTone(0.003f, 2);
+        var press = feed.Now;
+        feed.PushTone(0.06f, 10);
+        service.Start(press);
+        feed.PushQuiet(5); // 100 мс тишины до отпускания
+        var stop = service.StopAsync(feed.Now, CancellationToken.None);
+
+        feed.PushQuiet(10);
+        // В пакете 200–220 мс тихое окончание начинается ровно на +210 мс.
+        feed.Push(Tone(1e-4f, ChunkSamples / 2).Concat(Tone(0.003f, ChunkSamples / 2)).ToArray());
+        feed.PushQuiet(10);
+        var result = await stop.WaitAsync(TimeSpan.FromMilliseconds(500));
+
+        Assert.True(result.HasSpeech);
+        Assert.Equal(0.003f, result.Samples[10 * ChunkSamples]);
+        Assert.Equal(0.003f, result.Samples[(27 + 10) * ChunkSamples + ChunkSamples / 2]);
+    }
+
+    [Fact]
     public async Task Tail_never_exceeds_maximum_while_the_signal_continues()
     {
         var capture = new ControlledCapture();
@@ -1479,6 +1505,79 @@ public sealed class AudioCaptureServiceTests(ITestOutputHelper output)
         var result = await service.StopAsync(feed.Now, CancellationToken.None).WaitAsync(TimeSpan.FromMilliseconds(500));
 
         Assert.Equal((10 + 5) * ChunkSamples, result.Samples.Length);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Delayed_start_or_late_cap_does_not_copy_the_next_phrase_into_the_older_take(bool lateCap)
+    {
+        var capture = new ControlledCapture();
+        using var rig = new CaptureRig(capture);
+        var feed = new TimedFeed(capture);
+        using var service = rig.CreateService(clock: feed.Clock);
+        feed.PushQuiet(10);
+        var firstPress = feed.Now;
+        if (lateCap) service.Start(firstPress);
+        feed.PushTone(0.2f, 10);
+        var release = feed.Now;
+        feed.PushQuiet(2);
+        var secondPress = feed.Now + Ms(10);
+        if (!lateCap) service.CapTail(secondPress);
+        feed.PushQuiet(1); // пакет пересекает второе нажатие
+        feed.PushTone(0.1f, 10);
+
+        if (lateCap) service.CapTail(secondPress);
+        else service.Start(firstPress);
+        var first = await service.StopAsync(release, CancellationToken.None).WaitAsync(TimeSpan.FromMilliseconds(500));
+        Assert.Equal((22 * ChunkSamples) + (ChunkSamples / 2), first.Samples.Length);
+
+        service.Start(secondPress);
+        var secondStop = service.StopAsync(feed.Now, CancellationToken.None);
+        feed.PushQuiet(13);
+        var second = await secondStop;
+        Assert.Equal(1e-4f, second.Samples[0]);
+        Assert.Equal(0.1f, second.Samples[ChunkSamples / 2]);
+        Assert.True(second.HasSpeech);
+    }
+
+    [Theory]
+    [InlineData(0.1f, true, false)]
+    [InlineData(0.003f, true, false)]
+    [InlineData(0.0001f, false, false)]
+    [InlineData(0.003f, true, true)]
+    [InlineData(0.0001f, false, true)]
+    public async Task Three_queued_phrases_each_keep_their_own_audio(float middle, bool hasSpeech, bool zero)
+    {
+        var capture = new ControlledCapture();
+        using var rig = new CaptureRig(capture);
+        var feed = new TimedFeed(capture);
+        using var service = rig.CreateService(clock: feed.Clock);
+        feed.PushTone(zero ? 0f : 1e-4f, 3);
+        var a = feed.Now;
+        feed.PushTone(0.2f, 10);
+        var b = feed.Now;
+        service.CapTail(b);
+        feed.PushTone(middle, 10);
+        var c = feed.Now;
+        service.CapTail(c);
+        feed.PushTone(0.05f, 10);
+
+        service.Start(a);
+        var first = await service.StopAsync(b, CancellationToken.None).WaitAsync(TimeSpan.FromMilliseconds(500));
+        service.Start(b);
+        var second = await service.StopAsync(c, CancellationToken.None).WaitAsync(TimeSpan.FromMilliseconds(500));
+        service.Start(c);
+        var stop = service.StopAsync(feed.Now, CancellationToken.None);
+        feed.PushQuiet(13);
+        var third = await stop.WaitAsync(TimeSpan.FromMilliseconds(500));
+        Assert.Equal(13 * ChunkSamples, first.Samples.Length);
+        Assert.Equal(-0.2f, first.Samples[^1]);
+        Assert.Equal(10 * ChunkSamples, second.Samples.Length);
+        Assert.Equal(middle, second.Samples[0]);
+        Assert.Equal(-middle, second.Samples[^1]);
+        Assert.Equal(hasSpeech, second.HasSpeech);
+        Assert.Equal(0.05f, third.Samples[0]);
     }
 
     [Fact]

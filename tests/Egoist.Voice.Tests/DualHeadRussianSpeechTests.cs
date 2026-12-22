@@ -76,6 +76,20 @@ public sealed class DualHeadRussianSpeechTests
     }
 
     [Theory]
+    [InlineData(true, "Через 1 минуту от 2 до 5 %.")]
+    [InlineData(false, "через 1 минуту от 2 до 5 %")]
+    public async Task Short_quantities_are_digits_with_or_without_punctuation(bool format, string expected)
+    {
+        using var service = new RussianSpeechQualityService(new FakeDualHeadEngine
+        {
+            Raw = "через одну минуту от двух до пяти процентов",
+            Formatted = "Через одну минуту от двух до пяти процентов."
+        }) { FormatSpeechPunctuation = format };
+        var result = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
+        Assert.Equal(expected, result.Text);
+    }
+
+    [Theory]
     [InlineData("myKey три целых пять десятых километра", "MYKEY 3,5 км.", "myKey 3,5 километра")]
     [InlineData("закажи двадцать два билета", "Закажи 23 билета.", "Закажи 22 билета.")]
     [InlineData("расстояние три целых пять десятых километра", "Расстояние 3,5 км.", "Расстояние 3,5 км.")]

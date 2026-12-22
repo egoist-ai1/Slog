@@ -86,8 +86,10 @@ public sealed class AudioCaptureService : IAudioCaptureService
         set => _emitIdleLevels = value;
     }
     private long _tailRelease;
-    // Нажатие следующей записи, пришедшее раньше, чем у буфера появилась сессия (см. CapTail).
-    private long? _pendingTailCap;
+    // За задержанный старт может прийти несколько нажатий. Каждое ограничивает
+    // только свою предыдущую запись. Доступ под _sync.
+    private readonly SortedList<long, double?> _pendingTailCaps = [];
+    private double? _sessionStartFloor;
     // Буфер прежнего эндпоинта, сохранённый при перезапуске на то же устройство.
     private CaptureSessionBuffer? _retainedBuffer;
     private string? _retainedDeviceId;
@@ -335,7 +337,7 @@ public sealed class AudioCaptureService : IAudioCaptureService
         lock (_sync)
         {
             if (_disposed) return;
-            _pendingTailCap = pressTimestamp;
+            _pendingTailCaps.TryAdd(pressTimestamp, _noiseFloorDb);
             _buffer?.CapTail(pressTimestamp);
             CheckTailLocked();
         }
@@ -433,11 +435,12 @@ public sealed class AudioCaptureService : IAudioCaptureService
                         throw new InvalidOperationException("Микрофон недоступен.", _monitoringFailure);
                     var format = _captureFormat ?? throw new InvalidOperationException("Формат микрофона не определён.");
                     _spectrum.Reset();
+                    _sessionStartFloor = _pendingTailCaps.TryGetValue(press, out var atPress) ? atPress : _noiseFloorDb;
+                    while (_pendingTailCaps.Count != 0 && _pendingTailCaps.Keys[0] <= press)
+                        _pendingTailCaps.RemoveAt(0);
                     (_buffer ?? throw new InvalidOperationException("Буфер микрофона не создан."))
-                        .Begin(Math.Max(format.AverageBytesPerSecond * 2, 4096), press, PreRollDuration);
-                    // Отсечка от нажатия следующей записи, пришедшая до старта этой, всё ещё действует.
-                    if (_pendingTailCap is { } pendingCap && pendingCap > press) _buffer.CapTail(pendingCap);
-                    _pendingTailCap = null;
+                        .Begin(Math.Max(format.AverageBytesPerSecond * 2, 4096), press, PreRollDuration,
+                            _pendingTailCaps.Count == 0 ? null : _pendingTailCaps.Keys[0]);
                     ++_sessionGeneration;
                     _sessionPressTimestamp = press;
                     _stopRequested = false;
@@ -526,6 +529,9 @@ public sealed class AudioCaptureService : IAudioCaptureService
 
             CapturedPcm completed;
             WaveFormat format;
+            double? nearbyFloor;
+            long? nextPress;
+            CaptureSessionBuffer source;
             lock (_sync)
             {
                 if (generation != _sessionGeneration || _buffer?.IsSessionActive != true)
@@ -535,7 +541,10 @@ public sealed class AudioCaptureService : IAudioCaptureService
                     throw new InvalidOperationException("Микрофон отключился во время записи.", _monitoringFailure);
                 }
                 format = _captureFormat ?? throw new InvalidOperationException("Формат микрофона потерян.");
-                completed = (_buffer ?? throw new OperationCanceledException(cancellationToken)).Complete();
+                source = _buffer;
+                nextPress = source.TailCap;
+                nearbyFloor = nextPress.HasValue ? _sessionStartFloor : null;
+                completed = _buffer.Complete();
                 _stopRequested = false;
                 _tailWait = null;
             }
@@ -546,7 +555,19 @@ public sealed class AudioCaptureService : IAudioCaptureService
             var preRollSamples = (int)Math.Min(
                 samples.Length,
                 Math.Round(preRollBytes / (double)Math.Max(1, format.AverageBytesPerSecond) * OutputSampleRate));
-            var activity = Analyze(samples, preRollSamples);
+            var activity = Analyze(samples, preRollSamples, nearbyFloor);
+            // При задержанном старте уровень на втором нажатии уже включает
+            // первую фразу. Уточняем фон только для её непосредственного соседа.
+            // Цифровой ноль не меняет долговременную калибровку микрофона.
+            if (nextPress is { } next && activity.HasSpeech &&
+                AudioSignalAnalyzer.EstimateNoiseFloorDb(samples, preRollSamples, OutputSampleRate) is { } before)
+            {
+                lock (_sync)
+                {
+                    if (ReferenceEquals(source, _buffer) && _pendingTailCaps.TryGetValue(next, out var measured))
+                        _pendingTailCaps[next] = Math.Min(measured ?? double.MaxValue, Math.Max(-64, before));
+                }
+            }
             var path = _persistCompletedTake
                 ? await PersistTakeAsync(samples, cancellationToken).ConfigureAwait(false)
                 : null;
@@ -1074,7 +1095,7 @@ public sealed class AudioCaptureService : IAudioCaptureService
     /// inside the assembly so the offline harness can attribute a lost take without changing the
     /// interactive path or persisting another copy of the audio.
     /// </summary>
-    internal static SpeechActivitySnapshot Analyze(float[] samples, int preRollSamples)
+    internal static SpeechActivitySnapshot Analyze(float[] samples, int preRollSamples, double? nearbyFloor = null)
     {
         var detector = new SpeechActivityDetector();
         var noiseFloor = AudioSignalAnalyzer.EstimateNoiseFloorDb(samples, preRollSamples, OutputSampleRate);
@@ -1087,6 +1108,10 @@ public sealed class AudioCaptureService : IAudioCaptureService
         {
             noiseFloor = tail;
         }
+        // Между двумя быстрыми нажатиями у короткой фразы может не быть
+        // ни одного кадра фона. Используем замер с того же микрофона до неё.
+        if (preRollSamples < OutputSampleRate / 25 && nearbyFloor is { } nearby &&
+            (noiseFloor is null || nearby < noiseFloor.Value)) noiseFloor = nearby;
         detector.Reset(noiseFloor);
         const int frameSamples = OutputSampleRate / 50; // 20 ms
         for (var offset = 0; offset < samples.Length; offset += frameSamples)
@@ -1271,6 +1296,8 @@ public sealed class AudioCaptureService : IAudioCaptureService
         }
         _buffer = null;
         _noiseFloorDb = null;
+        _sessionStartFloor = null;
+        for (var i = 0; i < _pendingTailCaps.Count; i++) _pendingTailCaps.SetValueAtIndex(i, null);
         _trebleFloorDb = null;
         _idleMeasureCounter = 0;
         _lastIdleSilent = false;
@@ -1415,6 +1442,7 @@ internal sealed class CaptureSessionBuffer
     }
 
     internal bool IsSessionActive => _session is not null || _converter is not null;
+    internal long? TailCap => _tailCap;
     internal long RetainedSampleBytes => _converter?.RetainedSampleBytes ?? _session?.Length ?? 0;
 
     internal byte[]? RentLiveWindow(ref long previousOffset, out int length) =>
@@ -1451,7 +1479,7 @@ internal sealed class CaptureSessionBuffer
     internal void Begin(int initialCapacity)
     {
         _tailCap = null;
-        BeginFrom(initialCapacity, _preRoll.OldestOffset);
+        BeginFrom(initialCapacity, _preRoll.OldestOffset, _preRoll.TotalWritten);
         _pressTimestamp = 0;
     }
 
@@ -1459,18 +1487,37 @@ internal sealed class CaptureSessionBuffer
     /// Отсечка хвоста: в текущую сессию попадают только байты, пришедшие до этого момента; остальное
     /// принадлежит следующей записи. Хвост считается законченным, как только буфер дошёл до отсечки.
     /// </summary>
-    internal void CapTail(long pressTimestamp) => _tailCap = pressTimestamp;
+    internal void CapTail(long pressTimestamp)
+    {
+        if (!IsSessionActive || pressTimestamp <= _pressTimestamp ||
+            (_tailCap is { } earlier && earlier <= pressTimestamp)) return;
+        _tailCap = pressTimestamp;
+        if (_marks.Count == 0 || _marks.Last().EndTimestamp < pressTimestamp || _bytesPerSecond <= 0) return;
+
+        // Поток ввода может получить нажатие после того, как WASAPI уже передал
+        // начало следующей фразы. Сохраняем его в кольце, но не отдаём в первый результат.
+        _capReached = true;
+        _sessionEnd = Math.Clamp(OffsetAt(pressTimestamp), _sessionStart, _sessionEnd);
+        var keptBytes = _sessionEnd - _sessionStart;
+        _sessionPreRollBytes = (int)Math.Min(_sessionPreRollBytes, keptBytes);
+        _converter?.LimitOutput((int)Math.Min(int.MaxValue,
+            keptBytes * (double)AudioCaptureService.OutputSampleRate / _bytesPerSecond));
+    }
 
     /// <summary>
     /// Начало записи — pressTimestamp минус preRoll, но не раньше конца предыдущей записи и не
     /// раньше самого старого байта кольца.
     /// </summary>
-    internal void Begin(int initialCapacity, long pressTimestamp, TimeSpan preRoll)
+    internal void Begin(int initialCapacity, long pressTimestamp, TimeSpan preRoll, long? capTimestamp = null)
     {
         var from = pressTimestamp - (long)(preRoll.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
         // Отсечка от нажатия этой же записи (или более ранняя) устарела.
-        if (_tailCap is { } cap && cap <= pressTimestamp) _tailCap = null;
-        BeginFrom(initialCapacity, Math.Max(OffsetAt(from), _lastSessionEnd));
+        _tailCap = capTimestamp > pressTimestamp ? capTimestamp : null;
+        var through = _tailCap is { } cap ? OffsetAt(cap) : _preRoll.TotalWritten;
+        BeginFrom(initialCapacity, Math.Max(OffsetAt(from), _lastSessionEnd), through);
+        // При задержанном старте часть кольца уже содержит речь после нажатия.
+        _sessionPreRollBytes = (int)Math.Clamp(OffsetAt(pressTimestamp) - _sessionStart, 0, _sessionPreRollBytes);
+        _capReached = _tailCap is { } end && _marks.Count > 0 && _marks.Last().EndTimestamp >= end;
         _pressTimestamp = pressTimestamp;
     }
 
@@ -1488,9 +1535,9 @@ internal sealed class CaptureSessionBuffer
         return _preRoll.TotalWritten;
     }
 
-    // Даже после длинной паузы дожидаемся реальных пакетов WASAPI после отпускания.
-    private const double PreReleaseSilenceDrainSeconds = 0.080;
-    private const double ConfirmedSpeechDrainSeconds = 0.060;
+    // Даже после паузы до отпускания ждём пакет с возможным окончанием на +210 мс.
+    private const double ConfirmedSpeechTailSeconds = 0.220;
+    private const double ConfirmedSpeechSeconds = 0.060;
 
     /// <summary>Пауза после речи сокращает ожидание. Любой звук после отпускания отменяет сокращение.</summary>
     internal bool IsTailComplete(long releaseTimestamp, TimeSpan minimum, TimeSpan silence, TimeSpan maximum)
@@ -1501,6 +1548,8 @@ internal sealed class CaptureSessionBuffer
         var frequency = (double)System.Diagnostics.Stopwatch.Frequency;
         var elapsed = (_marks.Last().EndTimestamp - releaseTimestamp) / frequency;
         if (elapsed >= maximum.TotalSeconds) return true;
+        var confirmedMinimum = Math.Min(minimum.TotalSeconds, ConfirmedSpeechTailSeconds);
+        if (elapsed < confirmedMinimum) return false;
 
         long preReleaseSilent = 0;
         long postReleaseSilent = 0;
@@ -1544,27 +1593,24 @@ internal sealed class CaptureSessionBuffer
             }
         }
 
-        if (elapsed >= minimum.TotalSeconds && postReleaseSilent / frequency >= silence.TotalSeconds)
-            return true;
-        if (!sawPreReleaseSpeech || hadPostReleaseSpeech || preReleaseSilent == 0) return false;
+        var quietAfterRelease = postReleaseSilent / frequency;
+        if (quietAfterRelease < silence.TotalSeconds) return false;
+        if (elapsed >= minimum.TotalSeconds) return true;
 
         // Только подтверждённая речь и несколько реальных пакетов после отпускания.
         // При щелчке или крупном буфере устройства остаётся прежний запас.
-        var confirmed = speechTicks / frequency >= ConfirmedSpeechDrainSeconds &&
+        return !hadPostReleaseSpeech && quietAfterRelease >= confirmedMinimum &&
+            speechTicks / frequency >= ConfirmedSpeechSeconds &&
             preReleaseSilent / frequency >= 0.040 && silentPackets >= 3;
-        var drain = Math.Min(minimum.TotalSeconds, confirmed ? ConfirmedSpeechDrainSeconds : PreReleaseSilenceDrainSeconds);
-        var quietSeconds = (preReleaseSilent + postReleaseSilent) / frequency;
-        return elapsed >= drain && postReleaseSilent / frequency >= drain &&
-            quietSeconds >= (confirmed ? silence.TotalSeconds : Math.Max(minimum.TotalSeconds, silence.TotalSeconds));
     }
 
-    private void BeginFrom(int initialCapacity, long fromOffset)
+    private void BeginFrom(int initialCapacity, long fromOffset, long throughOffset)
     {
         if (IsSessionActive)
         {
             throw new InvalidOperationException("Session already active.");
         }
-        var preRollLength = _preRoll.GetReadableSegments(fromOffset, out var first, out var second);
+        var preRollLength = _preRoll.GetReadableSegments(fromOffset, throughOffset, out var first, out var second);
         if (_format is not null)
         {
             _converter = new StreamingCaptureConverter(_format);
@@ -1578,8 +1624,8 @@ internal sealed class CaptureSessionBuffer
             if (!second.IsEmpty) _session.Write(second);
         }
         _sessionPreRollBytes = preRollLength;
-        _sessionEnd = _preRoll.TotalWritten;
-        _sessionStart = _sessionEnd - preRollLength;
+        _sessionStart = Math.Clamp(fromOffset, _preRoll.OldestOffset, _preRoll.TotalWritten);
+        _sessionEnd = _sessionStart + preRollLength;
         _capReached = false;
     }
 
@@ -1759,6 +1805,10 @@ internal sealed class StreamingCaptureConverter : IDisposable
         }
     }
 
+    private int _outputLimit = int.MaxValue;
+
+    internal void LimitOutput(int samples) => _outputLimit = Math.Min(_outputLimit, samples);
+
     internal float[] Complete()
     {
         ObjectDisposedException.ThrowIf(_finished, this);
@@ -1773,16 +1823,18 @@ internal sealed class StreamingCaptureConverter : IDisposable
         }
         // The existing ASR contract requires a contiguous float[]. Until it consumes blocks,
         // completion briefly owns both this result and the accumulated mono blocks.
-        var result = new float[_sampleCount];
+        var result = new float[Math.Min(_sampleCount, _outputLimit)];
         var offset = 0;
         foreach (var (block, count) in _blocks)
         {
-            block.AsSpan(0, count).CopyTo(result.AsSpan(offset, count));
-            offset += count;
+            var take = Math.Min(count, result.Length - offset);
+            block.AsSpan(0, take).CopyTo(result.AsSpan(offset));
+            offset += take;
+            if (offset == result.Length) break;
         }
-        if (_currentBlock is not null && _currentBlockCount > 0)
+        if (_currentBlock is not null && offset < result.Length)
         {
-            _currentBlock.AsSpan(0, _currentBlockCount).CopyTo(result.AsSpan(offset, _currentBlockCount));
+            _currentBlock.AsSpan(0, result.Length - offset).CopyTo(result.AsSpan(offset));
         }
         Dispose();
         return result;
@@ -1923,11 +1975,12 @@ internal sealed class PcmByteRingBuffer
         return result;
     }
 
-    internal int GetReadableSegments(long fromOffset, out ReadOnlySpan<byte> first, out ReadOnlySpan<byte> second)
+    internal int GetReadableSegments(
+        long fromOffset, long throughOffset, out ReadOnlySpan<byte> first, out ReadOnlySpan<byte> second)
     {
         var skip = (int)Math.Clamp(fromOffset - OldestOffset, 0, _count);
         skip -= skip % _blockAlign;
-        var length = _count - skip;
+        var length = (int)Math.Clamp(throughOffset - (OldestOffset + skip), 0, _count - skip);
         if (length <= 0)
         {
             first = default;
