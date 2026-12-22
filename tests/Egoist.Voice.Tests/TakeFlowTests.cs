@@ -310,11 +310,10 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         uint? input = 42;
         using var watch = new FieldFocusWatch(pid, source.Handle, () => input);
         var field = new DictationField(FieldAccess.Writable, source.Handle, [8, 3])
-            { ObservedAt = System.Diagnostics.Stopwatch.GetTimestamp(), ProviderProcess = pid };
+            { ObservedAt = System.Diagnostics.Stopwatch.GetTimestamp(), ProviderProcess = pid, FocusSampleTick = 100 };
         if (scenario == "after-release") watch.NoteRelease(System.Diagnostics.Stopwatch.GetTimestamp());
         if (scenario == "click") input++;
-        NotifyWinEvent(0x8005, source.Handle, -4, 0);
-        await WaitUntil(() => watch.Changed);
+        watch.ObserveFocusChange(120, knownWindow: true);
         if (scenario == "second-overlay")
         {
             watch.ObserveForeground(false, 10);
@@ -327,7 +326,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
             watch.ObserveForeground(false, uint.MaxValue - 50);
             if (scenario != "still-covered") watch.ObserveForeground(true, scenario == "short-overlay" ? 10u : 220u);
         }
-        if (scenario == "earlier-event") field = field with { ObservedAt = System.Diagnostics.Stopwatch.GetTimestamp() };
+        if (scenario == "earlier-event") field = field with { FocusSampleTick = 140 };
         if (scenario == "unknown-child") field = field with { Focus = 0 };
         if (scenario == "password") field = field with { Access = FieldAccess.Sensitive };
         if (scenario != "after-release") watch.NoteRelease(System.Diagnostics.Stopwatch.GetTimestamp());
@@ -335,6 +334,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         Assert.Equal(expected, watch.CanResume(field));
         Assert.True(watch.Invalidated(field));
         Assert.False(field.IsSameField(field with { ControlTypeId = 50004 }));
+        await Task.CompletedTask;
     });
 
     [Fact]
@@ -402,6 +402,26 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         NotifyWinEvent(0x8005, source.Handle, -4, 0);
         Assert.False(await watch.ConfirmInitialAsync(field, delayed: false));
         Assert.False(await watch.ConfirmInitialAsync(field, delayed: true));
+    });
+
+    [Theory]
+    [InlineData(101u, false, true)]
+    [InlineData(99u, false, false)]
+    [InlineData(100u, false, false)]
+    [InlineData(101u, true, false)]
+    public Task Passive_focus_event_after_sampling_does_not_discard_the_origin(
+        uint eventTime, bool newInput, bool expected) => dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        uint input = 42;
+        using var watch = new FieldFocusWatch(pid, source.Handle, () => input, trackForeground: true);
+        var field = new DictationField(FieldAccess.Writable, source.Handle, [4, 2])
+            { ProviderProcess = pid, ObservedAt = System.Diagnostics.Stopwatch.GetTimestamp(), FocusSampleTick = 100 };
+        if (newInput) input++;
+        // Callback приходит после снятия поля во всех случаях. Учитываем время события Windows.
+        watch.ObserveFocusChange(eventTime, knownWindow: true);
+        Assert.Equal(expected, await watch.ConfirmInitialAsync(field, delayed: true));
     });
 
     [Theory]

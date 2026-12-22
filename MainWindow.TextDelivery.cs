@@ -106,7 +106,7 @@ public partial class MainWindow
         if (stage == FieldProbeStage.Initial && focus != 0)
             GameForegroundPolicy.GetWindowThreadProcessId(focus, out childPid);
         using var watch = stage == FieldProbeStage.Initial
-            ? new FieldFocusWatch(pid, targetWindow, childProcess: childPid) : null;
+            ? new FieldFocusWatch(pid, targetWindow, childProcess: childPid, trackForeground: true) : null;
         var policy = PasteTargetPolicy.ResolveForWindow(targetWindow);
         if (policy.IsSensitive) return new(FieldAccess.Sensitive);
         var native = NativeLiveEditTarget.InspectNativeField(focus, checkCapacity: stage == FieldProbeStage.Confirmation);
@@ -119,9 +119,22 @@ public partial class MainWindow
         return await FieldChecks.RunAsync(pid, () =>
         {
             if (token.IsCancellationRequested || !MatchesFocus()) return default;
-            var field = InspectAutomationField(() => AutomationElement.FocusedElement, focus, policy.Method,
-                locate: stage == FieldProbeStage.Initial);
+            uint? sampleTick = null;
+            var field = InspectAutomationField(() =>
+            {
+                var element = AutomationElement.FocusedElement;
+                // Cached FocusedElement уже фиксирует идентификатор. Проверки дерева
+                // провайдера и доступности могут закончиться после краткого ухода.
+                if (stage == FieldProbeStage.Initial)
+                {
+                    var tick = unchecked((uint)Environment.TickCount);
+                    if (element is not null && MatchesFocus()) sampleTick = tick;
+                }
+                return element;
+            }, focus, policy.Method, locate: stage == FieldProbeStage.Initial);
             if (field.Access == FieldAccess.Sensitive) return field;
+            if (stage == FieldProbeStage.Initial)
+                return sampleTick.HasValue ? field with { FocusSampleTick = sampleTick } : default;
             return MatchesFocus() ? field : default;
         }, token, stage, watch?.Available == true ? watch.ConfirmInitialAsync : null)
             .ConfigureAwait(stage == FieldProbeStage.Initial);

@@ -1257,8 +1257,9 @@ public partial class App : System.Windows.Application
             }
 
             Task<DictationField> Inspect(CancellationToken token) => Egoist.Voice.MainWindow.InspectFieldAsync(
-                target, NativeLiveEditTarget.FocusForWindow(target), token);
-            var initial = await Inspect(CancellationToken.None);
+                target, NativeLiveEditTarget.FocusForWindow(target), token, FieldProbeStage.Confirmation);
+            var initial = await Egoist.Voice.MainWindow.InspectFieldAsync(
+                target, NativeLiveEditTarget.FocusForWindow(target), CancellationToken.None, FieldProbeStage.Initial);
             using var transcription = CreateTranscriptionService();
             var result = await transcription.TranscribeAsync(audioPath, null, CancellationToken.None);
             var text = TranscriptNormalizer.Normalize(result.Text);

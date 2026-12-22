@@ -19,12 +19,13 @@ internal sealed class FieldFocusWatch : IDisposable
     private readonly uint _process;
     private readonly Func<uint?> _lastInput;
     private readonly uint? _initialInput;
+    private readonly FieldFocusWatch? _pointer;
     private volatile bool _changed;
     private volatile bool _interveningInput;
     private long _lastMovement = -1;
     private volatile bool _disposed;
     private long _handoffTick = -1;
-    private long _firstFocusChange;
+    private uint _firstFocusEventTime;
     private uint? _releaseInput;
     private uint? _awaySince;
     private volatile bool _ambiguous;
@@ -39,6 +40,7 @@ internal sealed class FieldFocusWatch : IDisposable
         _childProcess = childProcess != process ? childProcess : 0;
         _lastInput = lastInput ?? NativeMethods.LastInputTick;
         _initialInput = _lastInput();
+        _pointer = pointer;
         _callback = (_, eventId, hwnd, _, _, _, eventTime) =>
         {
             // Запоздавшее уведомление о переходе до запуска наблюдателя WPF тоже важно.
@@ -50,14 +52,7 @@ internal sealed class FieldFocusWatch : IDisposable
                 ObserveForeground(hwnd == target, eventTime);
             }
             else if (hwnd != 0 && hwnd != target && !IsChild(target, hwnd)) return;
-            if (!_changed) _firstFocusChange = Stopwatch.GetTimestamp();
-            // Только один короткий эпизод без сопутствующего ввода. Событие без
-            // HWND или повторная смена позже не позволяют доказать возврат.
-            var input = _lastInput();
-            if (hwnd == 0 || input != (_releaseInput ?? _initialInput) && pointer?.IsMovement(input) != true ||
-                Stopwatch.GetElapsedTime(_firstFocusChange).TotalMilliseconds > TransientMs)
-                _ambiguous = true;
-            _changed = true;
+            ObserveFocusChange(eventTime, hwnd != 0);
         };
         // Уведомления и снятие подписки должны выполняться на одном потоке с очередью сообщений.
         if (process != 0 && (nativeMessageLoop || SynchronizationContext.Current is DispatcherSynchronizationContext))
@@ -80,6 +75,17 @@ internal sealed class FieldFocusWatch : IDisposable
     internal void NoteClick() => _interveningInput = true;
     internal void NoteMovement(uint tick) => Volatile.Write(ref _lastMovement, tick);
     private bool IsMovement(uint? tick) => tick.HasValue && tick.Value == Volatile.Read(ref _lastMovement);
+
+    internal void ObserveFocusChange(uint eventTime, bool knownWindow)
+    {
+        if (!_changed) _firstFocusEventTime = eventTime;
+        // Время callback может отставать от события, если занят диспетчер.
+        var input = _lastInput();
+        if (!knownWindow || input != (_releaseInput ?? _initialInput) && _pointer?.IsMovement(input) != true ||
+            unchecked(eventTime - _firstFocusEventTime) > TransientMs)
+            _ambiguous = true;
+        _changed = true;
+    }
 
     internal void CheckHeldInput()
     {
@@ -117,12 +123,15 @@ internal sealed class FieldFocusWatch : IDisposable
         if (Math.Abs((long)unchecked((int)(input - releaseTick))) > 20) _ambiguous = true;
     }
 
-    internal bool CanResume(DictationField initial, bool waiting = false) =>
+    private bool CanKeepSample(DictationField initial, bool waiting) =>
         (!_awaySince.HasValue || waiting && unchecked((uint)Environment.TickCount - _awaySince.Value) <= TransientMs) &&
-        Available && !_ambiguous && _releaseInput.HasValue && _releaseInput == _lastInput() &&
+        Available && !_ambiguous &&
         initial.Access == FieldAccess.Writable && initial.Focus != 0 && initial.ObservedAt > 0 &&
         initial.ProviderProcess != 0 && initial.RuntimeId is { Length: > 0 } &&
-        (!_changed || _firstFocusChange > initial.ObservedAt);
+        initial.FocusSampleTick is { } sample && (!_changed || unchecked((int)(_firstFocusEventTime - sample)) > 0);
+
+    internal bool CanResume(DictationField initial, bool waiting = false) =>
+        _releaseInput.HasValue && _releaseInput == _lastInput() && CanKeepSample(initial, waiting);
 
     internal void HandOffToRecording() =>
         Volatile.Write(ref _handoffTick, unchecked((uint)Environment.TickCount));
@@ -141,7 +150,8 @@ internal sealed class FieldFocusWatch : IDisposable
         // Ответ UIA и событие фокуса могут попасть в очередь почти одновременно.
         // Сначала даём потоку обработать уже ожидающие уведомления Windows.
         await Dispatcher.Yield(DispatcherPriority.Background);
-        return !Invalidated(field, delayed);
+        if (!Invalidated(field, delayed)) return true;
+        return _lastInput() == _initialInput && CanKeepSample(field, waiting: true);
     }
 
     public void Dispose()
