@@ -236,10 +236,13 @@ internal sealed class GigaAmV4Inference : IDisposable
             : string.Empty;
         if (contextualTerms && includeFormatting)
         {
-            var replace = SpokenGameEnding.CandidateLength(raw, formatted);
-            if (replace > 0 && SpokenGameEnding.Confirmed(encoded.First().GetTensorDataAsSpan<float>(),
-                    encoded.Last().GetTensorDataAsSpan<long>()[0], samples.Span))
-                raw = string.Concat(raw.AsSpan(0, raw.Length - replace), "GTA пять");
+            var candidate = SpokenGameEnding.FindCandidate(raw, formatted);
+            if (candidate.Length > 0 && SpokenGameEnding.Confirmed(encoded.First().GetTensorDataAsSpan<float>(),
+                    encoded.Last().GetTensorDataAsSpan<long>()[0], samples.Span, candidate.CheckEarlierWindow))
+            {
+                raw = string.Concat(raw.AsSpan(0, raw.Length - candidate.Length), candidate.Replacement);
+                formatted = candidate.CorrectFormatted(formatted);
+            }
         }
         return (raw, formatted);
     }

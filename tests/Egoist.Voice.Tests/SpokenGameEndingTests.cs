@@ -21,7 +21,38 @@ public sealed class SpokenGameEndingTests
     [InlineData("форза и гта пять", "Forza и GTA 5.", 0)]
     public void Only_consider_ambiguous_game_endings(string raw, string formatted, int length)
     {
-        Assert.Equal(length, SpokenGameEnding.CandidateLength(raw, formatted));
+        var candidate = SpokenGameEnding.FindCandidate(raw, formatted);
+        Assert.Equal(length, candidate.Length);
+        Assert.False(candidate.CheckEarlierWindow);
+        Assert.Same(formatted, candidate.CorrectFormatted(formatted));
+    }
+
+    [Theory]
+    [InlineData("включи форзу и гт пять", "Включи Forza и гадь.", "включи форзу и GTA пять", "Включи Forza и GTA 5.")]
+    [InlineData("люблю майнкрафт и гт пять", "Люблю Minecraft и где-то 5!", "люблю майнкрафт и GTA пять", "Люблю Minecraft и GTA 5!")]
+    [InlineData("играю в роблокс иг пять", "Играю в Roblox иг это опять?", "играю в роблокс и GTA пять", "Играю в Roblox и GTA 5?")]
+    public void Recover_decoder_disagreements_after_game_titles(string raw, string formatted, string expectedRaw,
+        string expectedFormatted)
+    {
+        var candidate = SpokenGameEnding.FindCandidate(raw, formatted);
+        Assert.True(candidate.CheckEarlierWindow);
+        Assert.Equal(expectedRaw, string.Concat(raw.AsSpan(0, raw.Length - candidate.Length), candidate.Replacement));
+        Assert.Equal(expectedFormatted, candidate.CorrectFormatted(formatted));
+    }
+
+    [Theory]
+    [InlineData("форза и гт пять", "Forza и GT 5.")]
+    [InlineData("форза и гт пять", "Четыре и где-то 5.")]
+    [InlineData("четыре и гт пять", "Forza и гадь.")]
+    [InlineData("форза и где то пять", "Forza и где-то 5.")]
+    [InlineData("форза и пять", "Forza и гадь.")]
+    [InlineData("форза и опять", "Forza иг это опять.")]
+    [InlineData("форза иг пять", "Forza и опять.")]
+    [InlineData("путь / форза и гт пять", "Forza и гадь.")]
+    [InlineData("форза и гт пять", "Путь / Forza и где-то 5.")]
+    public void Reject_unrelated_disagreements_and_codes(string raw, string formatted)
+    {
+        Assert.Equal(0, SpokenGameEnding.FindCandidate(raw, formatted).Length);
     }
 
     [Fact]
@@ -44,6 +75,20 @@ public sealed class SpokenGameEndingTests
     }
 
     [Fact]
+    public void Check_an_earlier_window_only_for_decoder_disagreements()
+    {
+        const int frames = 60, width = 320;
+        var tensor = new float[2 * frames * width];
+        int earlier = (2 * frames - 28) * width + 55;
+        tensor[earlier] = -3;
+        Assert.False(SpokenGameEnding.Confirmed(tensor, frames, checkEarlierWindow: true));
+        tensor[earlier] = -5;
+        Assert.False(SpokenGameEnding.Confirmed(tensor, frames));
+        Assert.True(SpokenGameEnding.Confirmed(tensor, frames, checkEarlierWindow: true));
+        Assert.False(SpokenGameEnding.Confirmed(new float[29 * 640], 29, checkEarlierWindow: true));
+    }
+
+    [Fact]
     public void Align_only_a_steady_noise_tail_after_voice()
     {
         var samples = new float[640 * 24];
@@ -63,7 +108,9 @@ public sealed class SpokenGameEndingTests
     [InlineData("Завтра играю в GTA 5.", 0)]
     public void Check_explicit_game_name_against_audio_only_if_the_rest_matches(string other, int expected)
     {
-        Assert.Equal(expected, SpokenGameEnding.CandidateLength("вчера играл в гт пять", other));
+        var candidate = SpokenGameEnding.FindCandidate("вчера играл в гт пять", other);
+        Assert.Equal(expected, candidate.Length);
+        Assert.False(candidate.CheckEarlierWindow);
     }
 
     [Theory]

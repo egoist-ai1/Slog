@@ -8,7 +8,23 @@ internal static class SpokenGameEnding
     private const int Width = 320;
     private const int Lookback = 26;
     private const int FinalFrames = 8;
+    private const int EarlierWindowShift = 4;
+    private const float ConfirmationThreshold = 0.60f;
+    private const string CodeCharacters = "/\\`[]";
+    private const string Replacement = "GTA пять";
     private const string EncoderSha256 = "4cc7dd3e2a5f1503239df920976d419287f67df87f1849fff0c34ce4b3d58e20";
+
+    internal readonly record struct Candidate(int Length, string Replacement, int FormattedSuffixLength = 0)
+    {
+        internal bool CheckEarlierWindow => FormattedSuffixLength > 0;
+
+        internal string CorrectFormatted(string formatted)
+        {
+            if (FormattedSuffixLength == 0) return formatted;
+            var end = formatted.AsSpan().TrimEnd(".!?").Length;
+            return string.Concat(formatted.AsSpan(0, end - FormattedSuffixLength), " и GTA 5", formatted.AsSpan(end));
+        }
+    }
 
     private static readonly string[] Titles =
     [
@@ -22,7 +38,7 @@ internal static class SpokenGameEnding
     {
         const string shortTitle = "гт пять";
         if (!raw.EndsWith(" " + shortTitle, StringComparison.Ordinal) ||
-            raw.AsSpan().IndexOfAny("/\\`[]") >= 0) return false;
+            raw.AsSpan().IndexOfAny(CodeCharacters) >= 0) return false;
         var prefix = raw.AsSpan(0, raw.Length - shortTitle.Length);
         var other = formatted.AsSpan().TrimEnd(".!?");
         if (!other.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
@@ -31,28 +47,67 @@ internal static class SpokenGameEnding
                title.Equals("ГТА 5", StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static int CandidateLength(string raw, string formatted)
+    internal static Candidate FindCandidate(string raw, string formatted)
     {
-        if (!raw.EndsWith("пять", StringComparison.Ordinal) || formatted.Length < 4) return 0;
-        if (HasExplicitTitle(raw, formatted)) return "гт пять".Length;
+        if (!raw.EndsWith("пять", StringComparison.Ordinal) || formatted.Length < 4) return default;
+        if (HasExplicitTitle(raw, formatted)) return new("гт пять".Length, Replacement);
         var tail = formatted.AsSpan().TrimEnd(".!?");
         if (!tail.EndsWith(" и 5", StringComparison.OrdinalIgnoreCase) &&
             !tail.EndsWith(" и пять", StringComparison.OrdinalIgnoreCase) &&
             !tail.EndsWith(" и GTA 5", StringComparison.OrdinalIgnoreCase) &&
-            !tail.EndsWith(" и ГТА 5", StringComparison.OrdinalIgnoreCase)) return 0;
+            !tail.EndsWith(" и ГТА 5", StringComparison.OrdinalIgnoreCase))
+            return FindDisagreement(raw, tail);
 
         int replace = raw.EndsWith(" и пять", StringComparison.Ordinal) ? "пять".Length :
             raw.EndsWith(" и опять", StringComparison.Ordinal) && tail.EndsWith(" и 5", StringComparison.OrdinalIgnoreCase)
                 ? "опять".Length :
             raw.EndsWith(" и гт пять", StringComparison.Ordinal) ? "гт пять".Length : 0;
-        if (replace == 0 || raw.AsSpan().IndexOfAny("/\\`[]") >= 0) return 0;
+        if (replace == 0 || raw.AsSpan().IndexOfAny(CodeCharacters) >= 0) return default;
         var before = raw.AsSpan(0, raw.Length - replace - " и ".Length);
+        return EndsWithGameTitle(before) ? new(replace, Replacement) : default;
+    }
+
+    private static Candidate FindDisagreement(ReadOnlySpan<char> raw, ReadOnlySpan<char> formatted)
+    {
+        const string shortTitle = " и гт пять";
+        const string fusedConjunction = " иг пять";
+        string formattedSuffix;
+        string rawSuffix;
+        Candidate candidate;
+
+        if (raw.EndsWith(shortTitle, StringComparison.Ordinal))
+        {
+            const string collapsed = " и гадь";
+            const string approximate = " и где-то 5";
+            formattedSuffix = formatted.EndsWith(collapsed, StringComparison.OrdinalIgnoreCase) ? collapsed :
+                formatted.EndsWith(approximate, StringComparison.OrdinalIgnoreCase) ? approximate : string.Empty;
+            rawSuffix = shortTitle;
+            candidate = new("гт пять".Length, Replacement, formattedSuffix.Length);
+        }
+        else if (raw.EndsWith(fusedConjunction, StringComparison.Ordinal))
+        {
+            const string repeated = " иг это опять";
+            formattedSuffix = formatted.EndsWith(repeated, StringComparison.OrdinalIgnoreCase) ? repeated : string.Empty;
+            rawSuffix = fusedConjunction;
+            candidate = new("иг пять".Length, "и " + Replacement, formattedSuffix.Length);
+        }
+        else return default;
+
+        if (formattedSuffix.Length == 0 || raw.IndexOfAny(CodeCharacters) >= 0 ||
+            formatted.IndexOfAny(CodeCharacters) >= 0) return default;
+
+        return EndsWithGameTitle(raw[..^rawSuffix.Length]) &&
+               EndsWithGameTitle(formatted[..^formattedSuffix.Length]) ? candidate : default;
+    }
+
+    private static bool EndsWithGameTitle(ReadOnlySpan<char> before)
+    {
         foreach (var title in Titles)
         {
             if (before.EndsWith(title, StringComparison.OrdinalIgnoreCase) &&
-                (before.Length == title.Length || before[^(title.Length + 1)] == ' ')) return replace;
+                (before.Length == title.Length || before[^(title.Length + 1)] == ' ')) return true;
         }
-        return 0;
+        return false;
     }
 
     // Sparse linear classifier over the existing [head, 1, frame, channel] tensor.
@@ -98,7 +153,8 @@ internal static class SpokenGameEnding
         return 0;
     }
 
-    internal static bool Confirmed(ReadOnlySpan<float> projected, long frames, ReadOnlySpan<float> samples = default)
+    internal static bool Confirmed(ReadOnlySpan<float> projected, long frames, ReadOnlySpan<float> samples = default,
+        bool checkEarlierWindow = false)
     {
         if (GigaAmV4Models.Encoder.Sha256 != EncoderSha256 ||
             frames < Lookback || frames > int.MaxValue / (2 * Width) ||
@@ -106,10 +162,24 @@ internal static class SpokenGameEnding
 
         int shift = NoiseTailOffset(samples);
         if (frames < Lookback + shift) return false;
+        float score = Score(projected, (int)frames, shift);
+        if (!float.IsFinite(score)) return false;
+        if (score >= ConfirmationThreshold) return true;
+
+        // A lengthened «пять» can move evidence for the letters outside the
+        // usual window. Check 160 ms earlier for the decoder disagreements.
+        shift += EarlierWindowShift;
+        if (!checkEarlierWindow || frames < Lookback + shift) return false;
+        score = Score(projected, (int)frames, shift);
+        return float.IsFinite(score) && score >= ConfirmationThreshold;
+    }
+
+    private static float Score(ReadOnlySpan<float> projected, int frames, int shift)
+    {
         float score = -0.134467f;
         foreach (var feature in Features)
         {
-            int offset = ((feature.Channel / Width + 1) * (int)frames - Lookback - shift) * Width +
+            int offset = ((feature.Channel / Width + 1) * frames - Lookback - shift) * Width +
                          feature.Channel % Width;
             float extremum = projected[offset];
             for (int frame = 1; frame < Lookback - FinalFrames; frame++)
@@ -119,8 +189,6 @@ internal static class SpokenGameEnding
             }
             score += feature.Weight * extremum;
         }
-        // Leave a margin above the ambiguous range. Prefer a missed title to
-        // inventing a game when the speaker actually said «и пять».
-        return float.IsFinite(score) && score >= 0.60f;
+        return score;
     }
 }
