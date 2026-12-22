@@ -8,6 +8,7 @@
         Background="{DynamicResource AppBackgroundBrush}"
         Foreground="{DynamicResource AppTextPrimaryBrush}"
         FontFamily="{StaticResource UiFont}"
+        FontSize="14" TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         KeyDown="Window_OnKeyDown">
     <shell:WindowChrome.WindowChrome>
@@ -17,24 +18,25 @@
 
     <Window.Resources>
         <!-- Образцы тем для плиток «Внешний вид»: фиксированы, не зависят от текущей темы -->
-        <SolidColorBrush x:Key="ThemePreviewDarkBack" Color="#08080A" />
-        <SolidColorBrush x:Key="ThemePreviewDarkLine" Color="#2A2A30" />
-        <SolidColorBrush x:Key="ThemePreviewDarkAccent" Color="#A8FF00" />
-        <SolidColorBrush x:Key="ThemePreviewLightBack" Color="#F6F6F8" />
-        <SolidColorBrush x:Key="ThemePreviewLightLine" Color="#D7D7DD" />
-        <SolidColorBrush x:Key="ThemePreviewLightAccent" Color="#4A8200" />
+        <SolidColorBrush x:Key="ThemePreviewDarkBack" Color="#141416" />
+        <SolidColorBrush x:Key="ThemePreviewDarkLine" Color="#323235" />
+        <SolidColorBrush x:Key="ThemePreviewDarkAccent" Color="#D7FF3C" />
+        <SolidColorBrush x:Key="ThemePreviewLightBack" Color="#F5F4F0" />
+        <SolidColorBrush x:Key="ThemePreviewLightLine" Color="#DCDAD4" />
+        <SolidColorBrush x:Key="ThemePreviewLightAccent" Color="#3E7000" />
         <Style TargetType="TextBlock">
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style x:Key="SectionTitle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="16" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+            <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
         </Style>
         <Style x:Key="Hint" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource AppTextMutedBrush}" />
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="LineHeight" Value="17" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="LineHeight" Value="18" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style x:Key="Card" TargetType="Border">
@@ -42,8 +44,18 @@
             <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="12" />
-            <Setter Property="Padding" Value="16" />
+            <Setter Property="Padding" Value="20,16" />
             <Setter Property="Margin" Value="0,0,0,12" />
+        </Style>
+        <Style x:Key="SettingsFocusVisual">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border Margin="2" CornerRadius="6" BorderThickness="1"
+                                BorderBrush="{DynamicResource AppTextPrimaryBrush}" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style TargetType="Button">
             <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
@@ -89,9 +101,9 @@
             <Setter Property="Margin" Value="8,0,0,0" />
         </Style>
         <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource AppAccentTextBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+            <Setter Property="Background" Value="{DynamicResource AppTextPrimaryBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AppBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppTextPrimaryBrush}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="MinWidth" Value="144" />
             <Setter Property="Template">
@@ -112,7 +124,7 @@
                                 <Setter TargetName="PrimaryShell" Property="Opacity" Value="0.76" />
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="PrimaryShell" Property="BorderBrush" Value="{DynamicResource AppTextPrimaryBrush}" />
+                                <Setter TargetName="PrimaryShell" Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
                                 <Setter TargetName="PrimaryShell" Property="BorderThickness" Value="2" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
@@ -539,18 +551,17 @@
             </Setter>
         </Style>
         <Style TargetType="TabItem">
-            <Setter Property="Foreground" Value="{DynamicResource AppTextMutedBrush}" />
-            <Setter Property="FontSize" Value="13.5" />
-            <Setter Property="Padding" Value="14,11" />
-            <Setter Property="Width" Value="168" />
-            <Setter Property="MinHeight" Value="42" />
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="Width" Value="152" />
+            <Setter Property="MinHeight" Value="36" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource SettingsFocusVisual}" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="Tab" Background="Transparent" BorderBrush="Transparent"
-                                BorderThickness="3,0,0,0" Padding="{TemplateBinding Padding}"
-                                Margin="0,2,14,2" CornerRadius="0,8,8,0">
+                        <Border x:Name="Tab" Background="Transparent" Padding="{TemplateBinding Padding}"
+                                TextElement.Foreground="{DynamicResource AppTextMutedBrush}"
+                                Margin="0,0,0,4" CornerRadius="6">
                             <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -560,12 +571,8 @@
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="Tab" Property="TextElement.Foreground" Value="{DynamicResource AppSelectionTextBrush}" />
-                                <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
                                 <Setter TargetName="Tab" Property="Background" Value="{DynamicResource AppSelectionBrush}" />
                                 <Setter TargetName="Tab" Property="TextElement.FontWeight" Value="SemiBold" />
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Tab" Property="Background" Value="{DynamicResource AppSubtleFocusBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -598,8 +605,12 @@
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0" Background="{DynamicResource AppTitleBarBrush}" MouseLeftButtonDown="TitleBar_OnMouseLeftButtonDown">
-            <TextBlock Text="СЛОГ" Margin="14,0" VerticalAlignment="Center"
-                       FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppIconBrush}" />
+            <StackPanel Margin="14,0" Orientation="Horizontal" VerticalAlignment="Center">
+                <Image Source="assets/EgoistVoice.png" Width="16" Height="16" Margin="0,0,8,0"
+                       RenderOptions.BitmapScalingMode="HighQuality" />
+                <TextBlock Text="Слог" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{DynamicResource AppIconBrush}" />
+            </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Content="&#xE921;" Style="{StaticResource TitleBarButton}"
                         Click="MinimizeButton_OnClick" ToolTip="Свернуть"
@@ -624,31 +635,42 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal">
-                    <Image Source="assets/EgoistVoice.png" Width="48" Height="48" Margin="0,0,14,0" VerticalAlignment="Center"
-                           RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Слог" />
-                    <StackPanel>
-                    <TextBlock Text="Центр управления" FontSize="28" FontWeight="SemiBold" />
-                    <TextBlock Text="Диктовка, микрофон, словарь и внешний вид — в одном окне."
-                               Style="{StaticResource Hint}" Margin="0,4,0,0" />
-                    </StackPanel>
-                </StackPanel>
+                <TextBlock Text="Настройки" FontSize="28" FontWeight="SemiBold"
+                           AutomationProperties.HeadingLevel="Level1" VerticalAlignment="Center" />
                 <Border Grid.Column="1" Background="{DynamicResource AppSurfaceBrush}"
-                        BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
-                        CornerRadius="10" Padding="12,8" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                        <Ellipse x:Name="VoiceStatusDot" Width="8" Height="8" Margin="0,0,8,0"
+                        CornerRadius="16" Padding="12,6" MaxWidth="296" VerticalAlignment="Center">
+                    <DockPanel>
+                        <Ellipse x:Name="VoiceStatusDot" Width="6" Height="6" Margin="0,0,8,0"
                                  Fill="{DynamicResource AppSuccessBrush}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="VoiceStatusText" Text="Готово к диктовке" FontSize="12.5"
+                        <TextBlock x:Name="VoiceStatusText" Text="Готово к диктовке" FontSize="13"
                                    FontWeight="SemiBold" VerticalAlignment="Center"
                                    AutomationProperties.LiveSetting="Polite" />
-                    </StackPanel>
+                    </DockPanel>
                 </Border>
             </Grid>
 
             <TabControl x:Name="SettingsTabs" Grid.Row="1" TabStripPlacement="Left"
                         Background="Transparent" BorderThickness="0" Padding="0"
                         SelectionChanged="SettingsTabs_OnSelectionChanged">
+                <TabControl.Template>
+                    <ControlTemplate TargetType="TabControl">
+                        <Grid KeyboardNavigation.TabNavigation="Local">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Background="{DynamicResource AppSurfaceBrush}" CornerRadius="12"
+                                    Padding="8,8,8,4" VerticalAlignment="Top">
+                                <TabPanel x:Name="HeaderPanel" IsItemsHost="True"
+                                          KeyboardNavigation.TabIndex="0"
+                                          KeyboardNavigation.DirectionalNavigation="Cycle" />
+                            </Border>
+                            <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Column="1"
+                                              ContentSource="SelectedContent" KeyboardNavigation.TabIndex="1"
+                                              SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                        </Grid>
+                    </ControlTemplate>
+                </TabControl.Template>
                 <TabItem x:Name="GeneralTab" Header="Главная">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <Border Padding="18,2,4,0">
@@ -1139,7 +1161,7 @@
                                                 <Setter Property="Padding" Value="8" />
                                                 <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
                                                 <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
-                                                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                                <Setter Property="FocusVisualStyle" Value="{StaticResource SettingsFocusVisual}" />
                                                 <Setter Property="Template">
                                                     <Setter.Value>
                                                         <ControlTemplate TargetType="ListBoxItem">
@@ -1153,14 +1175,8 @@
                                                                     <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AppBorderStrongBrush}" />
                                                                 </Trigger>
                                                                 <Trigger Property="IsSelected" Value="True">
-                                                                    <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
-                                                                    <Setter TargetName="Tile" Property="BorderThickness" Value="2" />
-                                                                    <Setter TargetName="Tile" Property="Padding" Value="7" />
                                                                     <Setter TargetName="Tile" Property="Background" Value="{DynamicResource AppSelectionBrush}" />
                                                                     <Setter TargetName="Tile" Property="TextElement.Foreground" Value="{DynamicResource AppSelectionTextBrush}" />
-                                                                </Trigger>
-                                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                                                    <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AppTextPrimaryBrush}" />
                                                                 </Trigger>
                                                             </ControlTemplate.Triggers>
                                                         </ControlTemplate>
@@ -1299,8 +1315,8 @@
                                                             CornerRadius="10" Padding="12" Margin="0,0,0,8">
                                                         <Grid>
                                                             <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="*" MinWidth="160" />
-                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="2*" />
                                                             </Grid.ColumnDefinitions>
                                                             <StackPanel Margin="0,0,8,0" VerticalAlignment="Center">
                                                                 <TextBlock Text="{Binding TimeLabel}" FontSize="14"
@@ -1317,29 +1333,29 @@
                                                                     </TextBlock.Style>
                                                                 </TextBlock>
                                                             </StackPanel>
-                                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <WrapPanel Grid.Column="1" VerticalAlignment="Center">
                                                                 <Button Content="Скопировать" Tag="{Binding Id}"
-                                                                        Style="{StaticResource CompactButton}"
+                                                                        Style="{StaticResource CompactButton}" Margin="0,2,8,2"
                                                                         Click="HistoryQuickCopyButton_OnClick"
                                                                         ToolTip="Быстро транскрибировать запись и скопировать текст в буфер обмена"
                                                                         AutomationProperties.Name="Быстро транскрибировать запись и скопировать текст в буфер" />
                                                                 <Button Content="Получить текст" Tag="{Binding Id}"
-                                                                        Style="{StaticResource CompactButton}"
+                                                                        Style="{StaticResource CompactButton}" Margin="0,2,8,2"
                                                                         Click="HistoryTranscribeButton_OnClick"
                                                                         ToolTip="Распознать запись заново и открыть текст в редакторе"
                                                                         AutomationProperties.Name="Повторно распознать запись и открыть текст" />
                                                                 <Button Content="{Binding PlayLabel}" MinWidth="112"
-                                                                        Tag="{Binding Id}" Style="{StaticResource CompactButton}"
+                                                                        Tag="{Binding Id}" Style="{StaticResource CompactButton}" Margin="0,2,8,2"
                                                                         Click="HistoryPlayButton_OnClick"
                                                                         AutomationProperties.Name="{Binding PlayAutomationName}" />
                                                                 <Button Content="&#xE74D;" Tag="{Binding Id}"
-                                                                        Style="{StaticResource DangerButton}"
+                                                                        Style="{StaticResource DangerButton}" Margin="0,2,0,2"
                                                                         FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                                                         MinWidth="36" Width="36" Padding="0,6"
                                                                         Click="HistoryDeleteButton_OnClick"
                                                                         ToolTip="Удалить запись"
                                                                         AutomationProperties.Name="Удалить запись" />
-                                                            </StackPanel>
+                                                            </WrapPanel>
                                                         </Grid>
                                                     </Border>
                                                 </DataTemplate>

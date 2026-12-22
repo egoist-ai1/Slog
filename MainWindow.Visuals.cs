@@ -586,9 +586,9 @@ public partial class MainWindow
                 ? System.Windows.SystemColors.HighlightTextBrush : System.Windows.SystemColors.WindowTextBrush);
             SetStroke(CheckIcon, System.Windows.SystemColors.WindowTextBrush);
             ClipboardIcon.Foreground = System.Windows.SystemColors.WindowTextBrush;
-            SpinnerIcon.Opacity = 1;
-            DownloadIcon.Foreground = System.Windows.SystemColors.HighlightBrush;
-            SetStroke(ErrorIcon, System.Windows.SystemColors.HighlightBrush);
+            SpinnerOrbit.Stroke = System.Windows.SystemColors.WindowTextBrush;
+            DownloadIcon.Foreground = System.Windows.SystemColors.WindowTextBrush;
+            SetStroke(ErrorIcon, System.Windows.SystemColors.WindowTextBrush);
             DownloadProgress.Foreground = System.Windows.SystemColors.HighlightBrush;
             DownloadProgress.Background = System.Windows.SystemColors.ControlBrush;
             StateLabel.Foreground = System.Windows.SystemColors.WindowTextBrush;
@@ -609,6 +609,7 @@ public partial class MainWindow
             CloseButton.Foreground = CapsuleMutedBrush;
             SetStroke(CheckIcon, AccentBrush);
             ClipboardIcon.Foreground = PrimaryTextBrush;
+            SpinnerOrbit.Stroke = AccentBrush;
             DownloadIcon.Foreground = AccentBrush;
             SetStroke(ErrorIcon, ErrorBrush);
             DownloadProgress.Foreground = AccentBrush;

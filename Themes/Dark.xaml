@@ -1,28 +1,28 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#08080A" />
-    <SolidColorBrush x:Key="AppTitleBarBrush" Color="#0B0B0E" />
-    <SolidColorBrush x:Key="AppSurfaceBrush" Color="#101014" />
-    <SolidColorBrush x:Key="AppSurfaceRaisedBrush" Color="#17171C" />
-    <SolidColorBrush x:Key="AppBorderBrush" Color="#2A2A30" />
-    <SolidColorBrush x:Key="AppBorderStrongBrush" Color="#34343C" />
-    <SolidColorBrush x:Key="AppTextPrimaryBrush" Color="#F7F7F8" />
-    <SolidColorBrush x:Key="AppTextMutedBrush" Color="#A3A3AA" />
+    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#141416" />
+    <SolidColorBrush x:Key="AppTitleBarBrush" Color="#141416" />
+    <SolidColorBrush x:Key="AppSurfaceBrush" Color="#1C1C1F" />
+    <SolidColorBrush x:Key="AppSurfaceRaisedBrush" Color="#26262A" />
+    <SolidColorBrush x:Key="AppBorderBrush" Color="#323235" />
+    <SolidColorBrush x:Key="AppBorderStrongBrush" Color="#55555A" />
+    <SolidColorBrush x:Key="AppTextPrimaryBrush" Color="#F5F5F2" />
+    <SolidColorBrush x:Key="AppTextMutedBrush" Color="#B5B3AD" />
     <SolidColorBrush x:Key="AppTextDisabledBrush" Color="#707078" />
     <SolidColorBrush x:Key="AppControlBrush" Color="#202026" />
-    <SolidColorBrush x:Key="AppControlHoverBrush" Color="#1D2809" />
-    <SolidColorBrush x:Key="AppControlPressedBrush" Color="#2A3A0B" />
-    <SolidColorBrush x:Key="AppSubtleFocusBrush" Color="#141B08" />
-    <SolidColorBrush x:Key="AppAccentBrush" Color="#A8FF00" />
+    <SolidColorBrush x:Key="AppControlHoverBrush" Color="#323235" />
+    <SolidColorBrush x:Key="AppControlPressedBrush" Color="#3B3B3E" />
+    <SolidColorBrush x:Key="AppSubtleFocusBrush" Color="#323235" />
+    <SolidColorBrush x:Key="AppAccentBrush" Color="#D7FF3C" />
     <SolidColorBrush x:Key="AppAccentTextBrush" Color="#0A0F00" />
     <SolidColorBrush x:Key="AppAccentBorderBrush" Color="#5C9400" />
-    <SolidColorBrush x:Key="AppSelectionBrush" Color="#2A3A0B" />
-    <SolidColorBrush x:Key="AppSelectionTextBrush" Color="#F7F7F8" />
-    <SolidColorBrush x:Key="AppSelectionIconBrush" Color="#A8FF00" />
-    <SolidColorBrush x:Key="AppMeterTrackBrush" Color="#25252A" />
+    <SolidColorBrush x:Key="AppSelectionBrush" Color="#3B3B3E" />
+    <SolidColorBrush x:Key="AppSelectionTextBrush" Color="#F5F5F2" />
+    <SolidColorBrush x:Key="AppSelectionIconBrush" Color="#D7FF3C" />
+    <SolidColorBrush x:Key="AppMeterTrackBrush" Color="#323235" />
     <SolidColorBrush x:Key="AppListBorderBrush" Color="#303038" />
     <SolidColorBrush x:Key="AppIconBrush" Color="#C8C8CE" />
-    <SolidColorBrush x:Key="AppSuccessBrush" Color="#A8FF00" />
+    <SolidColorBrush x:Key="AppSuccessBrush" Color="#D7FF3C" />
     <SolidColorBrush x:Key="AppWarningBrush" Color="#F59E0B" />
     <SolidColorBrush x:Key="AppDangerBrush" Color="#FF6672" />
 </ResourceDictionary>
