@@ -5,12 +5,15 @@ namespace Egoist.Voice.Core;
 /// <summary>One pass over the original text. A replacement never becomes another rule's input.</summary>
 internal sealed class SpellingIndex
 {
-    internal readonly record struct Entry(string Spoken, string Written);
+    internal readonly record struct Entry(string Spoken, string Written,
+        [property: System.Text.Json.Serialization.JsonIgnore] bool MatchCase = false);
     private readonly Dictionary<ulong, Entry[]> _buckets;
     private readonly int _prefix;
+    private readonly bool _protectInlineCode;
 
-    internal SpellingIndex(IEnumerable<Entry> entries)
+    internal SpellingIndex(IEnumerable<Entry> entries, bool protectInlineCode = false)
     {
+        _protectInlineCode = protectInlineCode;
         var forms = entries.Where(e => e.Spoken.Length > 0).ToArray();
         // OrdinalIgnoreCase folds supplementary letters as a pair, not as two chars.
         // Keep the original first-char index for personal dictionaries containing them.
@@ -36,15 +39,31 @@ internal sealed class SpellingIndex
         // for every token. In very long structured input leave uncertain keys untouched.
         var checkKey = text.AsSpan().IndexOfAny('[', '/', '\\') >= 0 ||
             (text.Contains(':') && text.AsSpan().IndexOfAny('"', '\'') >= 0);
+        // Spans can include whitespace, so the ordinary token boundary is insufficient.
+        var checkInlineCode = _protectInlineCode && text.Contains('`');
         if (checkKey && text.Length > 8192)
         {
-            if (!text.Contains('\n')) return text;
+            if (checkInlineCode || !text.Contains('\n')) return text;
             return string.Join('\n', text.Split('\n').Select(line => Apply(line, allow)));
         }
         StringBuilder? result = null;
         var copied = 0;
+        var codeDelimiterLength = 0;
         for (var i = 0; i <= text.Length - _prefix; i++)
         {
+            if (checkInlineCode)
+            {
+                if (text[i] == '`')
+                {
+                    var start = i;
+                    while (i + 1 < text.Length && text[i + 1] == '`') i++;
+                    var length = i - start + 1;
+                    if (codeDelimiterLength == 0) codeDelimiterLength = length;
+                    else if (length == codeDelimiterLength) codeDelimiterLength = 0;
+                    continue;
+                }
+                if (codeDelimiterLength != 0) continue;
+            }
             if (i > 0 && (char.IsLetterOrDigit(text[i - 1]) || text[i - 1] == '_')) continue;
             var rest = text.AsSpan(i);
             if (!_buckets.TryGetValue(Key(rest), out var entries)) continue;
@@ -58,7 +77,16 @@ internal sealed class SpellingIndex
                 if (!rest[..length].SequenceEqual(entry.Written))
                 {
                     result ??= new StringBuilder(text.Length + 16);
-                    result.Append(text, copied, i - copied).Append(entry.Written);
+                    result.Append(text, copied, i - copied);
+                    if (entry.MatchCase && char.IsUpper(rest[0]))
+                    {
+                        if (rest[..length].IndexOfAnyInRange('а', 'я') < 0 && !rest[..length].Contains('ё'))
+                            result.Append(entry.Written.ToUpperInvariant());
+                        else
+                            result.Append(char.ToUpperInvariant(entry.Written[0])).Append(entry.Written.AsSpan(1));
+                    }
+                    else
+                        result.Append(entry.Written);
                     copied = i + length;
                 }
                 i += length - 1;

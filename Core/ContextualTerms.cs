@@ -9,7 +9,7 @@ internal static class ContextualTerms
     static ContextualTerms()
     {
         var vocabulary = Vocabulary().ToArray();
-        Terms = new(vocabulary);
+        Terms = new(vocabulary.Concat(PopularTerms.Vocabulary()), protectInlineCode: true);
         ClusterNames = vocabulary.Where(e => e.Written == "Kubernetes").Select(e => e.Spoken).Distinct().ToArray();
     }
     private static readonly string[] PythonSignals =
@@ -41,6 +41,17 @@ internal static class ContextualTerms
     private static readonly string[] SplitQuerySignals = ["запрос в файле. "];
     private static readonly string[] GamingSignals = ["minecraft", "майнкрафт", "игров", "игры", "плагин для игры"];
     private static readonly string[] CargoWork = [" принимает груз", " разгружает судно", " переносит груз", " грузит контейнеры", " вышел на смену"];
+    private static readonly string[] VibeCodingSignals = ["вайб-кодинг", "вайб кодинг", "вайбкодинг"];
+    private static readonly string[] CursorControls = ["навед", "указател", "мыш", "перемести", "поставь", "на поле", "на строк"];
+    private static readonly string[] SteamSignals = ["эпик геймс", "epic games", "магазин игр", "библиотек", "игров", "купил игру", "купить игру"];
+    private static readonly string[] ZoomPrepositions = ["в "];
+    private static readonly string[] ZoomSignals = ["видеозвон", "созвон", "видеоконференц", "конференц"];
+    private static readonly string[] CameraControls = ["камер", "оптическ", "объектив", "увеличен", "приближен", "фокус"];
+    private static readonly string[] AiSignals = ["chatgpt", "чат джипити", "чат джипти", "дипсик", "deepseek", "нейросет", "anthropic", "антропик"];
+    private static readonly string[] CatControls = ["кошк", "котик", "котён", "котен", "питом", "порода", "по кличке"];
+    private static readonly string[] PingActions = ["проверь ", "замерь ", "измерь ", "какой ", "высокий ", "низкий "];
+    private static readonly string[] PingLocations = [" на сервере", " до сервера", " в игре"];
+    private static readonly string[] ApiSignals = ["git", "гитхаб", "эндпоинт", "токен", "запрос", "интеграц", "сервер", "rest", "документац"];
 
     // «Эмси» itself does not identify a protocol. The other head must independently
     // give MCP in the same compound, with the entire surrounding utterance intact.
@@ -141,8 +152,10 @@ internal static class ContextualTerms
         var shortMcp = entry.Spoken == "мсип";
         var mcpServer = entry.Spoken.StartsWith("мсип-сервер", StringComparison.Ordinal);
         var cluster = entry.Written is "Kubernetes" or "в Kubernetes";
+        var ambiguous = entry.Spoken is "пинк" or "клод кот" or "апи" ||
+                        entry.Written is "Cursor" or "Steam" or "Zoom";
         if (!shortSql && !shortMcp && !mcpServer && !cluster && entry.Written is not ("докер" or "логи подов" or "кластер") &&
-            entry.Written is not ("Docker" or "Python" or "Codex" or "Redis")) return true;
+            entry.Written is not ("Docker" or "Python" or "Codex" or "Redis") && !ambiguous) return true;
         if (entry.Spoken.StartsWith("пайт", StringComparison.Ordinal)) return true;
         // An IDE or a technical term elsewhere in this paragraph is not sufficient evidence.
         var start = index;
@@ -178,7 +191,13 @@ internal static class ContextualTerms
         return entry.Written switch
         {
             "Python" => Has(local, PythonSignals) && !Has(local, PythonAnimals),
-            "Codex" => Has(local, CodexSignals) && !Has(local, Legal),
+            "Codex" => (Has(local, CodexSignals) || Has(local, VibeCodingSignals)) && !Has(local, Legal),
+            "Cursor" => Has(local, VibeCodingSignals) && !Has(local, CursorControls),
+            "Steam" => Has(local, SteamSignals),
+            "Zoom" => EndsWithAny(left, ZoomPrepositions) && Has(local, ZoomSignals) && !Has(local, CameraControls),
+            "Claude Code" => Has(local, AiSignals) && !Has(local, CatControls),
+            "API" => Has(local, ApiSignals),
+            "пинг" => EndsWithAny(left, PingActions) && StartsWithAny(right, PingLocations),
             "Docker" => Has(local, DockerSignals) && !Has(local, Port),
             "докер" => left.EndsWith("в порту ", StringComparison.OrdinalIgnoreCase) &&
                        StartsWithAny(right, CargoWork),
