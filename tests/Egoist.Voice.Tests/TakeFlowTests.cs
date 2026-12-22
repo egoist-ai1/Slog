@@ -263,7 +263,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         });
 
     [Fact]
-    public Task Returning_to_the_same_virtual_field_during_recognition_requires_manual_paste() =>
+    public Task Returning_without_a_timestamped_origin_requires_manual_paste() =>
         dispatcher.RunAsync(async () =>
         {
             using var source = HiddenFieldWindow();
@@ -289,6 +289,45 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
             Assert.Equal(1, clipboard.Copies);
             Assert.Empty(insertion.Inserted);
         });
+
+    [Theory]
+    [InlineData("same", true)]
+    [InlineData("after-release", true)]
+    [InlineData("click", false)]
+    [InlineData("earlier-event", false)]
+    [InlineData("new-input", false)]
+    [InlineData("short-overlay", true)]
+    [InlineData("long-overlay", false)]
+    [InlineData("still-covered", false)]
+    [InlineData("unknown-child", false)]
+    [InlineData("password", false)]
+    public Task Only_a_passive_focus_notification_after_an_identified_field_allows_reconfirmation(
+        string scenario, bool expected) => dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        uint? input = 42;
+        using var watch = new FieldFocusWatch(pid, source.Handle, () => input);
+        var field = new DictationField(FieldAccess.Writable, source.Handle, [8, 3])
+            { ObservedAt = System.Diagnostics.Stopwatch.GetTimestamp(), ProviderProcess = pid };
+        if (scenario == "after-release") watch.NoteRelease(System.Diagnostics.Stopwatch.GetTimestamp());
+        if (scenario == "click") input++;
+        NotifyWinEvent(0x8005, source.Handle, -4, 0);
+        await WaitUntil(() => watch.Changed);
+        if (scenario is "short-overlay" or "long-overlay" or "still-covered")
+        {
+            watch.ObserveForeground(false, uint.MaxValue - 50);
+            if (scenario != "still-covered") watch.ObserveForeground(true, scenario == "short-overlay" ? 10u : 220u);
+        }
+        if (scenario == "earlier-event") field = field with { ObservedAt = System.Diagnostics.Stopwatch.GetTimestamp() };
+        if (scenario == "unknown-child") field = field with { Focus = 0 };
+        if (scenario == "password") field = field with { Access = FieldAccess.Sensitive };
+        if (scenario != "after-release") watch.NoteRelease(System.Diagnostics.Stopwatch.GetTimestamp());
+        if (scenario == "new-input") input++;
+        Assert.Equal(expected, watch.CanResume(field));
+        Assert.True(watch.Invalidated(field));
+        Assert.False(field.IsSameField(field with { ControlTypeId = 50004 }));
+    });
 
     [Fact]
     public Task Same_window_focus_event_invalidates_an_already_sampled_final_response() => dispatcher.RunAsync(async () =>
@@ -581,6 +620,28 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
             .Invoke(f.Window, [null, press]);
         Assert.Equal(original, f.Window.CurrentTargetWindow);
         await f.CancelAsync();
+    });
+
+    [Fact]
+    public Task Mouse_press_distinguishes_movement_and_release_from_an_intervening_action() => dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        uint? tick = 15;
+        using var watch = new FieldFocusWatch((uint)Environment.ProcessId, source.Handle, () => tick);
+        watch.CheckHeldInput();
+        watch.NoteMovement(42);
+        tick = 42;
+        watch.CheckHeldInput();
+        Assert.False(watch.InterveningInput);
+        tick = 101;
+        watch.CheckHeldInput();
+        Assert.True(watch.InterveningInput);
+        using var click = new FieldFocusWatch((uint)Environment.ProcessId, source.Handle, () => tick);
+        click.NoteClick();
+        click.NoteMovement(125);
+        click.CheckHeldInput();
+        Assert.True(click.InterveningInput);
+        await Task.CompletedTask;
     });
 
     [Fact]

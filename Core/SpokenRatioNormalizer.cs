@@ -12,13 +12,15 @@ internal static partial class SpokenRatioNormalizer
     private static partial Regex Candidate();
 
     [GeneratedRegex(@"\b(?:график(?:а|е|и|ом|у)?|расписани[еяию]|режим(?:а|е|ом|у)?|" +
-        @"смен[аыуе]|работа(?:ю|ем|ет|ют|ешь|ть|л|ла|ли)|круглосуточно|доступ(?:ен|на|но|ны)|поддержка)" +
+        @"смен[аыуе]|работа(?:ю|ем|ет|ют|ешь|ть|л|ла|ли)?|круглосуточно|доступ(?:ен|на|но|ны)|поддержка|" +
+        @"на связи|онлайн|дежурим|дежурство|посменно|открыт[аыо]?)" +
         HorizontalSpace + @"*[:–—-]?" + HorizontalSpace + @"*\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ScheduleContext();
 
     [GeneratedRegex(@"\A" + HorizontalSpace + @"+(?:м|см|мм|км|дюйм\p{L}*|пиксел\p{L}*|сантиметр\p{L}*|" +
-        @"миллиметр\p{L}*|метр\p{L}*|равно|умножить|разделить)\b",
+        @"миллиметр\p{L}*|метр\p{L}*|секунд\p{L}*|минут\p{L}*|час\p{L}*|дня|дней|недел\p{L}*|" +
+        @"сек|мин|мс|кг|грамм\p{L}*|литр\p{L}*|равно|умножить|разделить)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MeasurementOrMath();
 
@@ -29,15 +31,14 @@ internal static partial class SpokenRatioNormalizer
 
     internal static string Normalize(string text)
     {
-        if (!text.AsSpan().ContainsAnyInRange('0', '9')) return text;
+        if (text.Length < 3 || !text.AsSpan().ContainsAnyInRange('0', '9') ||
+            text.AsSpan().IndexOfAny("нНсСдДтТ-–—") < 0) return text;
 
         StringBuilder? output = null;
         var copied = 0;
         for (var match = Candidate().Match(text); match.Success; match = match.NextMatch())
         {
-            if (!DictationWordBoundary.IsStandalone(text, match.Index, match.Length, checkKey: false) ||
-                DictationWordBoundary.IsKeyOrSection(text, match.Index) ||
-                IsInPath(text, match.Index))
+            if (!DictationWordBoundary.IsStandalone(text, match.Index, match.Length))
                 continue;
 
             var left = match.Groups[1].ValueSpan;
@@ -72,18 +73,4 @@ internal static partial class SpokenRatioNormalizer
             after.Trim().TrimStart("»”\"').!?,;:…".AsSpan()).Trim().IsEmpty;
     }
 
-    private static bool IsInPath(string text, int start)
-    {
-        var prefix = text.AsSpan(0, start);
-        var slash = prefix.LastIndexOfAny('/', '\\');
-        if (slash > 0 && slash + 1 < prefix.Length && prefix[slash] == '/' &&
-            char.IsAsciiDigit(prefix[slash - 1]) && char.IsAsciiDigit(prefix[slash + 1]))
-        {
-            // Обычная дробь перед следующим выражением не начинает путь.
-            var tokenStart = slash - 1;
-            while (tokenStart > 0 && char.IsAsciiDigit(prefix[tokenStart - 1])) tokenStart--;
-            if (tokenStart == 0 || char.IsWhiteSpace(prefix[tokenStart - 1])) return false;
-        }
-        return DictationWordBoundary.IsInLiteralPath(text, start);
-    }
 }

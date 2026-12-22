@@ -49,6 +49,19 @@ internal static class DictationWordBoundary
     {
         var prefix = text.AsSpan(0, start);
         var slash = prefix.LastIndexOfAny('\\', '/');
+        // «24/7 и Discord» остаётся речью. Смотрим и раньше дроби, чтобы
+        // сохранить путь с пробелами вроде «C:\dir\раздел 24/7 название».
+        while (slash > 0 && slash + 1 < prefix.Length && prefix[slash] == '/' &&
+               char.IsAsciiDigit(prefix[slash - 1]) && char.IsAsciiDigit(prefix[slash + 1]))
+        {
+            int first = slash - 1, last = slash + 2;
+            while (first > 0 && char.IsAsciiDigit(prefix[first - 1])) first--;
+            while (last < prefix.Length && char.IsAsciiDigit(prefix[last])) last++;
+            if (first > 0 && !char.IsWhiteSpace(prefix[first - 1]) ||
+                last < prefix.Length && !char.IsWhiteSpace(prefix[last]) && prefix[last] is not ('.' or ',' or ';' or '!'))
+                break;
+            slash = prefix[..first].LastIndexOfAny('\\', '/');
+        }
         if (slash < 0) return false;
         // CI/CD is a common spoken term. A relative path such as docs/my file.txt
         // can also have just one slash, so do not exempt every single-slash token.

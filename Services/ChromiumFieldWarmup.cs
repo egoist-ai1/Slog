@@ -48,9 +48,12 @@ internal static class ChromiumFieldWarmup
         finally { Interlocked.Decrement(ref _active); }
     }
 
-    internal static bool IsChromiumHost(string process) =>
-        process.Equals("msedge", StringComparison.OrdinalIgnoreCase) ||
-        process.Equals("chrome", StringComparison.OrdinalIgnoreCase) ||
-        process.Equals("Codex", StringComparison.OrdinalIgnoreCase) ||
-        process.Equals("ChatGPT", StringComparison.OrdinalIgnoreCase);
+    private static readonly HashSet<string> Hosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "msedge", "chrome", "brave", "vivaldi", "opera",
+        "Codex", "ChatGPT", "Claude", "Code", "Cursor", "Windsurf",
+        "Discord", "Slack", "Obsidian"
+    };
+
+    internal static bool IsChromiumHost(string process) => Hosts.Contains(process);
 }

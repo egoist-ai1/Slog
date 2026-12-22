@@ -34,6 +34,10 @@ internal sealed class MouseButtonHoldState
 public sealed class MousePushToTalkService : IDisposable
 {
     private const int WhMouseLl = 14;
+    private const int WmMouseMove = 0x0200;
+    private const int WmLeftButtonDown = 0x0201;
+    private const int WmRightButtonDown = 0x0204;
+    private static readonly int MouseTimeOffset = Marshal.OffsetOf<MsllHookStruct>(nameof(MsllHookStruct.Time)).ToInt32();
     private const int WmXButtonDown = 0x020B;
     private const int WmMiddleButtonDown = 0x0207;
     private const int WmMiddleButtonUp = 0x0208;
@@ -67,6 +71,7 @@ public sealed class MousePushToTalkService : IDisposable
     private nint _hook;
     private uint _threadId;
     private nuint _watchdogTimerId;
+    private nuint _heldInputTimerId;
     private nuint _releaseTimerId;
     private readonly ButtonDebounce _debounce = new();
     private readonly PushToTalkEventTrace _trace = new();
@@ -184,6 +189,12 @@ public sealed class MousePushToTalkService : IDisposable
                 CheckHookHealth();
                 continue;
             }
+            if (message.Message == WmTimer && _heldInputTimerId != 0 && message.WParam == _heldInputTimerId)
+            {
+                if (_heldButtons.Any) _pressWatch?.CheckHeldInput();
+                if (_pressWatch?.InterveningInput != false) EndInputCheck();
+                continue;
+            }
             if (message.Message == WmTimer && _releaseTimerId != 0 && message.WParam == _releaseTimerId)
             {
                 OnReleaseTimer();
@@ -199,6 +210,7 @@ public sealed class MousePushToTalkService : IDisposable
             _watchdogTimerId = 0;
         }
         CancelReleaseTimer();
+        EndInputCheck();
         _pressWatch?.Dispose();
         _foreground?.Dispose();
         _foreground = null;
@@ -440,8 +452,16 @@ public sealed class MousePushToTalkService : IDisposable
         }
     }
 
+    private void EndInputCheck()
+    {
+        if (_heldInputTimerId == 0) return;
+        KillTimer(0, _heldInputTimerId);
+        _heldInputTimerId = 0;
+    }
+
     private void FinishRelease(PushToTalkEventArgs args)
     {
+        EndInputCheck();
         _pressWatch?.Dispose();
         _pressWatch = null;
         if (args.IsShortTap)
@@ -459,6 +479,12 @@ public sealed class MousePushToTalkService : IDisposable
             message is not (WmMiddleButtonDown or WmMiddleButtonUp or WmXButtonDown or WmXButtonUp))
         {
             Volatile.Write(ref _lastHookTick, Environment.TickCount64);
+            if (code >= 0 && !_disposed && _pressWatch is { } watch)
+            {
+                if (message is WmLeftButtonDown or WmRightButtonDown) watch.NoteClick();
+                else if (message == WmMouseMove && data != 0)
+                    watch.NoteMovement(unchecked((uint)Marshal.ReadInt32(data, MouseTimeOffset)));
+            }
             return CallNextHookEx(_hook, code, message, data);
         }
 
@@ -578,6 +604,9 @@ public sealed class MousePushToTalkService : IDisposable
                 uint child = 0;
                 if (target.Focus != 0) GameForegroundPolicy.GetWindowThreadProcessId(target.Focus, out child);
                 _pressWatch = new FieldFocusWatch(target.Process, target.Window, childProcess: child, nativeMessageLoop: true);
+                // Отпускание само заменяет метку последнего ввода. Проверяем только
+                // её во время удержания, без перехвата клавиатуры и без UIA-опроса.
+                _heldInputTimerId = SetTimer(0, 0, 80, 0);
                 Raise(Pressed, new PushToTalkEventArgs(timestamp, 0, target with { QueueWatch = _pressWatch }));
                 return true;
             case DebounceDownResult.Bounce:

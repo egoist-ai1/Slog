@@ -28,6 +28,10 @@ public sealed class SpokenRatioTests
     [InlineData("Умножь пять на два.", "Умножь 5 на 2.")]
     [InlineData("Поменяй пять на два.", "Поменяй 5 на 2.")]
     [InlineData("5-2", "5-2")]
+    [InlineData("Включи режим 5 на 2 секунды.", "Включи режим 5 на 2 секунды.")]
+    [InlineData("На связи 24 на 7.", "На связи 24/7.")]
+    [InlineData("Проверь `вариант 3 дробь 4 точно`.", "Проверь `вариант 3 дробь 4 точно`.")]
+    [InlineData("«График два на два» и `пять на два`.", "«График 2/2» и `пять на два`.")]
     [InlineData("24/7, 5/2, 2/2", "24/7, 5/2, 2/2")]
     [InlineData("График 5 — 2", "График 5/2")]
     [InlineData("График пять тире два", "График 5/2")]
@@ -67,6 +71,15 @@ public sealed class SpokenRatioTests
         var result = await service.TranscribeSamplesAsync(new float[16000], 16000, default);
         Assert.Equal(expected, App.CreateAsrEvalPostProcessor("verbatim").Process(result.Text));
     }
+
+    [Theory]
+    [InlineData("Поддержка доступна 24 на 7 и отвечает в дискорде.", "Поддержка доступна 24/7 и отвечает в Discord.")]
+    [InlineData("Работаем 5/2 и играем в роблокс.", "Работаем 5/2 и играем в Roblox.")]
+    [InlineData(@"C:\dir\24/7 и роблокс.txt", @"C:\dir\24/7 и роблокс.txt")]
+    [InlineData(@"C:\dir\раздел 24/7 роблокс каталог", @"C:\dir\раздел 24/7 роблокс каталог")]
+    [InlineData("Пример 24/7a и роблокс.", "Пример 24/7a и роблокс.")]
+    public void Fractions_do_not_hide_the_following_terms_or_expose_paths(string input, string expected) =>
+        Assert.Equal(expected, ContextualTerms.Apply(RussianNumberNormalizer.Normalize(input), false));
 
     private sealed class FakeRatioEngine(string raw, string formatted) : IRussianDualHeadEngine
     {

@@ -38,13 +38,19 @@ internal static class ContextualTerms
     private static readonly string[] DocumentSignals =
         ["файл", "документ", "отчёт", "отчет", "формат", "экспорт", "печат", "генерац", "конверт", "скан", "pdf"];
     private static readonly string[] DatabaseSignals = ["база данных ", "базы данных ", "базе данных ", "базу данных ", "базой данных ", "субд "];
-    private static readonly string[] SplitQuerySignals = ["запрос в файле. "];
+    private static readonly string[] SplitFileSignals = ["запрос в файле. "];
+    private static readonly string[] SplitQuerySignals = ["запрос. "];
+    private static readonly string[] DirectQuerySignals = ["запрос "];
+    private static readonly string[] DocumentFormats =
+        ["отчёт в ", "отчет в ", "документ в ", "файл в ", "сохрани в ", "в формате ", "экспорт в ", "экспортируй в "];
     private static readonly string[] GamingSignals = ["minecraft", "майнкрафт", "игров", "игры", "плагин для игры"];
     private static readonly string[] CargoWork = [" принимает груз", " разгружает судно", " переносит груз", " грузит контейнеры", " вышел на смену"];
     private static readonly string[] VibeCodingSignals = ["вайб-кодинг", "вайб кодинг", "вайбкодинг"];
     private static readonly string[] CursorControls = ["навед", "указател", "мыш", "перемести", "поставь", "на поле", "на строк"];
     private static readonly string[] SteamSignals = ["эпик геймс", "epic games", "магазин игр", "библиотек", "игров", "купил игру", "купить игру"];
-    private static readonly string[] ZoomPrepositions = ["в "];
+    private static readonly string[] InPreposition = ["в "];
+    private static readonly string[] MessagingSignals = ["дискорд", "discord", "мессенджер", "ссылк", "чат ", "видеозвон", "бота "];
+    private static readonly string[] PostalSignals = ["почт", "телеграф", "бланк", "бумажн", "срочн"];
     private static readonly string[] ZoomSignals = ["видеозвон", "созвон", "видеоконференц", "конференц"];
     private static readonly string[] CameraControls = ["камер", "оптическ", "объектив", "увеличен", "приближен", "фокус"];
     private static readonly string[] AiSignals = ["chatgpt", "чат джипити", "чат джипти", "дипсик", "deepseek", "нейросет", "anthropic", "антропик"];
@@ -83,6 +89,18 @@ internal static class ContextualTerms
         if (result is null) return composed;
         var candidate = result.Append(composed, copied, composed.Length - copied).ToString();
         return candidate.Equals(formatted, StringComparison.OrdinalIgnoreCase) ? candidate : composed;
+    }
+
+    internal static string ConfirmSteam(string raw, string formatted)
+    {
+        // «Простим» — обычный глагол. Разделяем только по второй гипотезе,
+        // если остальная фраза совпала целиком и разговор про игры.
+        var at = raw.IndexOf("простим", StringComparison.OrdinalIgnoreCase);
+        if (at < 0 || !DictationWordBoundary.IsStandalone(raw, at, 7) ||
+            !Has(Neighbourhood(raw, at), SteamSignals) || IsFenced(raw) || raw.Contains('`')) return raw;
+        var candidate = raw.Insert(at + 3, " ");
+        return candidate.AsSpan().Equals(formatted.AsSpan().TrimEnd(".!?"), StringComparison.OrdinalIgnoreCase)
+            ? candidate : raw;
     }
 
     internal static string ConfirmClusterObject(string raw, string formatted)
@@ -132,9 +150,9 @@ internal static class ContextualTerms
         // The punctuation head sometimes splits the name from its generic noun at the very end.
         if (structure && text.EndsWith("базу данных. PostgreSQL", StringComparison.OrdinalIgnoreCase))
             return text[..^". PostgreSQL".Length] + " PostgreSQL.";
-        const string splitQuery = "запрос в файле. SQL";
-        if (structure && text.EndsWith(splitQuery, StringComparison.OrdinalIgnoreCase) &&
-            DictationWordBoundary.IsStandalone(text, text.Length - splitQuery.Length, splitQuery.Length))
+        if (structure && text.EndsWith(". SQL", StringComparison.Ordinal) &&
+            (EndsWithAny(text.AsSpan(0, text.Length - 3), SplitFileSignals) ||
+             EndsWithAny(text.AsSpan(0, text.Length - 3), SplitQuerySignals)))
             return text[..^". SQL".Length] + " SQL.";
         return text;
     }
@@ -146,13 +164,18 @@ internal static class ContextualTerms
     {
         if (entry.Written.StartsWith("поды", StringComparison.Ordinal) || entry.Written == "подов")
             return AllowPods(text, index, entry);
+        if (entry.Written == "PDF")
+            return EndsWithAny(text.AsSpan(0, index), DocumentFormats) &&
+                !Has(Neighbourhood(text, index), ClusterNames) &&
+                !text.AsSpan(index).StartsWith("ПДФ", StringComparison.Ordinal);
         // postgres is also a command, account and database identifier.
         if (entry.Spoken == "postgres") return EndsWithAny(text.AsSpan(0, index), DatabaseSignals);
+        if (entry.Spoken == "яндекс музыки") return EndsWithAny(text.AsSpan(0, index), InPreposition);
         var shortSql = entry.Spoken is "эскью" or "эскю";
         var shortMcp = entry.Spoken == "мсип";
         var mcpServer = entry.Spoken.StartsWith("мсип-сервер", StringComparison.Ordinal);
         var cluster = entry.Written is "Kubernetes" or "в Kubernetes";
-        var ambiguous = entry.Spoken is "пинк" or "клод кот" or "апи" ||
+        var ambiguous = entry.Spoken is "пинк" or "клод кот" or "апи" or "телеграмме" ||
                         entry.Written is "Cursor" or "Steam" or "Zoom";
         if (!shortSql && !shortMcp && !mcpServer && !cluster && entry.Written is not ("докер" or "логи подов" or "кластер") &&
             entry.Written is not ("Docker" or "Python" or "Codex" or "Redis") && !ambiguous) return true;
@@ -168,7 +191,10 @@ internal static class ContextualTerms
         // Short names can stand for other things. Require the neighbouring noun, not
         // a matching word in an unrelated part of a long message.
         if (shortSql)
-            return EndsWithAny(left, QuerySignals) || EndsWithAny(text.AsSpan(0, index), SplitQuerySignals);
+            return EndsWithAny(left, QuerySignals) ||
+                   EndsWithAny(text.AsSpan(0, index), SplitFileSignals) ||
+                   EndsWithAny(left, DirectQuerySignals) && right.IsEmpty ||
+                   index + entry.Spoken.Length == text.Length && EndsWithAny(text.AsSpan(0, index), SplitQuerySignals);
         if (shortMcp || mcpServer) return (mcpServer || EndsWithAny(left, ServerSignals)) && !Has(local, GamingSignals);
         if (entry.Written is "логи подов" or "кластер")
         {
@@ -194,7 +220,8 @@ internal static class ContextualTerms
             "Codex" => (Has(local, CodexSignals) || Has(local, VibeCodingSignals)) && !Has(local, Legal),
             "Cursor" => Has(local, VibeCodingSignals) && !Has(local, CursorControls),
             "Steam" => Has(local, SteamSignals),
-            "Zoom" => EndsWithAny(left, ZoomPrepositions) && Has(local, ZoomSignals) && !Has(local, CameraControls),
+            "Zoom" => EndsWithAny(left, InPreposition) && Has(local, ZoomSignals) && !Has(local, CameraControls),
+            "Telegram" => Has(local, MessagingSignals) && !Has(local, PostalSignals),
             "Claude Code" => Has(local, AiSignals) && !Has(local, CatControls),
             "API" => Has(local, ApiSignals),
             "пинг" => EndsWithAny(left, PingActions) && StartsWithAny(right, PingLocations),
@@ -336,6 +363,9 @@ internal static class ContextualTerms
             yield return new(alias, "подов");
         yield return new("под фкластере", "поды в кластере");
         yield return new("логи под", "логи подов");
+        yield return new("логи подо", "логи подов");
+        yield return new("пдф", "PDF");
+        yield return new("пэ дэ эф", "PDF");
         yield return new("гластер", "кластер");
         yield return new("docker", "докер");
         yield return new("дакер", "докер");

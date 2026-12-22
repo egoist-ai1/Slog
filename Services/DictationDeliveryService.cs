@@ -368,7 +368,9 @@ public sealed class DictationDeliveryService(
             }
             if (manual || stillFocused?.Invoke() == false)
                 return await ManualAsync().ConfigureAwait(false);
-            await textInsertion.InsertCheckedAsync(text, targetWindow, stillFocused, cancellationToken).ConfigureAwait(false);
+            await textInsertion.InsertCheckedAsync(text, targetWindow,
+                expected is null ? stillFocused : () => snapshot.IsCurrent && stillFocused?.Invoke() != false,
+                cancellationToken).ConfigureAwait(false);
 
             // Restore runs detached. Waiting for it would add the settle delay to every dictation,
             // and at a p95 budget of 180 ms that is most of the budget spent doing nothing.

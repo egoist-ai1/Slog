@@ -18,7 +18,8 @@ public partial class MainWindow
         GameForegroundPolicy.GetWindowThreadProcessId(take.TargetWindow, out var process);
         uint child = 0;
         if (focus != 0) GameForegroundPolicy.GetWindowThreadProcessId(focus, out child);
-        take.RecordingFocus = new FieldFocusWatch(process, take.TargetWindow, childProcess: child);
+        take.RecordingFocus = new FieldFocusWatch(process, take.TargetWindow, childProcess: child,
+            trackForeground: true, pointer: target?.QueueWatch);
         target?.QueueWatch?.HandOffToRecording();
         if (target is { } press && !press.Matches(NativeMethods.GetForegroundWindow(), process, focus))
             return Task.FromResult(default(DictationField));
@@ -37,6 +38,20 @@ public partial class MainWindow
             return new(DictationDeliveryStatus.UnverifiedTarget);
         var active = _interactionHooks.CaptureForegroundTarget();
         var focus = GetFocusedChildWindow(active);
+        var recording = take.RecordingFocus;
+        // Никакой активации окон. Если на границе доставки ещё висит краткий
+        // оверлей, ждём только уже известное поле и только до работы с буфером.
+        var waiting = active != take.TargetWindow || focus != initial.Focus;
+        if (waiting && recording?.CanResume(initial, waiting: true) == true && ReferenceEquals(_latestTake, take))
+        {
+            for (int i = 0; i < 6 && (active != take.TargetWindow || focus != initial.Focus); i++)
+            {
+                await Task.Delay(16, token);
+                active = _interactionHooks.CaptureForegroundTarget();
+                focus = GetFocusedChildWindow(active);
+                if (!recording.CanResume(initial, waiting: true) || !ReferenceEquals(_latestTake, take)) break;
+            }
+        }
         var inspect = _interactionHooks.InspectField ?? InspectFieldAsync;
         // Ответ UIA может описывать уже покинутое поле даже при неизменном HWND.
         // Подписка остаётся на потоке окна до завершения вставки, включая повторы.
@@ -48,6 +63,14 @@ public partial class MainWindow
             childProcess: active == take.TargetWindow ? initial.ProviderProcess : 0) : null;
         if (watch is { Available: false })
             return new(DictationDeliveryStatus.UnverifiedTarget);
+        // Непрерывная подписка записи не сбрасывается. Уведомление во время
+        // любой из двух новых проверок по-прежнему блокирует отправку.
+        var resuming = virtualField && (waiting || recording?.Changed == true);
+        bool CanResumeNow() => ReferenceEquals(_latestTake, take) &&
+            recording?.CanResume(initial) == true && take.QueueFocus?.Changed != true;
+        var resumeAllowed = resuming && active == take.TargetWindow && focus == initial.Focus && CanResumeNow();
+        bool Invalidated(bool stableInput = false) =>
+            watch?.Invalidated(initial, stableInput || resumeAllowed) == true;
         async Task<DictationField> Confirm(CancellationToken ct)
         {
             var window = _interactionHooks.CaptureForegroundTarget();
@@ -55,17 +78,18 @@ public partial class MainWindow
                 .ConfigureAwait(false);
             if (watch is null || current.Access is FieldAccess.Sensitive or FieldAccess.Unknown) return current;
             // Обрабатываем ожидающее событие смены фокуса до передачи снимка службе вставки.
-            return await Dispatcher.InvokeAsync(() => watch.Invalidated(initial, current.ProcessFromWindow) ? default : current,
+            return await Dispatcher.InvokeAsync(() => Invalidated(current.ProcessFromWindow) ? default : current,
                 System.Windows.Threading.DispatcherPriority.Background, ct);
         }
 
-        bool StillFocused() => (!virtualField || take.RecordingFocus?.Changed != true) &&
-            watch?.Invalidated(initial) != true && active == take.TargetWindow &&
+        bool OriginStable() => !virtualField || take.QueueFocus?.InterveningInput != true &&
+            (resuming ? resumeAllowed && CanResumeNow() : recording?.Changed != true);
+        bool StillFocused() => OriginStable() && !Invalidated() && active == take.TargetWindow &&
             _interactionHooks.CaptureForegroundTarget() == take.TargetWindow &&
             GetFocusedChildWindow(take.TargetWindow) == focus;
         // Подтверждение свежего UIA-элемента выполняется после подготовки буфера, перед каждой записью.
         return await _delivery.DeliverToFieldAsync(text, take.TargetWindow, initial, StillFocused, token, Confirm,
-            () => watch?.Invalidated(initial) != true);
+            () => !Invalidated());
     }
 
     private static nint GetFocusedChildWindow(nint targetWindow) => NativeLiveEditTarget.FocusForWindow(targetWindow);
@@ -131,7 +155,7 @@ public partial class MainWindow
             element.Cached.ClassName is "SearchBox" or "AutoSuggestBox" or "OmniboxViewViews";
         return new(writable ? FieldAccess.Writable : FieldAccess.ReadOnly, focus, id, single)
         {
-            ProviderProcess = owner, ProcessFromWindow = reported == 0,
+            ProviderProcess = owner, ProcessFromWindow = reported == 0, ControlTypeId = element.Cached.ControlType.Id,
             Monitor = locate && element.GetCachedPropertyValue(AutomationElement.BoundingRectangleProperty, true) is System.Windows.Rect bounds
                 ? NativeMethods.MonitorForBounds(bounds) : 0
         };

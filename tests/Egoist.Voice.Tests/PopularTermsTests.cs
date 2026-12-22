@@ -22,6 +22,17 @@ public sealed class PopularTermsTests
     [InlineData("В Гугл Хроме открой Ютуб и Твич.", "В Google Chrome открой YouTube и Twitch.")]
     [InlineData("В игре есть матч, мейкинг-кроссплей и голосовой чат.", "В игре есть матчмейкинг, кроссплей и голосовой чат.")]
     [InlineData("Отправь пул реквест на GitHub и проверь апи.", "Отправь пул-реквест на GitHub и проверь API.")]
+    [InlineData("В пабджи и геншин импакт.", "В PUBG и Genshin Impact.")]
+    [InlineData("Открой апекс легендс и бравл старс.", "Открой Apex Legends и Brawl Stars.")]
+    [InlineData("Запусти джи ти эй 5 и марвел райвалс.", "Запусти GTA 5 и Marvel Rivals.")]
+    [InlineData("Обсудим код ревью в гугл мит.", "Обсудим код-ревью в Google Meet.")]
+    [InlineData("Собери бэк энд на фаст апи и фронт энд на некст джей эс.", "Собери бэкенд на FastAPI и фронтенд на Next.js.")]
+    [InlineData("Добавь плей лист в яндекс музыке.", "Добавь плейлист в Яндекс Музыке.")]
+    [InlineData("Проверь заказ на вайлдберриз и отправь в ватсапе.", "Проверь заказ на Wildberries и отправь в WhatsApp.")]
+    [InlineData("Подключи GitHub копайлот и проверь фаст-апи.", "Подключи GitHub Copilot и проверь FastAPI.")]
+    [InlineData("Скинь ссылку в телеграмме и ответь в whatsapp'е.", "Скинь ссылку в Telegram и ответь в WhatsApp.")]
+    [InlineData("Открой свой плейлист в Яндекс Музыки.", "Открой свой плейлист в Яндекс Музыке.")]
+    [InlineData("Играю в киберпанк 20 77.", "Играю в Cyberpunk 2077.")]
     [InlineData("СКРИН ШОТ с гейм плеем.", "СКРИНШОТ с геймплеем.")]
     public void Default_verbatim_recovers_terms_even_without_punctuation(string input, string expected)
     {
@@ -33,6 +44,10 @@ public sealed class PopularTermsTests
 
     [Theory]
     [InlineData("Наведи курсор на поле и прочитай трудовой кодекс.")]
+    [InlineData("На почте потерялась телеграмма, в телеграмме было 5 слов.")]
+    [InlineData("Пришли ссылку на бланк к бумажной телеграмме.")]
+    [InlineData("Подписка для Яндекс Музыки.")]
+    [InlineData("Апекс треугольника и блок нот в партитуре.")]
     [InlineData("Вайб-кодинг. Наведи курсор на поле.")]
     [InlineData("При вайб-кодинге перемести курсор на строку.")]
     [InlineData("Он изучает вайб-кодинг и уголовный кодекс.")]

@@ -82,6 +82,7 @@ internal sealed class TakeContext
     {
         if (ReleaseTimestamp != 0) return;
         ReleaseTimestamp = timestamp;
+        RecordingFocus?.NoteRelease(timestamp);
         // Остановить отложенный запрос, не отменяя распознавание самой фразы.
         if (InitialFieldCheck is not { IsCompleted: false }) return;
         InitialFieldCheck = Task.FromResult(default(DictationField));

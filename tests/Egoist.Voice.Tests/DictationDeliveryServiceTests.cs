@@ -392,6 +392,10 @@ public sealed class DictationDeliveryServiceTests
         Assert.True(ChromiumFieldWarmup.IsChromiumHost("Chrome"));
         Assert.True(ChromiumFieldWarmup.IsChromiumHost("Codex"));
         Assert.True(ChromiumFieldWarmup.IsChromiumHost("ChatGPT"));
+        Assert.True(ChromiumFieldWarmup.IsChromiumHost("discord"));
+        Assert.True(ChromiumFieldWarmup.IsChromiumHost("Cursor"));
+        Assert.True(ChromiumFieldWarmup.IsChromiumHost("Code"));
+        Assert.True(ChromiumFieldWarmup.IsChromiumHost("Brave"));
         Assert.False(ChromiumFieldWarmup.IsChromiumHost("msedgewebview2"));
         Assert.False(ChromiumFieldWarmup.IsChromiumHost("KeePass"));
         Assert.False(ChromiumFieldWarmup.IsChromiumHost(""));

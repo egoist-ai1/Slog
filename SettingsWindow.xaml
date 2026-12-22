@@ -28,6 +28,8 @@
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style x:Key="SectionTitle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="FontSize" Value="16" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Margin" Value="0,0,0,4" />
@@ -40,6 +42,7 @@
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style x:Key="Card" TargetType="Border">
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
             <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
@@ -1059,13 +1062,15 @@
                 </TabItem>
 
                 <TabItem x:Name="TextTab" Header="Текст">
-                    <Grid Margin="18,2,0,0" Grid.IsSharedSizeScope="True">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Grid Margin="18,0,4,0" Grid.IsSharedSizeScope="True" MinHeight="566"
+                          Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                             <Border Grid.Row="0" Grid.ColumnSpan="2" Style="{StaticResource Card}">
                                 <StackPanel>
-                                    <TextBlock Text="Из речи — в готовый текст" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock Text="Откройте аудиофайл или вставьте текст. Длинные записи обрабатываются локально фрагментами, без лимита 30 минут. Текст остаётся только в этом окне."
+                                    <TextBlock Text="Текст и аудио" Style="{StaticResource SectionTitle}" />
+                                    <TextBlock Text="Откройте аудиофайл или вставьте текст. Слог обрабатывает длинные записи по частям на этом компьютере."
                                                Style="{StaticResource Hint}" Margin="0,0,0,12" />
                                     <WrapPanel>
                                         <Button x:Name="OpenAudioButton" Content="Открыть аудио" Click="OpenAudio_OnClick" Margin="0,0,8,8" />
@@ -1100,8 +1105,9 @@
                                     <RowDefinition Height="Auto" SharedSizeGroup="TextHintRow" />
                                 </Grid.RowDefinitions>
                                 <Grid Margin="0,0,0,8">
-                                    <TextBlock Text="Исходный текст" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                    <Button x:Name="CopySourceButton" Content="Копировать" Click="CopySource_OnClick"
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Исходный текст" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <Button x:Name="CopySourceButton" Grid.Column="1" Content="Копировать" Click="CopySource_OnClick"
                                             Style="{StaticResource CompactButton}" HorizontalAlignment="Right" />
                                 </Grid>
                                 <TextBox x:Name="EditorTextBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap"
@@ -1123,8 +1129,9 @@
                                     <RowDefinition Height="Auto" SharedSizeGroup="TextHintRow" />
                                 </Grid.RowDefinitions>
                                 <Grid Margin="0,0,0,8">
-                                    <TextBlock Text="Результат Qwen" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                    <Button Content="Копировать" Click="CopyResult_OnClick"
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Результат Qwen" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <Button Grid.Column="1" Content="Копировать" Click="CopyResult_OnClick"
                                             Style="{StaticResource CompactButton}" HorizontalAlignment="Right"
                                             AutomationProperties.Name="Копировать результат" />
                                 </Grid>
@@ -1134,6 +1141,7 @@
                             </Grid>
                         </Border>
                     </Grid>
+                    </ScrollViewer>
                 </TabItem>
 
                 <TabItem x:Name="AppearanceTab" Header="Внешний вид">

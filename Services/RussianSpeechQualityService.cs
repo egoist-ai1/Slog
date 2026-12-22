@@ -317,6 +317,7 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
             {
                 raw = SpokenSqlEnding.Reconcile(raw, result.Formatted, audio);
                 raw = ContextualTerms.ConfirmClusterObject(raw, result.Formatted);
+                raw = ContextualTerms.ConfirmSteam(raw, result.Formatted);
             }
             return FormatDualHead(raw, result.Formatted, format, terms);
         }

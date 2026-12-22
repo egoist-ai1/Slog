@@ -110,7 +110,30 @@ public static class RussianNumberNormalizer
         {
             return text;
         }
+        if (text.Contains("~~~", StringComparison.Ordinal)) return text;
+        var opening = text.IndexOf('`');
+        if (opening < 0) return NormalizeSpeech(text);
 
+        // Отделяем фрагменты кода до разбора числительных, включая многострочные блоки.
+        var result = new StringBuilder(text.Length);
+        int start = 0;
+        while (opening >= 0)
+        {
+            result.Append(NormalizeSpeech(text[start..opening]));
+            var end = opening + 1;
+            while (end < text.Length && text[end] == '`') end++;
+            var delimiter = text.AsSpan(opening, end - opening);
+            var close = text.AsSpan(end).IndexOf(delimiter);
+            if (close < 0) return result.Append(text.AsSpan(opening)).ToString();
+            start = end + close + delimiter.Length;
+            result.Append(text.AsSpan(opening, start - opening));
+            opening = text.IndexOf('`', start);
+        }
+        return result.Append(NormalizeSpeech(text[start..])).ToString();
+    }
+
+    private static string NormalizeSpeech(string text)
+    {
         if (!ContainsNumberWord(text, out var hasDigits))
         {
             return hasDigits ? SpokenRatioNormalizer.Normalize(text) : text;

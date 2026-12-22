@@ -23,6 +23,14 @@ public sealed class DualHeadRussianSpeechTests
         Assert.False(await service.UnloadFormatterIfIdleAsync());
     }
 
+    [Theory]
+    [InlineData("расскажи простим и эпик геймс", "Расскажи про Стим и Эпик Геймс.", "расскажи про стим и эпик геймс")]
+    [InlineData("простим ошибку", "Про Стим ошибку.", "простим ошибку")]
+    [InlineData("простим эпик геймс", "Простим Эпик Геймс.", "простим эпик геймс")]
+    [InlineData("мы простим эпик геймс", "Он про стим Эпик Геймс.", "мы простим эпик геймс")]
+    public void Steam_split_requires_agreement_outside_the_game_name(string raw, string formatted, string expected) =>
+        Assert.Equal(expected, Egoist.Voice.Core.ContextualTerms.ConfirmSteam(raw, formatted));
+
     [Fact]
     public async Task Server_abbreviation_needs_confirmation_and_respects_the_terms_switch()
     {
