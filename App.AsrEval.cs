@@ -56,7 +56,7 @@ public partial class App
                 throw new ArgumentException("EGOIST_EVAL_PROFILE: v3|v4");
             if (profile == "v4" && (encoder != "int8" || decoding != "greedy"))
                 throw new ArgumentException("Для GigaAM v4 доступны INT8 и greedy.");
-            var postProcessor = CreateAsrEvalPostProcessor(postProcessing);
+            var postProcessor = CreateAsrEvalPostProcessor(postProcessing, !plainOnly);
 
             var modelsRoot = Environment.GetEnvironmentVariable("EGOIST_VOICE_MODELS_ROOT") is { Length: > 0 } fromEnv
                 ? Path.GetFullPath(fromEnv)
@@ -227,7 +227,7 @@ public partial class App
         }
     }
 
-    internal static TranscriptPostProcessor CreateAsrEvalPostProcessor(string mode)
+    internal static TranscriptPostProcessor CreateAsrEvalPostProcessor(string mode, bool punctuation = true)
     {
         var options = mode switch
         {
@@ -236,6 +236,7 @@ public partial class App
             "dictionary" => (DictationSettings.Default with { PreserveSpokenWords = false }).ToPostProcessingOptions(),
             _ => throw new ArgumentException("EGOIST_EVAL_POSTPROCESSING: legacy|verbatim|dictionary")
         };
+        if (!punctuation) options = options with { StructureDictation = false };
         return new TranscriptPostProcessor(new Lazy<UserDictionary>(() => UserDictionary.BuiltIn), options);
     }
 

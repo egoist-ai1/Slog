@@ -345,6 +345,10 @@ public partial class SettingsWindow : Window
             var settings = _settingsService.Load();
             LoadTextSettings(settings);
             SpeechPunctuationCheck.IsChecked = settings.FormatSpeechPunctuation;
+            ContextualTermsCheck.IsChecked = settings.ContextualTerms;
+            StructureCheck.IsChecked = settings.StructureDictation;
+            StructureCheck.IsEnabled = settings.FormatSpeechPunctuation;
+            if (_corrections == null) LoadCorrections();
             UnloadIdleFormatterCheck.IsChecked = settings.UnloadFormatterOnIdle;
             var legacyFormattingControls = _mainWindow.CanUnloadSpeechFormatter
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -669,11 +673,14 @@ public partial class SettingsWindow : Window
             return;
         }
         var punctuationEnabled = SpeechPunctuationCheck.IsChecked == true;
+        StructureCheck.IsEnabled = punctuationEnabled;
         UnloadIdleFormatterCheck.IsEnabled = punctuationEnabled;
         var current = _settingsService.Load();
         _settingsService.Save(current with
         {
             FormatSpeechPunctuation = punctuationEnabled,
+            ContextualTerms = ContextualTermsCheck.IsChecked == true,
+            StructureDictation = StructureCheck.IsChecked == true,
             UnloadFormatterOnIdle = UnloadIdleFormatterCheck.IsChecked == true,
             ApplyNumberNormalization = NumbersCheck.IsChecked == true,
             ApplyVoiceCommands = VoiceCommandsCheck.IsChecked == true,
@@ -724,6 +731,7 @@ public partial class SettingsWindow : Window
 
     private void LoadForShow()
     {
+        _corrections = null;
         LoadGeneralSettings();
         RefreshMicrophones();
         RefreshHistory();

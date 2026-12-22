@@ -260,6 +260,7 @@ public partial class MainWindow
         var cancellationToken = take.Token;
         var trace = take.Trace;
         var textSettings = _currentTextSettings;
+        var processor = _postProcessor;
         trace.Mark(DictationStage.CaptureStarted);
         string? audioPath = null;
         AudioCaptureResult? completedCapture = null;
@@ -324,8 +325,8 @@ public partial class MainWindow
             var entityProfile = EntityProfilePolicy.ResolveForWindow(
                 take.TargetWindow,
                 result.Text,
-                false);
-            var text = _postProcessor.Process(result.Text, entityProfile);
+                false, out var allowStructure);
+            var text = processor.ProcessBeforeCorrections(result.Text, entityProfile, allowStructure);
             trace.Mark(DictationStage.TextFormatted);
             AppLog.Write($"Transcription complete: characters={text.Length}, elapsed={result.Elapsed.TotalSeconds:0.00}s");
 
@@ -378,6 +379,8 @@ public partial class MainWindow
                 trace.Mark(DictationStage.TextEnhanced);
             }
             cancellationToken.ThrowIfCancellationRequested();
+            // Личные замены не передаются переводчику или текстовой модели.
+            if (directive is null) text = processor.Corrections.Apply(text);
             // Доставка строго по порядку отпускания: ждём все более ранние записи.
             await take.Turn!.WaitForTurnAsync(cancellationToken);
             var deliveryResult = await DeliverTakeAsync(take, text, cancellationToken);

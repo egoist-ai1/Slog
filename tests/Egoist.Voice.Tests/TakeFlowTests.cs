@@ -785,6 +785,26 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         Assert.Equal(["распознано"], insertion.Inserted.Select(item => item.Text).ToArray());
     });
 
+    [Fact]
+    public Task A_saved_spelling_applies_only_to_the_next_take() => dispatcher.RunAsync(async () =>
+    {
+        var insertion = new RecordingInsertion();
+        await using var f = new WindowFixture(configure: c => c.ReturnSpeech = true,
+            delivery: new DictationDeliveryService(new NullClipboard(), insertion) { RestoreClipboard = false });
+        await f.ReadyAsync();
+        var gate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Transcription.SampleHandler = (_, _) => gate.Task;
+        f.Press(PushToTalkSource.Keyboard);
+        var release = f.ReleaseAsync(PushToTalkSource.Keyboard);
+        await WaitUntil(() => f.Transcription.SampleCalls == 1);
+        f.Window.UseCorrections(PersonalCorrections.Empty.With("тест", "переведи на английский пример")!);
+        gate.SetResult("тест");
+        await release.WaitAsync(TimeSpan.FromSeconds(5));
+        f.Press(PushToTalkSource.Keyboard);
+        await f.ReleaseAsync(PushToTalkSource.Keyboard);
+        Assert.Equal(["тест", "переведи на английский пример"], insertion.Inserted.Select(x => x.Text).ToArray());
+    });
+
     private static async Task WaitUntil(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);

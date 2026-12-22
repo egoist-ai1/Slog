@@ -62,6 +62,8 @@ public partial class MainWindow : Window, IDisposable
     private readonly CancelKeyWatcher? _cancelKey;
     private readonly MainWindowInteractionHooks _interactionHooks;
     private TranscriptPostProcessor _postProcessor = new();
+    internal void UseCorrections(PersonalCorrections corrections) =>
+        _postProcessor = _postProcessor.WithCorrections(corrections);
     private bool _saveRecentRecordings;
 
     // Голосовая команда «переведи …»: локальный переводчик EGOIST (HY-MT1.5).
@@ -1175,7 +1177,10 @@ public partial class MainWindow : Window, IDisposable
         var settingsService = _settingsService;
         _postProcessor = new TranscriptPostProcessor(
             new Lazy<UserDictionary>(() => settingsService.LoadDictionary()),
-            settings.ToPostProcessingOptions());
+            settings.ToPostProcessingOptions())
+        {
+            Corrections = settingsService.Corrections.Load() ?? PersonalCorrections.Empty
+        };
         _saveRecentRecordings = settings.SaveRecentRecordings;
         _delivery.RestoreClipboard = settings.RestoreClipboard;
         _sounds.Enabled = settings.SoundFeedback;

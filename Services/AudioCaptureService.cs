@@ -796,7 +796,8 @@ public sealed class AudioCaptureService : IAudioCaptureService
             {
                 silent = !measureSpectrum && _lastIdleSilent;
             }
-            _buffer?.Append(args.Buffer.AsSpan(0, args.BytesRecorded), timestamp, silent, clearSpeech);
+            _buffer?.Append(args.Buffer.AsSpan(0, args.BytesRecorded), timestamp, silent, clearSpeech,
+                quietRms: measureSpectrum && measured && silent ? rms : -1);
             CheckTailLocked();
         }
         if (!measured || (!measureSpectrum && !emitIdle))
@@ -1422,6 +1423,8 @@ internal sealed class CaptureSessionBuffer
     private readonly PcmByteRingBuffer _preRoll;
     private readonly WaveFormat? _format;
     private readonly Queue<ChunkMark> _marks = new();
+    private double _previousQuietRms = -1;
+    private long _lastSoftOnset;
     private readonly int _blockAlign;
     private readonly int _bytesPerSecond;
     private StreamingCaptureConverter? _converter;
@@ -1618,6 +1621,10 @@ internal sealed class CaptureSessionBuffer
         // Только подтверждённая речь и несколько реальных пакетов после отпускания.
         // Короткую паузу принимаем после непрерывного отчётливого сигнала.
         if (hadPostReleaseSpeech || quietAfterRelease < confirmedMinimum || silentPackets < 3) return false;
+        // Даже рост на ~1 дБ в последнем тихом пакете может быть началом
+        // согласного. Дождаться обычного минимума, не продлевая шум до 900 мс.
+        if (_lastSoftOnset > releaseTimestamp && (lastTimestamp - _lastSoftOnset) / frequency < 0.040)
+            return false;
         var quietBeforeRelease = preReleaseSilent / frequency;
         return (quietBeforeRelease >= ConfirmedPauseSeconds && speechTicks / frequency >= ConfirmedSpeechSeconds) ||
             (quietBeforeRelease >= ClearSpeechPauseSeconds && clearSpeechTicks / frequency >= ClearSpeechSeconds);
@@ -1651,7 +1658,8 @@ internal sealed class CaptureSessionBuffer
     internal void Append(ReadOnlySpan<byte> bytes) =>
         Append(bytes, System.Diagnostics.Stopwatch.GetTimestamp(), silent: false);
 
-    internal void Append(ReadOnlySpan<byte> bytes, long endTimestamp, bool silent, bool clearSpeech = false)
+    internal void Append(ReadOnlySpan<byte> bytes, long endTimestamp, bool silent, bool clearSpeech = false,
+        double quietRms = -1)
     {
         var start = _preRoll.TotalWritten;
         var sessionBytes = SessionBytesBefore(bytes.Length, endTimestamp);
@@ -1665,6 +1673,9 @@ internal sealed class CaptureSessionBuffer
         if (IsSessionActive && sessionBytes > 0) _sessionEnd = start + Math.Min(sessionBytes, written);
         if (written > 0)
         {
+            if (quietRms > 0 && _previousQuietRms >= 0 && quietRms > _previousQuietRms * 1.10)
+                _lastSoftOnset = endTimestamp;
+            _previousQuietRms = quietRms;
             var duration = _bytesPerSecond > 0
                 ? (long)(written * (double)System.Diagnostics.Stopwatch.Frequency / _bytesPerSecond) : 0;
             _marks.Enqueue(new(start, start + written, endTimestamp - duration, endTimestamp, silent, clearSpeech));

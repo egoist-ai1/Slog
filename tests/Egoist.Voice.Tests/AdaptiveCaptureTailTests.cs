@@ -100,6 +100,26 @@ public sealed class AdaptiveCaptureTailTests
         Assert.Equal(nextSpeech, second.Samples[0]);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_subthreshold_onset_at_210_ms_keeps_the_following_word(int pausePackets)
+    {
+        using var feed = new TimedCapture();
+        using var service = feed.CreateService();
+        StartTake(feed, service);
+        feed.Push(ClearSpeech, packets: 10);
+        feed.Push(Background, packets: pausePackets);
+        var stop = service.StopAsync(feed.Now, CancellationToken.None);
+        feed.Push(Background, packets: 10);
+        feed.Push(Background, secondHalf: 0.00013f);
+        Assert.NotSame(stop, await Task.WhenAny(stop, Task.Delay(50)));
+        feed.Push(0.003f);
+        feed.Push(Background, packets: 10);
+        var result = await stop.WaitAsync(TimeSpan.FromMilliseconds(500));
+        Assert.Equal(0.003f, result.Samples[(22 + pausePackets) * PacketSamples]);
+    }
+
     private static void StartTake(TimedCapture feed, AudioCaptureService service)
     {
         feed.Push(Background);

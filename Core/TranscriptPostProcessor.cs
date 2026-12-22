@@ -4,7 +4,9 @@ public sealed record PostProcessingOptions(
     bool ApplyDictionary = true,
     bool ApplyVoiceCommands = true,
     bool ApplyNumberNormalization = false,
-    bool PreserveSpokenWords = false)
+    bool PreserveSpokenWords = false,
+    bool ContextualTerms = false,
+    bool StructureDictation = false)
 {
     /// <summary>
     /// Number normalization is off by default on purpose. It is the one step that changes text the
@@ -52,7 +54,15 @@ public sealed class TranscriptPostProcessor
     public UserDictionary Dictionary => _dictionary.Value;
     public PostProcessingOptions Options { get; }
 
-    public string Process(string text, EntityProfile entityProfile = EntityProfile.General)
+    internal PersonalCorrections Corrections { get; init; } = PersonalCorrections.Empty;
+    internal TranscriptPostProcessor WithCorrections(PersonalCorrections corrections) =>
+        new(_dictionary, Options, _commands.IsValueCreated ? _commands.Value : null) { Corrections = corrections };
+
+    public string Process(string text, EntityProfile entityProfile = EntityProfile.General) =>
+        Corrections.Apply(ProcessBeforeCorrections(text, entityProfile));
+
+    // A remembered spelling is output, never input to a command or translation parser.
+    internal string ProcessBeforeCorrections(string text, EntityProfile entityProfile, bool allowStructure = true)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -61,7 +71,7 @@ public sealed class TranscriptPostProcessor
 
         if (Options.PreserveSpokenWords)
         {
-            return TrustedSpellingCorrections.Apply(text.Trim());
+            return Finish(TrustedSpellingCorrections.Apply(text.Trim()), allowStructure);
         }
 
         // Order matters. The dictionary runs first so its replacements are visible to the command
@@ -82,6 +92,15 @@ public sealed class TranscriptPostProcessor
             text = _commands.Value.Apply(text);
         }
 
-        return TranscriptNormalizer.Normalize(text);
+        return Finish(TranscriptNormalizer.Normalize(text), allowStructure);
+    }
+
+    private string Finish(string text, bool allowStructure)
+    {
+        var structure = allowStructure && Options.StructureDictation;
+        if (Options.ContextualTerms) text = ContextualTerms.Apply(text, structure);
+        return structure
+            ? DictationLayout.Apply(text, cleanRepetitions: !Options.PreserveSpokenWords)
+            : text;
     }
 }

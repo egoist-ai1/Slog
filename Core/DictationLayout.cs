@@ -49,7 +49,10 @@ internal static partial class DictationLayout
 
     private static string FormatLine(string line, bool cleanRepetitions)
     {
-        if (line.Length == 0 || !char.IsLetter(line[0]) || LiteralSyntax().IsMatch(line))
+        if (line.Length == 0 || !char.IsLetter(line[0]) ||
+            (line.Length < MinimumParagraphCharacters && !line.Contains(',') &&
+                (!cleanRepetitions || (!line.Contains('…') && !line.Contains("...", StringComparison.Ordinal)))) ||
+            LiteralSyntax().IsMatch(line))
             return line;
 
         if (cleanRepetitions)
@@ -72,11 +75,12 @@ internal static partial class DictationLayout
             });
         }
 
-        var list = FormatList(line);
+        var list = line.Contains("во-первых", StringComparison.OrdinalIgnoreCase) ? FormatList(line) : null;
         if (list is not null)
             return list;
 
-        line = SeparateRequests(line);
+        if (line.Contains(',')) line = SeparateRequests(line);
+        if (line.Length < MinimumParagraphCharacters) return line;
 
         var paragraphStart = 0;
         return ParagraphTransition().Replace(line, match =>
@@ -130,6 +134,7 @@ internal static partial class DictationLayout
         for (var index = 0; index < markers.Count; index++)
         {
             var marker = markers[index];
+            if (index == 0 && marker.Index > 0 && line[marker.Index - 1] == ',') return null;
             var ordinal = marker.Groups["ordinal"].ValueSpan;
             var expected = ordinals[index];
             if (!ordinal.Equals(expected, StringComparison.OrdinalIgnoreCase) &&
@@ -200,7 +205,7 @@ internal static partial class DictationLayout
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeoutMs)]
     private static partial Regex DependentClause();
 
-    [GeneratedRegex(@"(?:^|(?<=[.:;!?])[ ]+)(?<ordinal>во-первых|во-вторых|в-третьих|" +
+    [GeneratedRegex(@"(?:^|(?<=[.,:;!?])[ ]+)(?<ordinal>во-первых|во-вторых|в-третьих|" +
         @"в-четв[её]ртых|в-пятых),[ ]+",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeoutMs)]
     private static partial Regex ListMarker();

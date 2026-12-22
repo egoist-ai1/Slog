@@ -70,7 +70,14 @@ internal static class EntityProfilePolicy
     internal static EntityProfile ResolveForWindow(
         nint window,
         string transcript,
-        bool technologyRequested)
+        bool technologyRequested) =>
+        ResolveForWindow(window, transcript, technologyRequested, out _);
+
+    internal static EntityProfile ResolveForWindow(
+        nint window,
+        string transcript,
+        bool technologyRequested,
+        out bool allowStructure)
     {
         var application = ForegroundApplication.Unknown;
         if (window != 0 &&
@@ -80,12 +87,17 @@ internal static class EntityProfilePolicy
             application = GameForegroundPolicy.Describe(processId);
         }
 
+        allowStructure = AllowStructure(application.ProcessName);
         return Resolve(
             transcript,
             application.ProcessName,
             application.IsGame,
             technologyRequested);
     }
+
+    // Do not synthesize newlines that a terminal can treat as Enter.
+    internal static bool AllowStructure(string processName) =>
+        PasteTargetPolicy.Resolve(processName).Method == PasteMethod.ControlV;
 
     internal static EntityProfile Resolve(
         string transcript,

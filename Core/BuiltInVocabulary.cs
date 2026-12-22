@@ -156,7 +156,7 @@ public static class BuiltInVocabulary
             ["кодекс", "codex"],
             "Codex",
             Profiles: EntityProfile.Technology,
-            BlockWhenTextContains: ["гражданск", "уголовн", "налогов", "правов", "чести", "законов"]),
+            BlockWhenTextContains: ["гражданск", "уголовн", "налогов", "правов", "чести", "законов", "трудов", "семейн", "кодекс рф", "этик", "компании", "бюджетн", "поведени", "корпоративн", "таможенн", "земельн", "жилищн", "процессуальн"]),
         new(
             ["курсор", "cursor"],
             "Cursor",
@@ -239,7 +239,8 @@ public static class BuiltInVocabulary
 
         // ── Development, cloud and databases ────────────────────────────────
         new(["докер компоуз", "docker compose"], "Docker Compose"),
-        new(["докер", "docker"], "Docker"),
+        new(["докер"], "Docker", BlockWhenTextContains: ["портов", "порту", "грузчик", "судн", "причал", "разгруз", "погруз", "забастов"]),
+        new(["docker"], "Docker"),
         new(["кубернетес", "кубер нетес", "кубернетис", "kubernetes"], "Kubernetes"),
         new(["постгрескл", "постгрес", "пост грес", "postgresql"], "PostgreSQL"),
         new(["эс кью лайт", "sqlite"], "SQLite"),

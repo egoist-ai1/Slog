@@ -20,6 +20,8 @@ public sealed record DictationSettings
 {
     [JsonPropertyName("preserveSpokenWords")] public bool PreserveSpokenWords { get; init; } = true;
     [JsonPropertyName("formatSpeechPunctuation")] public bool FormatSpeechPunctuation { get; init; } = true;
+    [JsonPropertyName("contextualTerms")] public bool ContextualTerms { get; init; } = true;
+    [JsonPropertyName("structureDictation")] public bool StructureDictation { get; init; } = true;
     [JsonPropertyName("unloadFormatterOnIdle")] public bool UnloadFormatterOnIdle { get; init; }
     [JsonPropertyName("formatWithQwen")] public bool FormatWithQwen { get; init; }
     [JsonPropertyName("startLocalQwen")] public bool StartLocalQwen { get; init; }
@@ -57,7 +59,8 @@ public sealed record DictationSettings
     public static DictationSettings Default { get; } = new() { SoundFeedback = false, SaveRecentRecordings = true };
 
     public PostProcessingOptions ToPostProcessingOptions() =>
-        new(ApplyDictionary, ApplyVoiceCommands, ApplyNumberNormalization, PreserveSpokenWords);
+        new(ApplyDictionary, ApplyVoiceCommands, ApplyNumberNormalization, PreserveSpokenWords,
+            ContextualTerms, StructureDictation && FormatSpeechPunctuation);
 }
 
 /// <summary>
@@ -83,6 +86,7 @@ public sealed class DictationSettingsService
 
     public string SettingsPath => Path.Combine(_root, "dictation.json");
     public string DictionaryPath => Path.Combine(_root, "dictionary.json");
+    internal CorrectionStore Corrections => new(Path.Combine(_root, "corrections.json"));
 
     public DictationSettings Load()
     {

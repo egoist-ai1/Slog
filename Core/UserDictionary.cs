@@ -289,8 +289,16 @@ public sealed partial class UserDictionary
             // "$&" and "$$" inside the user's written form, so a term written as "$100" came
             // out as garbage or threw.
             return term.Expression.Replace(text, match =>
-                !term.RequireProseBoundary || DictationWordBoundary.IsStandalone(text, match.Index, match.Length)
-                    ? term.Written : match.Value);
+            {
+                if (term.RequireProseBoundary && !DictationWordBoundary.IsStandalone(text, match.Index, match.Length))
+                    return match.Value;
+                // An explicit dictionary definition has no built-in exclusion list and wins as before.
+                if (term is { Written: "Codex", BlockWhenTextContains: not null } &&
+                    match.ValueSpan.StartsWith("кодекс", StringComparison.OrdinalIgnoreCase) &&
+                    !ContextualTerms.Allowed(text, match.Index, new(match.Value, term.Written)))
+                    return match.Value;
+                return term.Written;
+            });
         }
         catch (RegexMatchTimeoutException)
         {

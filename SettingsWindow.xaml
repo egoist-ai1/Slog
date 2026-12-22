@@ -896,7 +896,7 @@
                                         <ComboBoxItem Content="Словарь и голосовые команды" Tag="fast" />
                                         <ComboBoxItem x:Name="QwenFormattingOption" Content="Qwen · пунктуация и абзацы" Tag="qwen" />
                                     </ComboBox>
-                                    <TextBlock Text="«Дословно» сохраняет распознанные слова с точечными исправлениями терминов. Голосовые команды доступны в режиме со словарём."
+                                    <TextBlock Text="Дословный режим сохраняет повторы. Со словарём доступны голосовые команды и удаление явных обрывов в начале фразы."
                                                Style="{StaticResource Hint}" Margin="0,10,0,0" TextWrapping="Wrap" />
                                     <TextBlock x:Name="LastTimingText" Style="{StaticResource Hint}" Margin="0,10,0,0" />
                                 </StackPanel>
@@ -905,9 +905,14 @@
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Распознавание и вставка" Style="{StaticResource SectionTitle}" />
+                                    <CheckBox x:Name="ContextualTermsCheck" Content="Уточнять написание терминов по контексту"
+                                              Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
+                                    <TextBlock Text="Например, «версия Python» и «питон в террариуме»." Style="{StaticResource Hint}" Margin="24,-2,0,6" />
                                     <CheckBox x:Name="SpeechPunctuationCheck" Content="Пунктуация по речи" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
                                     <TextBlock Text="Модель расставляет знаки препинания и заглавные буквы по речи. Числа пишутся цифрами."
                                                Style="{StaticResource Hint}" Margin="24,-2,0,4" TextWrapping="Wrap" />
+                                    <CheckBox x:Name="StructureCheck" Content="Разделять фразы, абзацы и списки"
+                                              Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
                                     <CheckBox x:Name="UnloadIdleFormatterCheck" Content="Выгружать модель пунктуации при простое"
                                               Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" Margin="20,4,0,2" />
                                     <TextBlock x:Name="UnloadIdleFormatterHint" Text="Освобождает память через 3 минуты без записей и автоматически возвращает модель при начале следующей диктовки."
@@ -915,6 +920,31 @@
                                     <CheckBox x:Name="NumbersCheck" Content="Преобразовывать числа в цифры" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
                                     <TextBlock x:Name="NumbersHint" Text="«двадцать пять» превращается в 25" Style="{StaticResource Hint}" Margin="24,-2,0,4" />
                                     <CheckBox x:Name="VoiceCommandsCheck" Content="Выполнять голосовые команды" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="CorrectionsCard" Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Мои исправления" Style="{StaticResource SectionTitle}" />
+                                    <TextBlock Text="Укажите слово или короткую фразу из результата. Слог запомнит только эту замену на этом компьютере и применит её в обоих режимах."
+                                               Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,12" />
+                                    <ComboBox x:Name="CorrectionList" SelectionChanged="CorrectionSelected"
+                                              AutomationProperties.Name="Сохранённые исправления" Margin="0,0,0,10" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="12" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="Как распознано" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+                                            <TextBox x:Name="CorrectionFrom" MaxLength="80" AutomationProperties.Name="Как распознано" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Как писать" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+                                            <TextBox x:Name="CorrectionTo" MaxLength="80" AutomationProperties.Name="Как писать" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <WrapPanel Margin="0,12,0,0">
+                                        <Button x:Name="RememberCorrection" Content="Запомнить" Click="RememberCorrection_Click" Style="{StaticResource CompactButton}" Margin="0,0,8,0" />
+                                        <Button x:Name="ForgetCorrection" Content="Забыть" Click="ForgetCorrection_Click" Style="{StaticResource CompactButton}" IsEnabled="False" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="CorrectionStatus" Style="{StaticResource Hint}" Margin="0,8,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                 </StackPanel>
                             </Border>
                             <Border x:Name="TranslationEngineCard" Style="{StaticResource Card}">
@@ -1018,7 +1048,9 @@
                                     <WrapPanel>
                                         <Button x:Name="OpenAudioButton" Content="Открыть аудио" Click="OpenAudio_OnClick" Margin="0,0,8,8" />
                                         <Button x:Name="CancelTextButton" Content="Отменить" Click="CancelText_OnClick" IsEnabled="False" Margin="0,0,8,8" />
-                                        <Button x:Name="ClearTextButton" Content="Очистить" Click="ClearText_OnClick" Margin="0,0,0,8" />
+                                        <Button x:Name="ClearTextButton" Content="Очистить" Click="ClearText_OnClick" Margin="0,0,8,8" />
+                                        <Button Content="Запомнить замену…" Click="LearnSelection_Click" Margin="0,0,0,8"
+                                                ToolTip="Выделите в тексте слово или фразу, которую нужно исправлять." />
                                     </WrapPanel>
                                     <TextBlock x:Name="TextWorkStatus" Text="WAV, MP3, M4A, FLAC · без загрузки в облако"
                                                Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite" />
