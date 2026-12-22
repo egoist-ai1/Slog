@@ -122,10 +122,17 @@ public static class RussianNumberNormalizer
             result.Append(NormalizeSpeech(text[start..opening]));
             var end = opening + 1;
             while (end < text.Length && text[end] == '`') end++;
-            var delimiter = text.AsSpan(opening, end - opening);
-            var close = text.AsSpan(end).IndexOf(delimiter);
-            if (close < 0) return result.Append(text.AsSpan(opening)).ToString();
-            start = end + close + delimiter.Length;
+            var width = end - opening;
+            // Серия другой длины внутри литерала относится к самому коду.
+            int close;
+            do
+            {
+                close = text.IndexOf('`', end);
+                if (close < 0) return result.Append(text.AsSpan(opening)).ToString();
+                end = close + 1;
+                while (end < text.Length && text[end] == '`') end++;
+            } while (end - close != width);
+            start = end;
             result.Append(text.AsSpan(opening, start - opening));
             opening = text.IndexOf('`', start);
         }
