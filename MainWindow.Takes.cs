@@ -77,45 +77,88 @@ public partial class MainWindow
         _recordingStartedUtc = take.StartedUtc;
         _isRecording = true;
         _interactionHooks.ArmCancel();
-        var previousMonitor = _capsuleMonitor;
-        _capsuleMonitor = NativeLiveEditTarget.MonitorForField(take.TargetWindow);
-        var movedWhileVisible = IsVisible && _capsuleMonitor != previousMonitor;
-        // Капсула появляется сразу, без текста; «Подключаю» — только если старт затянется.
-        SetArmingState();
-        ShowCapsule();
-        if (movedWhileVisible) ApplyMotionFrameRate();
-        if (take.InitialFieldCheck is { } check) _ = FollowVerifiedFieldAsync(take, check);
-        MeasureFirstFrame(take.PressTimestamp);
-        _ = ShowConnectingIfSlowAsync(take, Stopwatch.GetTimestamp());
-        // Модель могла не дойти до готовности: прогреваем параллельно с речью, звук копится.
-        if (_modelWarmupTask is not { IsCompleted: false } && !AreRecognitionModelsReady)
-            BeginWarmUp(showProgress: false, announceModelDownloads: _announceModelDownloads);
+        var started = false;
+        var shown = false;
         try
         {
-            await _captureInitializationTask;
-            await WaitForEarlierCaptureAsync(take);
-            await RunCaptureOperationAsync(() => _audioCapture.Start(take.PressTimestamp), take.Token);
+            // Первый Show может надолго занять поток WPF. Запуск микрофона уже
+            // должен стоять в очереди, пока создаётся и размещается капсула.
+            var start = StartCaptureWhenReadyAsync();
+            try
+            {
+                ShowStartingTake(take);
+                shown = true;
+            }
+            finally
+            {
+                // Даже при ошибке показа дождаться результата фонового Start,
+                // чтобы не оставить запись без владельца.
+                await start;
+            }
+            // Пока WPF создавал окно, в очередь могло прийти отпускание Mouse 5.
+            // Обрабатываем его до сигнала готовности для уже закончившегося тапа.
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Normal);
             take.Token.ThrowIfCancellationRequested();
             if (_disposed) return;
             take.Phase = TakePhase.Recording;
             AppLog.Write($"Audio capture started, target=0x{take.TargetWindow:X}");
             OnCaptureStarted(take);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!started || take.IsCancellationRequested)
         {
             if (ReferenceEquals(_latestTake, take)) _isRecording = false;
             if (!_isRecording) _interactionHooks.DisarmCancel();
+            var hide = shown && !take.IsCancellationRequested && OwnsCapsule(take);
             FinalizeTake(take);
+            if (hide)
+            {
+                _pushToTalk.Reset();
+                HideOrShowRemaining(take);
+            }
         }
         catch (Exception exception)
         {
+            if (started) TryDelete(await CancelCaptureAsync());
             if (ReferenceEquals(_latestTake, take)) _isRecording = false;
             _pushToTalk.Reset();
             if (!_isRecording) _interactionHooks.DisarmCancel();
             AppLog.Write("StartRecording failed", exception);
-            if (!_disposed && OwnsCapsule(take)) ShowError(GetMicrophoneError(exception));
-            FinalizeTake(take);
+            try
+            {
+                if (shown && !_disposed && OwnsCapsule(take)) ShowError(GetMicrophoneError(exception));
+            }
+            catch (Exception displayError) { AppLog.Write("Could not show capture error", displayError); }
+            finally { FinalizeTake(take); }
         }
+
+        async Task StartCaptureWhenReadyAsync()
+        {
+            // Первичный опрос устройств уже стоит первым в той же FIFO-очереди.
+            // Его продолжение на WPF только обновляет интерфейс и может ждать Show.
+            await WaitForEarlierCaptureAsync(take);
+            await RunCaptureOperationAsync(() =>
+            {
+                if (CurrentAudioCaptureState.IsUserPaused) throw new OperationCanceledException(take.Token);
+                _audioCapture.Start(take.PressTimestamp);
+                // Обновление списка устройств после успешного Start тоже может дать ошибку.
+                started = true;
+            }, take.Token);
+        }
+    }
+
+    private void ShowStartingTake(TakeContext take)
+    {
+        var previousMonitor = _capsuleMonitor;
+        _capsuleMonitor = NativeLiveEditTarget.MonitorForField(take.TargetWindow);
+        var movedWhileVisible = IsVisible && _capsuleMonitor != previousMonitor;
+        SetArmingState();
+        ShowCapsule();
+        if (movedWhileVisible) ApplyMotionFrameRate();
+        if (take.InitialFieldCheck is { } check) _ = FollowVerifiedFieldAsync(take, check);
+        MeasureFirstFrame(take.PressTimestamp);
+        _ = ShowConnectingIfSlowAsync(take, Stopwatch.GetTimestamp());
+        if (_modelWarmupTask is not { IsCompleted: false } && !AreRecognitionModelsReady)
+            BeginWarmUp(showProgress: false, announceModelDownloads: _announceModelDownloads);
     }
 
     /// <summary>

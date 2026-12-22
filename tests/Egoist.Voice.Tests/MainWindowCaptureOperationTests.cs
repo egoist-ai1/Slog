@@ -40,6 +40,68 @@ public sealed class MainWindowCaptureOperationTests(CaptureWindowDispatcher disp
     });
 #else
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task First_mouse_press_starts_capture_even_while_the_capsule_is_being_shown(bool initializing) => dispatcher.RunAsync(async () =>
+    {
+        ControlledCapture.Gate? inventory = null;
+        await using var f = new WindowFixture(c => { if (initializing) inventory = c.Block("state"); });
+        if (initializing) await inventory!.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        else await f.ReadyAsync();
+        var gate = f.Capture.Block("start");
+        bool? startedDuringShow = null;
+        f.Window.IsVisibleChanged += (_, e) =>
+        {
+            if (e.NewValue is true && startedDuringShow is null)
+            {
+                // Simulate the first expensive layout. The capture worker must already
+                // be able to enter Start without another turn of the UI dispatcher.
+                inventory?.Release.Set();
+                startedDuringShow = ((IAsyncResult)gate.Entered.Task).AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(2));
+            }
+        };
+        try { f.Press(PushToTalkSource.Mouse); }
+        finally { inventory?.Release.Set(); gate.Release.Set(); }
+        await f.ReleaseAsync(PushToTalkSource.Mouse);
+        Assert.True(startedDuringShow);
+        Assert.Equal(1, f.Capture.StartCount);
+        Assert.Equal(1, f.Capture.StopCount);
+    });
+
+    [Fact]
+    public Task Pause_discovered_during_cold_press_hides_the_capsule_without_opening_capture() => dispatcher.RunAsync(async () =>
+    {
+        ControlledCapture.Gate? inventory = null;
+        await using var f = new WindowFixture(c => { c.Paused = true; inventory = c.Block("state"); });
+        await inventory!.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var press = f.Window.ToggleRecordingAsync();
+        inventory.Release.Set();
+        await press;
+        Assert.Equal(0, f.Capture.StartCount);
+        Assert.Equal(0, f.Window.ActiveTakeCount);
+        Assert.True(f.Window.CurrentAudioCaptureState.IsUserPaused);
+        await Task.Delay(450);
+        Assert.False(f.Window.IsVisible);
+    });
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task Failure_during_first_show_or_snapshot_releases_the_capture(bool close, bool failState) => dispatcher.RunAsync(async () =>
+    {
+        await using var f = new WindowFixture();
+        await f.ReadyAsync();
+        if (close) f.Window.Close();
+        f.Capture.FailNextState = failState;
+        await f.Window.ToggleRecordingAsync();
+        Assert.False(f.Capture.Active);
+        Assert.Equal(1, f.Capture.CancelCount);
+        Assert.Equal(0, f.Window.ActiveTakeCount);
+        Assert.True(f.Window.CanStartRecording);
+    });
+
+    [Theory]
     [InlineData("start")]
     [InlineData("select")]
     [InlineData("pause")]
@@ -530,7 +592,14 @@ internal sealed class ControlledCapture:IAudioCaptureService
         try{if(_gates.TryRemove(operation,out var gate)){gate.ThreadId=Environment.CurrentManagedThreadId;gate.Entered.TrySetResult();if(!gate.Release.Wait(TimeSpan.FromSeconds(5)))throw new TimeoutException("Fake device deadline");}}
         finally{Interlocked.Decrement(ref _concurrent);}
     }
-    public AudioCaptureState GetState(){Interlocked.Increment(ref StateReads);Native("state");return new(_selected,"Fake",Paused,!Paused,true){IsTransientlyUnavailable=Transient};}
+    internal bool FailNextState;
+    public AudioCaptureState GetState()
+    {
+        Interlocked.Increment(ref StateReads);
+        Native("state");
+        if (FailNextState) { FailNextState = false; throw new InvalidOperationException("Fake snapshot failure"); }
+        return new(_selected,"Fake",Paused,!Paused,true){IsTransientlyUnavailable=Transient};
+    }
     public IReadOnlyList<MicrophoneDeviceInfo> GetCaptureDevices(){Interlocked.Increment(ref DeviceReads);Native("devices");return[new("test","Fake",true),new("other","Other",false)];}
     internal void EmitState(bool activeTakeCancelled = false) => StateChanged?.Invoke(this,
         new AudioCaptureStateChangedEventArgs(GetState(), AudioCaptureChangeKind.InventoryChanged, activeTakeCancelled, null));
