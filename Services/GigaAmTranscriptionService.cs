@@ -681,9 +681,32 @@ internal static class GigaAmAudioChunker
         var searchStart = Math.Max(start + sampleRate, hardEnd - (SearchSeconds * sampleRate));
         var runStart = -1;
         SilenceBoundary? best = null;
+        // A loud fan can sit above the absolute silence cap for the whole recording.
+        // Keep a rolling 320 ms energy minimum over the existing 20 ms search frames.
+        // This is only a cut position, never evidence for a paragraph or removal of audio.
+        const int frames = 16;
+        // Four seconds at 20 ms per frame (200 doubles at 16 kHz).
+        var capacity = silenceRms >= MaximumSilenceRms ? Math.Max(0, (hardEnd - searchStart) / window) : 0;
+        Span<double> powers = stackalloc double[capacity];
+        var count = 0;
+        double rolling = 0, minimum = double.PositiveInfinity;
+        var quietCenter = hardEnd;
         for (var candidate = searchStart; candidate <= hardEnd - window; candidate += window)
         {
-            if (WindowRms(samples, candidate, window) <= silenceRms)
+            var rms = WindowRms(samples, candidate, window);
+            if (!powers.IsEmpty)
+            {
+                var power = rms * rms;
+                if (count >= frames) rolling -= powers[count - frames];
+                powers[count] = power;
+                rolling += power;
+                if (++count >= frames && rolling < minimum)
+                {
+                    minimum = rolling;
+                    quietCenter = candidate + window - frames * window / 2;
+                }
+            }
+            if (rms <= silenceRms)
             {
                 runStart = runStart < 0 ? candidate : runStart;
                 continue;
@@ -691,7 +714,16 @@ internal static class GigaAmAudioChunker
             best = SelectBoundary(runStart, candidate, sampleRate, best);
             runStart = -1;
         }
-        return SelectBoundary(runStart, hardEnd, sampleRate, best);
+        best = SelectBoundary(runStart, hardEnd, sampleRate, best);
+        if (best is not null) return best;
+        if (count < frames) return null;
+        // At least 15% of frames must have 1.5x RMS contrast. One loud key press
+        // cannot turn a flat noise floor into a pause.
+        var above = 0;
+        var threshold = 2.25 * (minimum / frames);
+        foreach (var power in powers)
+            if (power > threshold) above++;
+        return above >= count * 0.15 ? new SilenceBoundary(quietCenter, 0) : null;
     }
 
     private static SilenceBoundary? SelectBoundary(int runStart, int runEnd, int sampleRate, SilenceBoundary? current)

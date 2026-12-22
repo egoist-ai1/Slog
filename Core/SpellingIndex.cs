@@ -6,12 +6,26 @@ namespace Egoist.Voice.Core;
 internal sealed class SpellingIndex
 {
     internal readonly record struct Entry(string Spoken, string Written);
-    private readonly Dictionary<char, Entry[]> _buckets;
+    private readonly Dictionary<ulong, Entry[]> _buckets;
+    private readonly int _prefix;
 
     internal SpellingIndex(IEnumerable<Entry> entries)
     {
-        _buckets = entries.GroupBy(e => char.ToUpperInvariant(e.Spoken[0]))
+        var forms = entries.Where(e => e.Spoken.Length > 0).ToArray();
+        // OrdinalIgnoreCase folds supplementary letters as a pair, not as two chars.
+        // Keep the original first-char index for personal dictionaries containing them.
+        _prefix = forms.Length == 0 || forms.Any(e => e.Spoken.Any(char.IsSurrogate))
+            ? 1 : Math.Min(3, forms.Min(e => e.Spoken.Length));
+        _buckets = forms.GroupBy(e => Key(e.Spoken))
             .ToDictionary(g => g.Key, g => g.OrderByDescending(e => e.Spoken.Length).ToArray());
+    }
+
+    private ulong Key(ReadOnlySpan<char> word)
+    {
+        ulong key = char.ToUpperInvariant(word[0]);
+        if (_prefix >= 2) key = (key << 16) | char.ToUpperInvariant(word[1]);
+        if (_prefix == 3) key = (key << 16) | char.ToUpperInvariant(word[2]);
+        return key;
     }
 
     internal string Apply(string text, Func<string, int, Entry, bool>? allow = null)
@@ -29,11 +43,11 @@ internal sealed class SpellingIndex
         }
         StringBuilder? result = null;
         var copied = 0;
-        for (var i = 0; i < text.Length; i++)
+        for (var i = 0; i <= text.Length - _prefix; i++)
         {
             if (i > 0 && (char.IsLetterOrDigit(text[i - 1]) || text[i - 1] == '_')) continue;
-            if (!_buckets.TryGetValue(char.ToUpperInvariant(text[i]), out var entries)) continue;
             var rest = text.AsSpan(i);
+            if (!_buckets.TryGetValue(Key(rest), out var entries)) continue;
             foreach (var entry in entries)
             {
                 var length = entry.Spoken.Length;

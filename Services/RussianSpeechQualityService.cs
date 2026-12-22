@@ -20,6 +20,12 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
     private volatile bool _primaryReady;
     private volatile bool _disposed;
     private volatile bool _formatSpeechPunctuation = true;
+    private volatile bool _useContextualTerms = true;
+    internal bool UseContextualTerms
+    {
+        get => _useContextualTerms;
+        set => _useContextualTerms = value;
+    }
     private const long FormattingRetryDelayMs = 30_000;
 
     public bool FormatSpeechPunctuation
@@ -305,7 +311,7 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
             if (timings is not null) timings.PrimaryMs += Stopwatch.GetElapsedTime(chunkStart).TotalMilliseconds;
             cancellationToken.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(_disposed, this);
-            return FormatDualHead(result.Raw, result.Formatted, format);
+            return FormatDualHead(result.Raw, result.Formatted, format, UseContextualTerms);
         }
         // The formatter decodes the same samples concurrently with the primary engine: each engine
         // serializes on its own decode lock, so only wall-clock time changes, not the result.
@@ -358,7 +364,17 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
         }
     }
 
-    private static string FormatDualHead(string raw, string formatted, bool format)
+    // Initialize name lookup, normalization, and common formatting paths outside the first take.
+    // Fixed text only. No microphone access, user dictionary, history, extra inference or timers.
+    internal static void PrepareTextProcessing()
+    {
+        var text = FormatDualHead("проверь проект на гитхабе", "Проверь проект на GitHub.", format: true);
+        var processor = new TranscriptPostProcessor(options: DictationSettings.Default.ToPostProcessingOptions());
+        _ = processor.Process(text);
+        _ = processor.Process("Проверь изменения, затем открой проект.");
+    }
+
+    private static string FormatDualHead(string raw, string formatted, bool format, bool useContextualTerms = true)
     {
         var rawWithDigits = RussianNumberNormalizer.Normalize(raw);
         if (!format || string.IsNullOrWhiteSpace(formatted)) return rawWithDigits;
@@ -367,6 +383,7 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
         // Слова берём из дословной головы. Из второй берём знаки, подтверждённые имена и
         // фонетически подтверждённую латиницу (только когда обе головы услышали одно и то же слово).
         var composed = AudioTranscriptComposer.Compose(raw, formatted);
+        if (useContextualTerms) composed = ContextualTerms.ConfirmServerName(composed, formatted);
         if (composed == formatted && rawWithDigits == raw && !NumberLiteralRegex().IsMatch(formatted) &&
             !formatted.AsSpan().ContainsAnyInRange('a', 'z') && !formatted.AsSpan().ContainsAnyInRange('A', 'Z'))
             return formatted;

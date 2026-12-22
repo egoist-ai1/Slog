@@ -39,7 +39,8 @@ internal sealed class GigaAmV4Inference : IDisposable
         string decoderPath,
         string rawVocabularyPath,
         string formattedVocabularyPath,
-        int threads)
+        int threads,
+        Action? prepareText = null)
     {
         _rawVocabulary = LoadVocabulary(rawVocabularyPath);
         _formattedVocabulary = LoadVocabulary(formattedVocabularyPath);
@@ -80,6 +81,13 @@ internal sealed class GigaAmV4Inference : IDisposable
                     // При экспорте ось двух голов Loop получила динамическую размерность.
                     CheckPort(localDecoder.OutputMetadata, DecoderOutputs[0], typeof(long), -1, -1, -1);
 
+                    // Share the existing startup task while the much larger encoder is loading.
+                    try { prepareText?.Invoke(); }
+                    catch (Exception error) when (error is not (OutOfMemoryException or OperationCanceledException))
+                    {
+                        // An optional formatting warm-up must not block plain recognition.
+                        // Never log text or exception contents from the formatting pipeline.
+                    }
                     return (localFrontend, localDecoder);
                 }
                 catch

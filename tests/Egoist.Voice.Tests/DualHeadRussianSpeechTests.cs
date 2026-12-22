@@ -24,6 +24,46 @@ public sealed class DualHeadRussianSpeechTests
     }
 
     [Fact]
+    public async Task Server_abbreviation_needs_confirmation_and_respects_the_terms_switch()
+    {
+        var engine = new FakeDualHeadEngine { Raw = "подключи второй эмси сервер", Formatted = "Подключи второй MCP-сервер." };
+        using var service = new RussianSpeechQualityService(engine);
+        var result = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
+        Assert.Equal("Подключи второй MCP-сервер.", result.Text);
+        Assert.Equal(1, engine.DecodeCalls);
+        service.UseContextualTerms = false;
+        var literal = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
+        Assert.Equal("Подключи второй Эмси-сервер.", literal.Text);
+        Assert.Equal(2, engine.DecodeCalls);
+    }
+
+    [Theory]
+    [InlineData("Подключи Эмси-сервер.", "Отключи MCP-сервер.")]
+    [InlineData("Подключи Эмси-сервер.", "Подключи MC-сервер.")]
+    [InlineData("Подключи Эмси-сервер Minecraft.", "Подключи MCP-сервер Minecraft.")]
+    [InlineData("https://host/Эмси-сервер", "https://host/MCP-сервер")]
+    public void Server_correction_rejects_different_words_games_and_paths(string composed, string other) =>
+        Assert.Equal(composed, Egoist.Voice.Core.ContextualTerms.ConfirmServerName(composed, other));
+
+    [Fact]
+    public void Multiple_confirmed_servers_are_checked_together_and_games_in_other_sentences_do_not_interfere()
+    {
+        const string composed = "Настрой Эмси-сервер и проверь Эмси-сервер. Затем открой игры.";
+        const string formatted = "Настрой MCP-сервер и проверь MCP-сервер. Затем открой игры.";
+        Assert.Equal(formatted, Egoist.Voice.Core.ContextualTerms.ConfirmServerName(composed, formatted));
+    }
+
+    [Fact]
+    public async Task An_unheard_term_cannot_be_invented_from_only_the_punctuation_head()
+    {
+        var engine = new FakeDualHeadEngine { Raw = "запросы на языке", Formatted = "Запросы на языке SQL." };
+        using var service = new RussianSpeechQualityService(engine);
+        var result = await service.TranscribeSamplesAsync(Samples(), 16_000, CancellationToken.None);
+        Assert.DoesNotContain("SQL", result.Text);
+        Assert.Equal(1, engine.DecodeCalls);
+    }
+
+    [Fact]
     public async Task Empty_formatted_head_preserves_raw_words()
     {
         using var service = new RussianSpeechQualityService(new FakeDualHeadEngine { Formatted = "" });

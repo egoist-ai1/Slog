@@ -89,7 +89,10 @@ public partial class App
                 ? new RussianSpeechQualityService(dualHead)
                 : new RussianSpeechQualityService(primary, GigaAmTranscriptionService.CreateFormattingEngine(manager, 4));
             service.FormatSpeechPunctuation = !plainOnly;
+            service.UseContextualTerms = postProcessor.Options.ContextualTerms;
+            var warmUpStarted = Stopwatch.GetTimestamp();
             await service.WarmUpAsync(null, CancellationToken.None);
+            var modelWarmUpMs = Stopwatch.GetElapsedTime(warmUpStarted).TotalMilliseconds;
             var gainFactor = Math.Pow(10, gainDb / 20d);
             var results = new SortedDictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
             var aggregate = new AsrEvalAggregate();
@@ -155,7 +158,8 @@ public partial class App
                     aggregate.Add(entry.Text!, plain, result.Text, text, elapsedMs, pipelineMs, formattingUnavailable);
                     // Ключи групп взяты из фиксированного профиля, имена файлов и идентификаторы не выходят в отчёт.
                     var category = entry.Audio.Split('/', '\\')[0].ToLowerInvariant();
-                    if (category is "ru-clean" or "ru-commands" or "ru-en-mixed" or "ru-fast" or "ru-numbers")
+                    if (category is "ru-clean" or "ru-commands" or "ru-en-mixed" or "ru-fast" or "ru-numbers"
+                        or "ru-noisy" or "ru-longform" or "ru-quiet-phonetics" or "boundary-start" or "boundary-end")
                     {
                         if (!groups.TryGetValue(category, out var group))
                             groups.Add(category, group = new AsrEvalAggregate());
@@ -178,6 +182,7 @@ public partial class App
                 ? JsonSerializer.Serialize(new
                 {
                     schema = "slog.asr-eval.aggregate/v1",
+                    modelWarmUpMs,
                     scorer = "RecognitionScorer/v1",
                     scoring = ScoringOptions.Default,
                     settings = new
@@ -277,6 +282,7 @@ public partial class App
         private RecognitionScore _finalNormalized = RecognitionScore.Empty;
         private readonly List<TimeSpan> _decodeLatencies = [];
         private readonly List<TimeSpan> _pipelineLatencies = [];
+        private readonly List<TimeSpan> _textLatencies = [];
         private int _formattingUnavailable;
         private int _numericClips;
         private int _sameNumericGroups;
@@ -295,6 +301,9 @@ public partial class App
                 RussianNumberNormalizer.Normalize(final)));
             _decodeLatencies.Add(TimeSpan.FromMilliseconds(decodeMs));
             _pipelineLatencies.Add(TimeSpan.FromMilliseconds(pipelineMs));
+            // Decode includes dual-head reconciliation and digits. The paired difference measures
+            // only entity resolution and TranscriptPostProcessor after TranscribeSamplesAsync.
+            _textLatencies.Add(TimeSpan.FromMilliseconds(Math.Max(0, pipelineMs - decodeMs)));
             if (formattingUnavailable) _formattingUnavailable++;
 
             var expectedNumbers = DigitGroups(RussianNumberNormalizer.Normalize(reference));
@@ -334,6 +343,9 @@ public partial class App
             sameWrittenDigitsIgnoringSpaces = _sameWrittenDigitsIgnoringSpaces,
             decodeP50Ms = LatencyStatistics.Median(_decodeLatencies).TotalMilliseconds,
             decodeP95Ms = LatencyStatistics.Percentile(_decodeLatencies, 0.95).TotalMilliseconds,
+            firstPipelineMs = _pipelineLatencies.FirstOrDefault().TotalMilliseconds,
+            postProcessingP50Ms = LatencyStatistics.Median(_textLatencies).TotalMilliseconds,
+            postProcessingP95Ms = LatencyStatistics.Percentile(_textLatencies, 0.95).TotalMilliseconds,
             pipelineP50Ms = LatencyStatistics.Median(_pipelineLatencies).TotalMilliseconds,
             pipelineP95Ms = LatencyStatistics.Percentile(_pipelineLatencies, 0.95).TotalMilliseconds
         };

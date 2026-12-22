@@ -59,8 +59,22 @@ public sealed class AsrEvalTests
         Assert.Equal(10, report.GetProperty("decodeP50Ms").GetDouble());
         Assert.Equal(30, report.GetProperty("decodeP95Ms").GetDouble());
         Assert.Equal(35, report.GetProperty("pipelineP95Ms").GetDouble());
+        Assert.Equal(12, report.GetProperty("firstPipelineMs").GetDouble());
+        Assert.Equal(5, report.GetProperty("postProcessingP95Ms").GetDouble());
         Assert.Equal(1, report.GetProperty("formattingUnavailableClips").GetInt32());
         Assert.DoesNotContain("секретный", json);
         Assert.DoesNotContain("текст", json);
+    }
+
+    [Fact]
+    public void Text_cost_is_the_paired_difference_on_each_utterance()
+    {
+        var aggregate = new App.AsrEvalAggregate();
+        aggregate.Add("а", "а", "а", "а", 40, 41, false);
+        aggregate.Add("б", "б", "б", "б", 10, 19, false);
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(aggregate.Summary()));
+        var summary = document.RootElement;
+        Assert.Equal(41, summary.GetProperty("firstPipelineMs").GetDouble());
+        Assert.Equal(9, summary.GetProperty("postProcessingP95Ms").GetDouble());
     }
 }

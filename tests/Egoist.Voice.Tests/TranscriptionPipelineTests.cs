@@ -101,6 +101,38 @@ public sealed class TranscriptionPipelineTests
     }
 
     [Fact]
+    public void Noisy_pause_uses_a_quiet_cut_without_adding_a_paragraph_or_dropping_samples()
+    {
+        var samples = Constant(3_000, 0.12f);
+        Array.Fill(samples, 0.04f, 1_900, 32);
+        var chunks = GigaAmAudioChunker.Split(samples, SampleRate, MaxChunkSeconds);
+        Assert.Equal(1_916, chunks[0].Samples.Length);
+        Assert.False(chunks[1].ParagraphBreakBefore);
+        Assert.Equal(1_916 - 24, SegmentOf(chunks[1]).Offset);
+        AssertContinuousCoverage(samples, chunks);
+    }
+
+    [Fact]
+    public void Single_loud_click_in_flat_background_does_not_move_the_cut()
+    {
+        var samples = Constant(3_000, 0.06f);
+        Array.Fill(samples, 1f, 1_900, 2);
+        var chunks = GigaAmAudioChunker.Split(samples, SampleRate, MaxChunkSeconds);
+        Assert.Equal(MaxChunkSamples, chunks[0].Samples.Length);
+        AssertContinuousCoverage(samples, chunks);
+    }
+
+    [Fact]
+    public void Single_quiet_frame_and_flat_fan_do_not_shorten_a_chunk()
+    {
+        var samples = Constant(3_000, 0.07f);
+        Array.Fill(samples, 0.035f, 1_900, 2);
+        var chunks = GigaAmAudioChunker.Split(samples, SampleRate, MaxChunkSeconds);
+        Assert.Equal(2_200, chunks[0].Samples.Length);
+        AssertContinuousCoverage(samples, chunks);
+    }
+
+    [Fact]
     public void Digital_silence_is_still_a_pause()
     {
         var samples = new float[1_000];

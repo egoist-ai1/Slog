@@ -288,7 +288,10 @@ public partial class App : System.Windows.Application
         var transcription = VoiceRuntimeProfile.CreateTranscription(modelManager);
         _startupTranscription = transcription;
         if (transcription is RussianSpeechQualityService qualityService)
+        {
             qualityService.FormatSpeechPunctuation = settings.FormatSpeechPunctuation;
+            qualityService.UseContextualTerms = settings.ContextualTerms;
+        }
         if (!isolatedVisualPreview) StartEarlyWarmUp(transcription);
         _themeService = new AppThemeService();
         _themeService.Apply(settings.Theme);

@@ -19,19 +19,76 @@ internal static class ContextualTerms
     private static readonly string[] RedisSignals =
         ["сервер", "кэш", "кеш", "хранилищ", "подключ", "установ", "кластер", "перезапусти", "базу данных"];
     private static readonly string[] Vegetables = ["овощ", "салат", "грядк", "редиск", "семен", "огород", "урожай"];
+    private static readonly string[] ClusterSignals =
+        ["кластер", "разверн", "сервис", "установ", "контейнер", "оркестрац", "деплой", "логи", "конфигурац", "настрой"];
+    private static readonly string[] QuerySignals =
+        ["запрос на ", "запроса на ", "запросы на ", "запросов на ", "синтаксис ", "языке ", "запрос в файле "];
+    private static readonly string[] ServerSignals = ["протокол ", "протокола ", "протоколу ", "сервер ", "сервера "];
+    private static readonly string[] PodSignals = ["под ", "поды ", "подов "];
+    private static readonly string[] DatabaseSignals = ["база данных ", "базы данных ", "базе данных ", "базу данных ", "базой данных ", "субд "];
+    private static readonly string[] SplitQuerySignals = ["запрос в файле. "];
+    private static readonly string[] GamingSignals = ["minecraft", "майнкрафт", "игров", "игры", "плагин для игры"];
+    private static readonly string[] CargoWork = [" принимает груз", " разгружает судно", " переносит груз", " грузит контейнеры", " вышел на смену"];
+
+    // «Эмси» itself does not identify a protocol. The other head must independently
+    // give MCP in the same compound, with the entire surrounding utterance intact.
+    internal static string ConfirmServerName(string composed, string formatted)
+    {
+        const string spoken = "эмси-сервер";
+        if (composed.Length <= formatted.Length || !formatted.Contains("MCP-сервер", StringComparison.Ordinal) ||
+            IsFenced(composed)) return composed;
+        var copied = 0;
+        System.Text.StringBuilder? result = null;
+        while (composed.IndexOf(spoken, copied, StringComparison.OrdinalIgnoreCase) is var at && at >= 0)
+        {
+            var other = (result?.Length ?? 0) + at - copied;
+            if (other > formatted.Length || !formatted.AsSpan(other).StartsWith("MCP-сервер", StringComparison.Ordinal))
+                return composed;
+            var end = at + spoken.Length;
+            while (end < composed.Length && char.IsLetter(composed[end])) end++;
+            if (composed.AsSpan(at + spoken.Length, end - at - spoken.Length)
+                    is not ("" or "а" or "у" or "ом" or "е" or "ы" or "ов" or "ам" or "ами" or "ах") ||
+                !DictationWordBoundary.IsStandalone(composed, at, end - at)) return composed;
+            var left = at;
+            while (left > 0 && !IsBreak(composed[left - 1])) left--;
+            while (end < composed.Length && !IsBreak(composed[end])) end++;
+            if (Has(composed.AsSpan(left, end - left), GamingSignals)) return composed;
+            result ??= new System.Text.StringBuilder(composed.Length);
+            result.Append(composed, copied, at - copied).Append("MCP");
+            copied = at + "эмси".Length;
+        }
+        if (result is null) return composed;
+        var candidate = result.Append(composed, copied, composed.Length - copied).ToString();
+        return candidate.Equals(formatted, StringComparison.OrdinalIgnoreCase) ? candidate : composed;
+    }
 
     internal static string Apply(string text, bool structure)
     {
+        if (IsFenced(text)) return text;
         text = Terms.Apply(text, Allowed);
         // The punctuation head sometimes splits the name from its generic noun at the very end.
         if (structure && text.EndsWith("базу данных. PostgreSQL", StringComparison.OrdinalIgnoreCase))
             return text[..^". PostgreSQL".Length] + " PostgreSQL.";
+        const string splitQuery = "запрос в файле. SQL";
+        if (structure && text.EndsWith(splitQuery, StringComparison.OrdinalIgnoreCase) &&
+            DictationWordBoundary.IsStandalone(text, text.Length - splitQuery.Length, splitQuery.Length))
+            return text[..^". SQL".Length] + " SQL.";
         return text;
     }
 
+    private static bool IsFenced(string text) =>
+        text.Contains("```", StringComparison.Ordinal) || text.Contains("~~~", StringComparison.Ordinal);
+
     internal static bool Allowed(string text, int index, SpellingIndex.Entry entry)
     {
-        if (entry.Written is not ("Docker" or "Python" or "Codex" or "Redis")) return true;
+        // postgres is also a command, account and database identifier.
+        if (entry.Spoken == "postgres") return EndsWithAny(text.AsSpan(0, index), DatabaseSignals);
+        var shortSql = entry.Spoken is "эскью" or "эскю";
+        var shortMcp = entry.Spoken == "мсип";
+        var mcpServer = entry.Spoken.StartsWith("мсип-сервер", StringComparison.Ordinal);
+        var cluster = entry.Written is "Kubernetes" or "в Kubernetes";
+        if (!shortSql && !shortMcp && !mcpServer && !cluster && entry.Written is not ("докер" or "логи подов" or "кластер") &&
+            entry.Written is not ("Docker" or "Python" or "Codex" or "Redis")) return true;
         if (entry.Spoken.StartsWith("пайт", StringComparison.Ordinal)) return true;
         // An IDE or a technical term elsewhere in this paragraph is not sufficient evidence.
         var start = index;
@@ -39,11 +96,37 @@ internal static class ContextualTerms
         for (; start > 0 && index - start < 68 && !IsBreak(text[start - 1]); start--) { }
         for (; end < text.Length && end - index < 76 && !IsBreak(text[end]); end++) { }
         var local = text.AsSpan(start, end - start);
+        var left = text.AsSpan(start, index - start);
+        var right = local[(index - start + entry.Spoken.Length)..];
+        // Short names can stand for other things. Require the neighbouring noun, not
+        // a matching word in an unrelated part of a long message.
+        if (shortSql)
+            return EndsWithAny(left, QuerySignals) || EndsWithAny(text.AsSpan(0, index), SplitQuerySignals);
+        if (shortMcp || mcpServer) return (mcpServer || EndsWithAny(left, ServerSignals)) && !Has(local, GamingSignals);
+        if (entry.Written is "логи подов" or "кластер")
+        {
+            if (entry.Written == "логи подов" && !right.StartsWith(" в ", StringComparison.OrdinalIgnoreCase))
+                return false;
+            var name = right.StartsWith(" в ", StringComparison.OrdinalIgnoreCase) ? right[2..] : right;
+            return name.StartsWith(" кубернит", StringComparison.OrdinalIgnoreCase) ||
+                   name.StartsWith(" кубернет", StringComparison.OrdinalIgnoreCase) ||
+                   name.StartsWith(" Kubernetes", StringComparison.OrdinalIgnoreCase);
+        }
+        if (entry.Written == "в Kubernetes")
+            return EndsWithAny(left, PodSignals) &&
+                   (!entry.Spoken.StartsWith("фубер", StringComparison.Ordinal) || Has(left, ClusterSignals));
+        if (cluster)
+            return entry.Spoken.StartsWith("кубернет", StringComparison.Ordinal) ||
+                   entry.Spoken.StartsWith("кубернит", StringComparison.Ordinal) ||
+                   entry.Spoken.StartsWith("кубер нетес", StringComparison.Ordinal) || entry.Spoken == "kubernetes" ||
+                   EndsWithAny(left, PodSignals) || Has(local, ClusterSignals);
         return entry.Written switch
         {
             "Python" => Has(local, PythonSignals) && !Has(local, PythonAnimals),
             "Codex" => Has(local, CodexSignals) && !Has(local, Legal),
             "Docker" => Has(local, DockerSignals) && !Has(local, Port),
+            "докер" => left.EndsWith("в порту ", StringComparison.OrdinalIgnoreCase) &&
+                       StartsWithAny(right, CargoWork),
             "Redis" => Has(local, RedisSignals) && !Has(local, Vegetables),
             _ => false
         };
@@ -55,6 +138,24 @@ internal static class ContextualTerms
     {
         foreach (var marker in markers)
             if (local.Contains(marker, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static bool StartsWithAny(ReadOnlySpan<char> right, string[] markers)
+    {
+        foreach (var marker in markers)
+            if (right.StartsWith(marker, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static bool EndsWithAny(ReadOnlySpan<char> left, string[] markers)
+    {
+        foreach (var marker in markers)
+        {
+            if (!left.EndsWith(marker, StringComparison.OrdinalIgnoreCase)) continue;
+            if (left.Length == marker.Length || char.IsWhiteSpace(left[^(marker.Length + 1)]) ||
+                left[^(marker.Length + 1)] is '«' or '(' or '"') return true;
+        }
         return false;
     }
 
@@ -86,19 +187,36 @@ internal static class ContextualTerms
         foreach (var root in roots)
         foreach (var suffix in cases)
             yield return new(root + suffix, name);
-        foreach (var suffix in cases)
-        foreach (var form in new[] { "mcp-сервер", "мспи-сервер", "эм си пи сервер" })
+        string[] nounCases = ["", "а", "у", "ом", "е", "ы", "ов", "ам", "ами", "ах"];
+        foreach (var suffix in nounCases)
+        foreach (var form in new[] { "mcp-сервер", "мспи-сервер", "мсип-сервер", "эм си пи сервер", "эмсипи-сервер" })
             yield return new(form + suffix, "MCP-сервер" + suffix);
+        // Russian «в» before the first consonant can be decoded as a joined /f/.
+        foreach (var form in new[] { "фкубернитеси", "фгубернитеси", "фубернитеси", "фубернитесь", "фуберните",
+                     "вкубернитесе", "вкубернетесе" })
+            yield return new(form, "в Kubernetes");
+        foreach (var stem in new[] { "эскью", "эскю", "эскьюл", "эскюл", "эскюэл", "эскьюэл", "sql" })
+        foreach (var separator in new[] { "-", " " })
+        foreach (var ending in nounCases)
+            yield return new(stem + separator + "запрос" + ending, "SQL-запрос" + ending);
+        yield return new("логиподов", "логи подов");
+        yield return new("логи под", "логи подов");
+        yield return new("гластер", "кластер");
+        yield return new("docker", "докер");
+        yield return new("дакер", "докер");
         foreach (var pair in new (string Name, string[] Forms)[]
         {
             ("API", ["эй пи ай", "айпиай", "api"]), ("MCP", ["эм си пи", "mcp"]),
-            ("SQL", ["эс кью эл", "эскьюэл", "эскюэл", "эс кью эль", "sql"]),
+            ("SQL", ["эс кью эл", "эскью эл", "эскьюэл", "эскюэл", "эс кью эль", "эскьюэль", "эскьюл", "эскюл", "эскью", "эскю", "sql"]),
+            ("MCP", ["мсип"]),
+            ("Kubernetes", ["кубернитеси", "кубернитиз", "кубернитесь", "куберни тесси", "губернитесе", "губернитеси", "хубернитеси", "губернитесь",
+                "кибернетесе", "кибернитесь", "кибернитеса", "кибернитиса", "kubernitis", "kubernities", "kubernetes'а"]),
             ("HTML", ["эйч ти эм эл", "html"]), ("CSS", ["си эс эс", "css"]),
             ("HTTP", ["эйч ти ти пи", "http"]), ("HTTPS", ["эйч ти ти пи эс", "https"]),
             ("JSON", ["json"]), ("GPT", ["джи пи ти", "gpt"]),
             ("VS Code", ["vs code"]), ("ChatGPT", ["chatgpt"]), ("GitHub", ["github"]),
             ("TypeScript", ["typescript"]), ("JavaScript", ["javascript"]),
-            ("Kubernetes", ["kubernetes"]), ("PostgreSQL", ["postgresql"])
+            ("Kubernetes", ["kubernetes"]), ("PostgreSQL", ["postgresql", "postgres"])
         })
         foreach (var form in pair.Forms) yield return new(form, pair.Name);
     }

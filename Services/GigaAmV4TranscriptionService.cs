@@ -43,7 +43,8 @@ internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, i
     private void Initialize(Dictionary<ModelDescriptor, string> paths, CancellationToken cancellationToken)
     {
         var inference = new GigaAmV4Inference(paths[GigaAmV4Models.Frontend], paths[GigaAmV4Models.Encoder],
-            paths[GigaAmV4Models.Decoder], paths[GigaAmV4Models.RawVocabulary], paths[GigaAmV4Models.FormattedVocabulary], _threads);
+            paths[GigaAmV4Models.Decoder], paths[GigaAmV4Models.RawVocabulary], paths[GigaAmV4Models.FormattedVocabulary],
+            _threads, RussianSpeechQualityService.PrepareTextProcessing);
         try
         {
             // Негромкий синтетический сигнал прогревает все три графа без доступа к микрофону.

@@ -1193,11 +1193,14 @@ public partial class MainWindow : Window, IDisposable
             _recentRecordings.CancelPending();
         }
 
-        if (_transcription is RussianSpeechQualityService russianQuality &&
-            russianQuality.FormatSpeechPunctuation != settings.FormatSpeechPunctuation)
+        if (_transcription is RussianSpeechQualityService russianQuality)
         {
-            russianQuality.FormatSpeechPunctuation = settings.FormatSpeechPunctuation;
-            BeginWarmUp(showProgress: false, announceModelDownloads: _announceModelDownloads);
+            russianQuality.UseContextualTerms = settings.ContextualTerms;
+            if (russianQuality.FormatSpeechPunctuation != settings.FormatSpeechPunctuation)
+            {
+                russianQuality.FormatSpeechPunctuation = settings.FormatSpeechPunctuation;
+                BeginWarmUp(showProgress: false, announceModelDownloads: _announceModelDownloads);
+            }
         }
 
         RefreshIdleMemoryTimer();

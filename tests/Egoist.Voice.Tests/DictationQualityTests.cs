@@ -103,6 +103,59 @@ public sealed class DictationQualityTests
     }
 
     [Fact]
+    public void Prefix_lookup_respects_short_names_surrogates_and_longest_match()
+    {
+        foreach (var shortWord in new[] { "я", "ёж", "дом" })
+        {
+            var index = new SpellingIndex([new(shortWord, "A"), new(shortWord + " тут", "B"), new("B", "C")]);
+            Assert.Equal("B A", index.Apply(shortWord.ToUpperInvariant() + " тут " + shortWord));
+            var original = "при" + shortWord + " " + shortWord + "ик";
+            Assert.Same(original, index.Apply(original));
+        }
+        Assert.Equal("имя", PersonalCorrections.Empty.With("𐐀ab", "имя")!.Apply("𐐨ab"));
+    }
+
+    [Theory]
+    [InlineData("Проверь запрос на эскью.", "Проверь запрос на SQL.")]
+    [InlineData("Сохрани запрос в файле. эскью", "Сохрани запрос в файле SQL.")]
+    [InlineData("Подготовь эскюэл-запросы.", "Подготовь SQL-запросы.")]
+    [InlineData("Исправь ошибку в эскью запросе.", "Исправь ошибку в SQL-запросе.")]
+    [InlineData("Покажи логи мсип-серверов.", "Покажи логи MCP-серверов.")]
+    [InlineData("Версия протокола Мсип.", "Версия протокола MCP.")]
+    [InlineData("Настрой под фгубернитеси.", "Настрой под в Kubernetes.")]
+    [InlineData("Оставь один под вкубернитесе.", "Оставь один под в Kubernetes.")]
+    [InlineData("Разверни сервис в кубернитесь.", "Разверни сервис в Kubernetes.")]
+    [InlineData("Покажи логи под в Kubernetes.", "Покажи логи подов в Kubernetes.")]
+    [InlineData("Покажи логиподов в кубернитесе.", "Покажи логи подов в Kubernetes.")]
+    [InlineData("Проверь кластер kubernitis.", "Проверь кластер Kubernetes.")]
+    [InlineData("В порту Docker принимает груз.", "В порту докер принимает груз.")]
+    [InlineData("Работаю с базой данных postgres.", "Работаю с базой данных PostgreSQL.")]
+    public void Bounded_term_repairs_are_stable(string input, string expected)
+    {
+        Assert.Equal(expected, ContextualTerms.Apply(input, true));
+        Assert.Equal(expected, ContextualTerms.Apply(expected, true));
+    }
+
+    [Theory]
+    [InlineData("В порту Docker загрузит образ для терминала.")]
+    [InlineData("Проверь мсип-сервер Minecraft.")]
+    [InlineData("Запрос на помощь. Эскью запросил отчёт.")]
+    [InlineData("Мсип на сцене. Эмси-сервер.")]
+    [InlineData("Введи имя пользователя postgres.")]
+    [InlineData("Запусти postgres -D data.")]
+    [InlineData("Он записал слово «губернитеси» под заголовком.")]
+    [InlineData("Настрой фуберните.")]
+    [InlineData("Запиши «Положи под фуберните» дословно.")]
+    [InlineData("Файл «C:\\Работа\\проект мсип-сервер» и https://host/эскью-запрос.")]
+    [InlineData("~~~\nзапрос в файле. SQL")]
+    [InlineData("[запрос на эскью]")]
+    [InlineData("Сохрани подзапрос в файле. эскью")]
+    [InlineData("Найди логиподов и гластер.")]
+    [InlineData("Адаптируй логи под Kubernetes.")]
+    public void Weak_signals_and_literal_data_do_not_authorize_terms(string input) =>
+        Assert.Equal(input, ContextualTerms.Apply(input, true));
+
+    [Fact]
     public void Long_repeated_terms_are_mapped_without_stacking_replacements()
     {
         var input = string.Concat(Enumerable.Repeat("гитхаб ", 10000));
