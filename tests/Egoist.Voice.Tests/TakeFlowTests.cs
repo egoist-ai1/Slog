@@ -9,6 +9,27 @@ namespace Egoist.Voice.Tests;
 /// <summary>Очередь доставки, TakeContext, порог «Подключаю» и повтор старта при неготовой аудио-службе.</summary>
 public sealed class TakeSequencerTests
 {
+    [Theory]
+    [InlineData("password", false)]
+    [InlineData("unverified", false)]
+    [InlineData("pending", false)]
+    [InlineData("late", false)]
+    [InlineData("safe", true)]
+    public void Failed_processing_can_save_audio_only_for_confirmed_origin(string mode, bool allowed)
+    {
+        var take = new TakeContext(1, 1, 15, CancellationToken.None);
+        try
+        {
+            var field = new DictationField(mode switch
+            {
+                "password" => FieldAccess.Sensitive, "unverified" => FieldAccess.Unknown, _ => FieldAccess.Writable
+            }) { ObservedAt = mode == "late" ? 101 : 50 };
+            take.InitialFieldCheck = mode == "pending" ? new TaskCompletionSource<DictationField>().Task : Task.FromResult(field);
+            take.Release(100);
+            Assert.Equal(allowed, take.HasVerifiedOrigin);
+        }
+        finally { take.Dispose(); }
+    }
     [Fact]
     public async Task Later_take_waits_for_all_earlier_takes_in_release_order()
     {
@@ -548,14 +569,57 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         await f.CancelAsync();
     });
 
+    [Fact]
+    public Task Queued_mouse_press_cannot_drift_to_the_next_window() => dispatcher.RunAsync(async () =>
+    {
+        await using var f = new WindowFixture();
+        await f.ReadyAsync();
+        var original = f.Foreground;
+        var press = new PushToTalkEventArgs(System.Diagnostics.Stopwatch.GetTimestamp(), 0, new PressTarget(original, 42, 101));
+        f.Foreground = 2345;
+        typeof(MainWindow).GetMethod("OnMouseHotkeyPressed", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(f.Window, [null, press]);
+        Assert.Equal(original, f.Window.CurrentTargetWindow);
+        await f.CancelAsync();
+    });
+
+    [Fact]
+    public Task Queued_mouse_press_rejects_virtual_focus_change_even_with_identical_hwnd() => dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        using var watch = new FieldFocusWatch(pid, source.Handle, nativeMessageLoop: true);
+        var press = new PressTarget(source.Handle, pid, source.Handle) { QueueWatch = watch };
+        Assert.True(press.Matches(source.Handle, pid, source.Handle));
+        NotifyWinEvent(0x8005, source.Handle, -4, 0);
+        await WaitUntil(() => watch.Changed);
+        Assert.False(press.Matches(source.Handle, pid, source.Handle));
+        watch.Dispose();
+        Assert.False(watch.Available);
+    });
+
+    [Fact]
+    public Task Safe_switch_after_handoff_is_seen_by_recording_only() => dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        using var queued = new FieldFocusWatch(pid, source.Handle, nativeMessageLoop: true);
+        using var recording = new FieldFocusWatch(pid, source.Handle);
+        queued.HandOffToRecording();
+        await Task.Delay(50);
+        NotifyWinEvent(0x8005, source.Handle, -4, 0);
+        await WaitUntil(() => recording.Changed);
+        Assert.False(queued.Changed);
+    });
+
     private static async Task AssertCapsuleOpensToFullWidth(WindowFixture f)
     {
         await WaitUntil(() => f.Window.CurrentVisualKind == CapsuleVisualStateKind.Listening);
-        Assert.Equal(256, f.Window.CapsuleWidthTarget);
+        Assert.Equal(128, f.Window.CapsuleWidthTarget);
         var deadline = DateTime.UtcNow.AddSeconds(1);
-        while (Math.Abs(f.Window.CapsuleWidth - 256) > 0.5 && DateTime.UtcNow < deadline)
+        while (Math.Abs(f.Window.CapsuleWidth - 128) > 0.5 && DateTime.UtcNow < deadline)
             await Task.Delay(20);
-        Assert.InRange(f.Window.CapsuleWidth, 255.5, 256.5);
+        Assert.InRange(f.Window.CapsuleWidth, 127.5, 128.5);
     }
 
     [Fact]
@@ -567,7 +631,8 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         f.Transcription.SampleHandler = (_, _) => Task.FromResult("текст");
         f.Press(PushToTalkSource.Keyboard);
         await f.ReleaseAsync(PushToTalkSource.Keyboard);
-        await WaitUntil(() => Math.Abs(f.Window.CapsuleWidth - 256) < 0.5);
+        await WaitUntil(() => f.Window.CurrentVisualKind == CapsuleVisualStateKind.Success &&
+            Math.Abs(f.Window.CapsuleWidth - f.Window.CapsuleWidthTarget) < 0.5);
         f.Press(PushToTalkSource.Keyboard);
         await AssertCapsuleOpensToFullWidth(f);
         await f.CancelAsync();
@@ -584,7 +649,7 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         f.Press(PushToTalkSource.Keyboard);
         var releaseA = f.ReleaseAsync(PushToTalkSource.Keyboard);
         await WaitUntil(() => f.Transcription.SampleCalls == 1 && f.Window.CurrentVisualKind == CapsuleVisualStateKind.Recognizing);
-        await WaitUntil(() => Math.Abs(f.Window.CapsuleWidth - 256) < 0.5);
+        await WaitUntil(() => Math.Abs(f.Window.CapsuleWidth - 76) < 0.5);
         f.Press(PushToTalkSource.Keyboard);
         try { await AssertCapsuleOpensToFullWidth(f); }
         finally { gate.SetResult("первый"); }

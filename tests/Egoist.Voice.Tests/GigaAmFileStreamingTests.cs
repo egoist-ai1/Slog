@@ -5,6 +5,56 @@ namespace Egoist.Voice.Tests;
 
 public sealed class GigaAmFileStreamingTests
 {
+    [Fact]
+    public void Stereo_polarity_change_is_smooth_even_across_small_reads()
+    {
+        using var input = new MemoryStream();
+        using var writer = new BinaryWriter(input);
+        for (int i = 0; i < 1280; i++)
+        {
+            writer.Write(1f);
+            writer.Write(i < 640 ? -0.8f : -0.85f);
+        }
+        input.Position = 0;
+        using var stream = new RawSourceWaveStream(input, WaveFormat.CreateIeeeFloatWaveFormat(16000, 2));
+        var reader = new StereoSpeechReader(stream.ToSampleProvider());
+        var output = new float[1280];
+        for (int i = 0; i < output.Length; i += 10) Assert.Equal(10, reader.Read(output, i, 10));
+        Assert.Equal(0.1f, output[639], 5);
+        Assert.Equal(0.925f, output[719], 5);
+        for (int i = 640; i < 720; i++) Assert.InRange(Math.Abs(output[i] - output[i - 1]), 0, 0.03f);
+        Assert.Equal(0, reader.Read(output, 0, 10));
+    }
+
+    [Theory]
+    [InlineData(1f, 1f)]
+    [InlineData(0f, 0.5f)]
+    [InlineData(-1f, 1f)]
+    [InlineData(-0.95f, 0.975f)]
+    [InlineData(-0.5f, 0.25f)]
+    public void Stereo_stream_and_contiguous_reader_preserve_voice_across_partial_blocks(float right, float expected)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"slog-stereo-{Guid.NewGuid():N}.wav");
+        try
+        {
+            var tone = Enumerable.Range(0, 1503).Select(i => 0.5f * MathF.Sin(0.13f * i)).ToArray();
+            using (var writer = new WaveFileWriter(path, WaveFormat.CreateIeeeFloatWaveFormat(16_000, 2)))
+            {
+                foreach (var value in tone)
+                {
+                    writer.WriteSample(value);
+                    writer.WriteSample(value * right);
+                }
+            }
+            var mono = AudioSampleReader.ReadMono16Khz(path);
+            var streamed = Assert.Single(AudioSampleReader.ReadChunks(path)).Samples;
+            Assert.Equal(tone.Length, mono.Length);
+            Assert.True(streamed.Span.SequenceEqual(mono));
+            for (var i = 0; i < tone.Length; i++) Assert.InRange(Math.Abs(tone[i] * expected - mono[i]), 0, 1e-7f);
+        }
+        finally { File.Delete(path); }
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(3500)]

@@ -10,7 +10,7 @@ public partial class MainWindow
     // если одно целевое окно зависло и ушло за бюджет.
     private static readonly FieldProbeLimiter FieldChecks = new();
 
-    private static Task<DictationField> InspectInitialFieldAsync(TakeContext take, FieldInspector inspect)
+    private static Task<DictationField> InspectInitialFieldAsync(TakeContext take, FieldInspector inspect, PressTarget? target)
     {
         // Между первым ответом и распознаванием пользователь может уйти в соседнее
         // поле и вернуться. Ввод здесь ожидаем, включая отпускание кнопки диктовки.
@@ -19,6 +19,10 @@ public partial class MainWindow
         uint child = 0;
         if (focus != 0) GameForegroundPolicy.GetWindowThreadProcessId(focus, out child);
         take.RecordingFocus = new FieldFocusWatch(process, take.TargetWindow, childProcess: child);
+        target?.QueueWatch?.HandOffToRecording();
+        if (target is { } press && !press.Matches(NativeMethods.GetForegroundWindow(), process, focus))
+            return Task.FromResult(default(DictationField));
+        take.QueueFocus = target?.QueueWatch;
         // Release должен видеть готовность самого запроса без второго await в очереди окна.
         return inspect(take.TargetWindow, focus, take.InitialProbeToken, FieldProbeStage.Initial);
     }
@@ -29,8 +33,7 @@ public partial class MainWindow
             return await _delivery.DeliverAsync(text, take.TargetWindow, token);
         var initial = await initialCheck.WaitAsync(token);
         if (initial.Access == FieldAccess.Sensitive) return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
-        if (initial.Access == FieldAccess.Unknown ||
-            (take.ReleaseTimestamp != 0 && initial.ObservedAt > take.ReleaseTimestamp))
+        if (!take.HasVerifiedOrigin)
             return new(DictationDeliveryStatus.UnverifiedTarget);
         var active = _interactionHooks.CaptureForegroundTarget();
         var focus = GetFocusedChildWindow(active);
@@ -39,7 +42,7 @@ public partial class MainWindow
         // Подписка остаётся на потоке окна до завершения вставки, включая повторы.
         GameForegroundPolicy.GetWindowThreadProcessId(active, out var pid);
         var virtualField = initial.RuntimeId is { Length: > 0 };
-        if (virtualField && (pid == 0 || take.RecordingFocus is { Available: false }))
+        if (virtualField && pid == 0)
             return new(DictationDeliveryStatus.UnverifiedTarget);
         using var watch = virtualField ? new FieldFocusWatch(pid, active,
             childProcess: active == take.TargetWindow ? initial.ProviderProcess : 0) : null;
@@ -92,14 +95,16 @@ public partial class MainWindow
         return await FieldChecks.RunAsync(pid, () =>
         {
             if (token.IsCancellationRequested || !MatchesFocus()) return default;
-            var field = InspectAutomationField(() => AutomationElement.FocusedElement, focus, policy.Method);
+            var field = InspectAutomationField(() => AutomationElement.FocusedElement, focus, policy.Method,
+                locate: stage == FieldProbeStage.Initial);
             if (field.Access == FieldAccess.Sensitive) return field;
             return MatchesFocus() ? field : default;
         }, token, stage, watch?.Available == true ? watch.ConfirmInitialAsync : null)
             .ConfigureAwait(stage == FieldProbeStage.Initial);
     }
 
-    internal static DictationField InspectAutomationField(Func<AutomationElement?> focused, nint focus, PasteMethod method)
+    internal static DictationField InspectAutomationField(Func<AutomationElement?> focused, nint focus, PasteMethod method,
+        bool locate = false)
     {
         // Запрашиваем метаданные одним вызовом. Текст, выделение и имя поля не запрашиваем.
         var request = new CacheRequest();
@@ -109,6 +114,7 @@ public partial class MainWindow
         request.Add(AutomationElement.ControlTypeProperty);
         request.Add(AutomationElement.ClassNameProperty);
         request.Add(ValuePattern.IsReadOnlyProperty);
+        if (locate) request.Add(AutomationElement.BoundingRectangleProperty);
         using var scope = request.Activate();
         var element = focused();
         var password = element?.GetCachedPropertyValue(AutomationElement.IsPasswordProperty, true);
@@ -125,7 +131,9 @@ public partial class MainWindow
             element.Cached.ClassName is "SearchBox" or "AutoSuggestBox" or "OmniboxViewViews";
         return new(writable ? FieldAccess.Writable : FieldAccess.ReadOnly, focus, id, single)
         {
-            ProviderProcess = owner, ProcessFromWindow = reported == 0
+            ProviderProcess = owner, ProcessFromWindow = reported == 0,
+            Monitor = locate && element.GetCachedPropertyValue(AutomationElement.BoundingRectangleProperty, true) is System.Windows.Rect bounds
+                ? NativeMethods.MonitorForBounds(bounds) : 0
         };
     }
 

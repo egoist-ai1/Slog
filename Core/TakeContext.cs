@@ -65,6 +65,15 @@ internal sealed class TakeContext
 
     internal Task<DictationField>? InitialFieldCheck { get; set; }
     internal FieldFocusWatch? RecordingFocus { get; set; }
+    // Владелец этой подписки — поток мыши. После отпускания финальный флаг остаётся доступен.
+    internal FieldFocusWatch? QueueFocus { get; set; }
+
+    internal bool HasVerifiedOrigin =>
+        InitialFieldCheck is { IsCompletedSuccessfully: true } check &&
+        check.Result.Access is FieldAccess.Writable or FieldAccess.ReadOnly &&
+        (ReleaseTimestamp == 0 || check.Result.ObservedAt <= ReleaseTimestamp) &&
+        QueueFocus?.Changed != true &&
+        (check.Result.RuntimeId is not { Length: > 0 } || RecordingFocus is not { Available: false });
 
     internal CancellationToken InitialProbeToken =>
         (_initialProbe ??= CancellationTokenSource.CreateLinkedTokenSource(Token)).Token;

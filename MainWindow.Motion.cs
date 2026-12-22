@@ -7,7 +7,7 @@ using Egoist.Voice.Services;
 
 namespace Egoist.Voice;
 
-/// <summary>Частота кадров капсулы: min(refresh монитора, 144) Гц для волны и всех Storyboard; замер кадров по переменной окружения.</summary>
+/// <summary>Частота капсулы по монитору. Для волны достаточно 60 обновлений в секунду.</summary>
 public partial class MainWindow
 {
     private const int WmDisplayChange = 0x007E;
@@ -58,7 +58,8 @@ public partial class MainWindow
         _displayRefreshHz = refresh;
         _motionFrameRate = fps;
         _frameRateApplied = true;
-        _waveCadence.TargetFps = fps;
+        // Измеритель уровня меняется с частотой аудиокадров. На 144/240 Гц не дублируем их.
+        _waveCadence.TargetFps = Math.Min(fps, 60);
         foreach (var resource in Resources.Values)
         {
             if (resource is not Storyboard storyboard) continue;

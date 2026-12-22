@@ -42,6 +42,77 @@ public sealed class CapsuleRecentreTests
 public sealed class CapsulePositionServiceTests
 {
     [Fact]
+    public void Hidden_windows_follow_fullscreen_to_portrait_and_back_without_activation()
+    {
+        using var editor = new System.Windows.Forms.Form { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None,
+            StartPosition = System.Windows.Forms.FormStartPosition.Manual };
+        using var capsule = new System.Windows.Forms.Form { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None,
+            StartPosition = System.Windows.Forms.FormStartPosition.Manual, Size = new System.Drawing.Size(280, 88) };
+        var handle = capsule.Handle;
+        NativeMethods.MakeWindowNonActivating(handle);
+        var screens = System.Windows.Forms.Screen.AllScreens;
+        foreach (var screen in screens.Concat(screens.Reverse()))
+        {
+            editor.Bounds = screen.Bounds;
+            var target = NativeLiveEditTarget.MonitorForField(editor.Handle);
+            Assert.NotEqual(0, target);
+            Assert.True(NativeMethods.TryClampToMonitorWorkArea(handle, target));
+            Assert.Equal(target, NativeMethods.MonitorFromWindow(handle, 0));
+            Assert.True(screen.WorkingArea.Contains(capsule.Bounds));
+            Assert.NotEqual(handle, NativeMethods.GetForegroundWindow());
+            Assert.False(capsule.Visible);
+        }
+    }
+
+    [Fact]
+    public void Virtual_field_uses_physical_screen_coordinates_and_ignores_empty_rectangles()
+    {
+        Assert.Equal(0, NativeMethods.MonitorForBounds(System.Windows.Rect.Empty));
+        Assert.Equal(0, NativeMethods.MonitorForBounds(new System.Windows.Rect(0, 0, 0, 0)));
+        foreach (var screen in System.Windows.Forms.Screen.AllScreens)
+        {
+            var area = screen.WorkingArea;
+            var monitor = NativeMethods.MonitorForBounds(new System.Windows.Rect(area.Left + 10, area.Top + 10, 20, 20));
+            Assert.True(NativeMethods.HasWorkArea(monitor));
+        }
+        Assert.False(NativeMethods.HasWorkArea(0));
+    }
+
+    [Fact]
+    public void Manual_anchor_survives_restart_on_primary_monitor_with_different_dpi()
+    {
+        var work = new System.Drawing.Rectangle(1920, 0, 1920, 1080);
+        var rect = new System.Drawing.Rectangle(2400, 200, 560, 176);
+        var saved = new CapsulePosition(1200, 100, 280, CapsuleAnchor.From(work, rect));
+        var json = System.Text.Json.JsonSerializer.Serialize(saved);
+        var loaded = System.Text.Json.JsonSerializer.Deserialize<CapsulePosition>(json)!;
+        Assert.Equal(rect.Location, CapsuleAnchor.Place(work, rect.Size, loaded.Anchor, 2));
+        var legacy = System.Text.Json.JsonSerializer.Deserialize<CapsulePosition>("""{"Left":1200,"Top":100,"WindowWidth":280}""");
+        Assert.Equal(new CapsulePosition(1200, 100, 280), legacy);
+    }
+
+    [Fact]
+    public void Default_tracks_actual_work_area_across_gap_and_dpi_change()
+    {
+        var screen = new System.Drawing.Rectangle(-2720, -320, 2560, 1380);
+        Assert.Equal(new System.Drawing.Point(-1650, 898), CapsuleAnchor.Place(screen, new(420, 132), null, 1.5));
+        Assert.Equal(new System.Drawing.Point(820, 932), CapsuleAnchor.Place(new(0, 0, 1920, 1040), new(280, 88), null, 1));
+        Assert.Equal(new System.Drawing.Point(-50, 30), CapsuleAnchor.Place(new(-50, 30, 120, 45), new(280, 88), null, 1));
+    }
+
+    [Fact]
+    public void Drag_tracks_relative_position_and_round_trips_without_drift()
+    {
+        var source = new System.Drawing.Rectangle(0, 0, 1920, 1040);
+        var window = new System.Drawing.Rectangle(410, 476, 280, 88);
+        var anchor = CapsuleAnchor.From(source, window);
+        Assert.Equal(new CapsuleAnchor(0.25, 0.5), anchor);
+        Assert.Equal(new System.Drawing.Point(-2185, 304),
+            CapsuleAnchor.Place(new(-2720, -320, 2560, 1380), new(420, 132), anchor, 1.5));
+        Assert.Equal(window.Location, CapsuleAnchor.Place(source, window.Size, anchor, 1));
+    }
+
+    [Fact]
     public void ClampKeepsSavedPositionWhenItIsVisible()
     {
         var result = CapsulePositionService.Clamp(new CapsulePosition(240, 180), 286, 72, 0, 0, 1920, 1080);

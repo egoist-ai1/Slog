@@ -275,6 +275,32 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
     internal static nint FocusForWindow(nint window) => window == 0
         ? 0 : FocusForThread(GameForegroundPolicy.GetWindowThreadProcessId(window, out _));
 
+    internal static nint MonitorForField(nint window)
+    {
+        if (window == 0) return 0;
+        var thread = GameForegroundPolicy.GetWindowThreadProcessId(window, out _);
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        if (thread != 0 && GetGUIThreadInfo(thread, ref info) && info.Active == window && info.Focus != 0)
+        {
+            // Окно редактора может пересекать границу экранов. Нативная каретка точнее его центра.
+            var point = new System.Drawing.Point(info.Left, info.Top);
+            if (info.Caret == info.Focus && info.Bottom > info.Top && ClientToScreen(info.Caret, ref point))
+            {
+                var caretMonitor = MonitorFromPoint(point, 0);
+                if (caretMonitor != 0) return caretMonitor;
+            }
+            var focused = NativeMethods.MonitorFromWindow(info.Focus, 0);
+            if (focused != 0) return focused;
+        }
+        return NativeMethods.MonitorFromWindow(window, 0);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(nint window, ref System.Drawing.Point point);
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromPoint(System.Drawing.Point point, uint flags);
+
     private static nint FocusForThread(uint id)
     {
         if (id == 0) return 0;

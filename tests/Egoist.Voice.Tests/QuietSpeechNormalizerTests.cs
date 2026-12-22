@@ -95,4 +95,23 @@ public sealed class QuietSpeechNormalizerTests
         QuietSpeechNormalizer.Apply(samples);
         Assert.Equal(before, samples);
     }
+
+    [Theory]
+    [InlineData(512)]
+    [InlineData(513)]
+    [InlineData(1_000)]
+    public void Quiet_phrase_uses_the_same_percentile_across_the_stack_limit(int frames)
+    {
+        const int frameSize = 320;
+        var samples = new float[frames * frameSize];
+        var percentile = (int)Math.Floor((frames - 1) * 0.98);
+        for (var frame = 0; frame < frames; frame++)
+            samples[frame * frameSize] = frame > percentile ? 0.1f : 0.01f;
+
+        var normalized = QuietSpeechNormalizer.Apply(samples);
+
+        Assert.InRange(20 * Math.Log10(normalized[percentile * frameSize]), -14.01, -13.99);
+        samples[percentile * frameSize] = 0.1f;
+        Assert.Same(samples, QuietSpeechNormalizer.Apply(samples));
+    }
 }

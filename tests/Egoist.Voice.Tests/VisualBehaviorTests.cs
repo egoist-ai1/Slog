@@ -32,14 +32,14 @@ public sealed class VisualBehaviorTests
     }
 
     [Fact]
-    public void Flat_waveform_uses_the_same_lime_at_the_edges_and_centre()
+    public void Flat_waveform_uses_the_same_paper_tone_at_the_edges_and_centre()
     {
         var centre = CapsuleWaveformProfile.CreateBarBrush(
             CapsuleWaveformProfile.BarCount / 2, CapsuleWaveformProfile.BarCount).Color;
         var edge = CapsuleWaveformProfile.CreateBarBrush(0, CapsuleWaveformProfile.BarCount).Color;
 
         Assert.Equal(centre, edge);
-        Assert.Equal(System.Windows.Media.Color.FromRgb(168, 255, 0), centre);
+        Assert.Equal(System.Windows.Media.Color.FromRgb(245, 245, 242), centre);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class VisualBehaviorTests
     [Fact]
     public void Waveform_fills_the_space_the_capsule_gives_it()
     {
-        const double availableWidth = 218 - 70 - 18;
+        const double availableWidth = 128 - 56 - 12;
 
         Assert.InRange(CapsuleWaveformProfile.TotalWidth / availableWidth, 0.9, 1.0);
     }

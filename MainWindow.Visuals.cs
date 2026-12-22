@@ -138,11 +138,14 @@ public partial class MainWindow
             if (elapsedSeconds != _lastDisplayedRecordingSecond)
             {
                 _lastDisplayedRecordingSecond = elapsedSeconds;
-                if (elapsedSeconds >= 1)
+                if (elapsedSeconds >= 10)
                 {
                     RecordingTimerText.Text = $"{elapsedSeconds / 60}:{elapsedSeconds % 60:00}";
                     if (RecordingTimerText.Visibility != Visibility.Visible)
+                    {
+                        AnimateCapsuleWidth(TimedWidth);
                         RecordingTimerText.Visibility = Visibility.Visible;
+                    }
                 }
                 else if (RecordingTimerText.Visibility != Visibility.Collapsed)
                 {
@@ -246,11 +249,11 @@ public partial class MainWindow
         StopStateAnimations();
         BeginStateStoryboard("SuccessStoryboard");
         ShowCapsule();
-        // Галочка 180 мс + пауза 700 мс; предупреждающие подписи читаются дольше.
+        // Предупреждения оставляем дольше обычного подтверждения.
         ScheduleHide(label == "Вставлено" ? SuccessHoldDelay : TimeSpan.FromSeconds(2.2));
     }
 
-    private static readonly TimeSpan SuccessHoldDelay = TimeSpan.FromMilliseconds(880);
+    private static readonly TimeSpan SuccessHoldDelay = TimeSpan.FromMilliseconds(560);
     private static readonly TimeSpan ErrorHoldDelay = TimeSpan.FromSeconds(2.5);
 
     private void ShowClipboardFallback()
@@ -467,11 +470,15 @@ public partial class MainWindow
         SetCancelActionVisible(state.CanCancel);
         AnnounceState(state);
 
-        var compact = state.Kind == CapsuleVisualStateKind.Arming;
-        GapColumn.Width = new GridLength(compact ? 0 : 10);
-        ActionDividerColumn.Width = new GridLength(compact ? 0 : 10);
-        ActionColumn.Width = new GridLength(compact ? 0 : 32);
-        AnimateCapsuleWidth(state.Kind == CapsuleVisualStateKind.Arming ? ArmingWidth : 256,
+        var thinking = showDots && !showLabel;
+        StateGlyph.Visibility = thinking ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetColumn(CenterContent, thinking ? 0 : 2);
+        Grid.SetColumnSpan(CenterContent, thinking ? 3 : 1);
+        Grid.SetColumnSpan(StateGlyph, state.Kind == CapsuleVisualStateKind.Arming ? 5 : 1);
+        GapColumn.Width = new GridLength(state.Kind == CapsuleVisualStateKind.Arming ? 0 : 4);
+        ActionDividerColumn.Width = new GridLength(state.CanCancel ? 4 : 0);
+        ActionColumn.Width = new GridLength(state.CanCancel ? 24 : 0);
+        AnimateCapsuleWidth(WidthForState(state, showLabel, showDots),
             opening: state.Kind == CapsuleVisualStateKind.Listening);
 
         if (stateChanged) ApplyThemeToCapsule();
@@ -542,9 +549,7 @@ public partial class MainWindow
         ProcessingDot3Scale.ScaleX = ProcessingDot3Scale.ScaleY = 1;
 
         CapsuleBody.BeginAnimation(FrameworkElement.WidthProperty, null);
-        var reducedWidth = _lastVisualStateKind == CapsuleVisualStateKind.Arming ? ArmingWidth : 256;
-        CapsuleBody.Width = reducedWidth;
-        _capsuleWidthTarget = reducedWidth;
+        CapsuleBody.Width = _capsuleWidthTarget;
         _capsuleWidthVersion++;
 
         if (_hideRequested)
@@ -559,6 +564,11 @@ public partial class MainWindow
     private void ApplyThemeToCapsule()
     {
         BuildWaveform();
+        var foreground = EffectiveTheme == EffectiveAppTheme.HighContrast
+            ? System.Windows.SystemColors.WindowTextBrush : PrimaryTextBrush;
+        ProcessingDot1.Fill = ProcessingDot2.Fill = ProcessingDot3.Fill = foreground;
+        StartRing.Stroke = TailArc.Stroke = EffectiveTheme == EffectiveAppTheme.HighContrast
+            ? System.Windows.SystemColors.WindowTextBrush : AccentBrush;
         SetStateDisc(_lastVisualStateKind switch
         {
             CapsuleVisualStateKind.Listening or CapsuleVisualStateKind.Recognizing => ActiveDiscBrush,
@@ -608,8 +618,7 @@ public partial class MainWindow
                 ? ErrorBrush
                 : PrimaryTextBrush;
             RecordingTimerText.Foreground = CapsuleMutedBrush;
-            RootBorder.PhysicalStroke = _lastVisualStateKind == CapsuleVisualStateKind.Error ||
-                _lastVisualStateKind == CapsuleVisualStateKind.Downloading && _lastTransferStage == ModelTransferStage.Failed ? 1.25 : 1.0;
+            RootBorder.PhysicalStroke = 0;
 
         }
     }
@@ -636,9 +645,21 @@ public partial class MainWindow
             ? System.Windows.SystemColors.HighlightBrush
             : brush;
 
-    /// <summary>
-    /// Morphs the capsule between state widths.
-    /// </summary>
+    private const double ListeningWidth = 128;
+    private const double TimedWidth = 172;
+
+    private double WidthForState(CapsuleVisualState state, bool showLabel, bool showDots)
+    {
+        if (state.Kind == CapsuleVisualStateKind.Arming) return 40;
+        if (state.Kind == CapsuleVisualStateKind.Listening) return ListeningWidth;
+        if (!showLabel && showDots) return 76;
+        if (state.Progress.HasValue) return 256;
+        StateLabel.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        var content = StateLabel.DesiredSize.Width + (showDots ? 28 : 0);
+        return Math.Clamp(Math.Ceiling(content + (state.CanCancel ? 76 : 52)), 96, 256);
+    }
+
+    /// <summary>Ширина меняется внутри окна без перемещения HWND.</summary>
     /// <remarks>
     /// The animation now runs on an element inside a fixed-size window. Animating
     /// <c>Window.Width</c> meant a HWND resize plus a separate, non-atomic <c>SetWindowPos</c> to
@@ -646,10 +667,7 @@ public partial class MainWindow
     /// layout pass and a re-rasterization of the supersampled chrome behind it. The window is
     /// simply large enough for the widest state now, and the body is centred inside it.
     /// </remarks>
-    private const double ArmingWidth = 48;
-
-    /// <summary>Конечное значение, которым сейчас владеет WidthProperty капсулы (совпадает с Width в xaml).</summary>
-    private double _capsuleWidthTarget = 256;
+    private double _capsuleWidthTarget = ListeningWidth;
 
     /// <summary>Номер последней запущенной анимации ширины: Completed вытесненной анимации игнорируется.</summary>
     private int _capsuleWidthVersion;
@@ -657,7 +675,7 @@ public partial class MainWindow
     private void AnimateCapsuleWidth(double targetWidth, bool opening = false)
     {
         // Сравниваем с целью, а не с ActualWidth: ActualWidth отстаёт на такт и при нажатии во время
-        // идущей анимации 256 -> 48 принимал устаревшие 256 за «уже достигнуто».
+        // идущей анимации закрытия принимал старую ширину за «уже достигнуто».
         if (Math.Abs(_capsuleWidthTarget - targetWidth) < 0.1)
         {
             return;

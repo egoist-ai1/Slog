@@ -9,7 +9,24 @@ namespace Egoist.Voice.Services;
 /// zero here, which is what lets the old coordinate be re-centred instead of shifting the capsule
 /// sideways on first launch after an update.
 /// </summary>
-internal sealed record CapsulePosition(double Left, double Top, double WindowWidth = 0);
+internal sealed record CapsulePosition(double Left, double Top, double WindowWidth = 0, CapsuleAnchor? Anchor = null);
+
+// Координаты относительно свободного пути окна внутри одного рабочего стола.
+// Сохраняем доли между переносами, чтобы округления при смене DPI не накапливались.
+internal readonly record struct CapsuleAnchor(double X, double Y)
+{
+    internal static CapsuleAnchor From(System.Drawing.Rectangle work, System.Drawing.Rectangle window) =>
+        new(Math.Clamp((window.Left - work.Left) / (double)Math.Max(1, work.Width - window.Width), 0, 1),
+            Math.Clamp((window.Top - work.Top) / (double)Math.Max(1, work.Height - window.Height), 0, 1));
+
+    internal static System.Drawing.Point Place(System.Drawing.Rectangle work, System.Drawing.Size size,
+        CapsuleAnchor? manual, double scale)
+    {
+        int dx = Math.Max(0, work.Width - size.Width), dy = Math.Max(0, work.Height - size.Height);
+        return new(work.Left + (int)Math.Round(dx * (manual?.X ?? 0.5)),
+            work.Top + (int)Math.Round(manual is { } anchor ? dy * anchor.Y : Math.Max(0, dy - 20 * scale)));
+    }
+}
 
 internal sealed class CapsulePositionService
 {
@@ -35,7 +52,7 @@ internal sealed class CapsulePositionService
         }
     }
 
-    internal void Save(double left, double top, double windowWidth)
+    internal void Save(double left, double top, double windowWidth, CapsuleAnchor? anchor)
     {
         try
         {
@@ -44,7 +61,7 @@ internal sealed class CapsulePositionService
             var temporaryPath = _settingsPath + ".tmp";
             File.WriteAllText(
                 temporaryPath,
-                JsonSerializer.Serialize(new CapsulePosition(left, top, windowWidth)));
+                JsonSerializer.Serialize(new CapsulePosition(left, top, windowWidth, anchor)));
             File.Move(temporaryPath, _settingsPath, overwrite: true);
         }
         catch (Exception exception)
@@ -68,7 +85,7 @@ internal sealed class CapsulePositionService
         return new CapsulePosition(
             saved.Left - ((currentWindowWidth - previousWidth) / 2),
             saved.Top,
-            currentWindowWidth);
+            currentWindowWidth, saved.Anchor);
     }
 
     internal static CapsulePosition Clamp(

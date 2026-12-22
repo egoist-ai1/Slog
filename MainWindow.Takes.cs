@@ -51,16 +51,16 @@ public partial class MainWindow
         else if (CanStartRecording) await StartRecordingAsync(Stopwatch.GetTimestamp());
     }
 
-    private Task StartRecordingAsync(long pressTimestamp)
+    private Task StartRecordingAsync(long pressTimestamp, PressTarget? target = null)
     {
         // Окно-цель фиксируется один раз, до любых асинхронных операций с устройством.
         var take = new TakeContext(++_takeCounter, pressTimestamp,
-            _interactionHooks.CaptureForegroundTarget(), _lifetimeCancellation.Token)
+            target?.Window ?? _interactionHooks.CaptureForegroundTarget(), _lifetimeCancellation.Token)
         {
             StartedUtc = DateTime.UtcNow
         };
         if (_interactionHooks.InspectField is { } inspect)
-            take.InitialFieldCheck = InspectInitialFieldAsync(take, inspect);
+            take.InitialFieldCheck = InspectInitialFieldAsync(take, inspect, target);
         _activeTakes.Add(take);
         _latestTake = take;
         return take.StartTask = StartTakeAsync(take);
@@ -77,9 +77,14 @@ public partial class MainWindow
         _recordingStartedUtc = take.StartedUtc;
         _isRecording = true;
         _interactionHooks.ArmCancel();
+        var previousMonitor = _capsuleMonitor;
+        _capsuleMonitor = NativeLiveEditTarget.MonitorForField(take.TargetWindow);
+        var movedWhileVisible = IsVisible && _capsuleMonitor != previousMonitor;
         // Капсула появляется сразу, без текста; «Подключаю» — только если старт затянется.
         SetArmingState();
         ShowCapsule();
+        if (movedWhileVisible) ApplyMotionFrameRate();
+        if (take.InitialFieldCheck is { } check) _ = FollowVerifiedFieldAsync(take, check);
         MeasureFirstFrame(take.PressTimestamp);
         _ = ShowConnectingIfSlowAsync(take, Stopwatch.GetTimestamp());
         // Модель могла не дойти до готовности: прогреваем параллельно с речью, звук копится.
@@ -383,7 +388,7 @@ public partial class MainWindow
             // Persistence is deliberately queued only after capture has completed and speech has
             // been accepted. Escape/pause cancellation never reaches this branch, and Media
             // Foundation work runs on the bounded history worker rather than the UI/WASAPI thread.
-            if (!sensitiveTarget && RecentRecordingPersistencePolicy.ShouldQueue(
+            if (!sensitiveTarget && take.HasVerifiedOrigin && RecentRecordingPersistencePolicy.ShouldQueue(
                     completedCapture,
                     cancellationToken.IsCancellationRequested,
                     _saveRecentRecordings) &&

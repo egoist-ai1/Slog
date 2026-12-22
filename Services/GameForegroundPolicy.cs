@@ -145,13 +145,22 @@ internal sealed class ForegroundApplicationMonitor : IDisposable
     private uint _currentProcessId;
     private bool _disposed;
 
-    internal ForegroundApplicationMonitor()
+    private readonly Func<uint, ForegroundApplication> _describe;
+
+    internal ForegroundApplicationMonitor(Func<uint, ForegroundApplication>? describe = null)
     {
         _callback = OnForegroundChanged;
+        _describe = describe ?? GameForegroundPolicy.Describe;
     }
 
     internal bool ForegroundIsGame => _isGame;
     internal string ForegroundProcessName => _processName;
+
+    // WH_MOUSE_LL и EVENT_SYSTEM_FOREGROUND приходят на один поток, но в разном порядке.
+    // На промахе не запускаем UIA, логирование или таймеры внутри хука.
+    internal bool IsGameAtPress(nint window, uint pid) =>
+        window != 0 && pid != 0 && (window == _currentWindow && pid == _currentProcessId
+            ? _isGame : _describe(pid).IsGame);
 
     /// <summary>Must be called from a thread that pumps messages: WinEvent hooks are delivered there.</summary>
     internal void Start()
@@ -180,7 +189,7 @@ internal sealed class ForegroundApplicationMonitor : IDisposable
         int objectId,
         int childId,
         uint threadId,
-        uint eventTime) => Refresh(window);
+        uint eventTime) => Refresh(NativeMethods.GetForegroundWindow());
 
     private void Refresh(nint window)
     {
@@ -199,6 +208,11 @@ internal sealed class ForegroundApplicationMonitor : IDisposable
             return;
         }
 
+        Observe(window, processId);
+    }
+
+    internal void Observe(nint window, uint processId)
+    {
         _currentWindow = window;
         _currentProcessId = processId;
 
@@ -207,8 +221,9 @@ internal sealed class ForegroundApplicationMonitor : IDisposable
         // answer during the first press after an Alt-Tab, and Windows reusing a process id that a
         // game held earlier — which would either kill the trigger in an ordinary application or,
         // worse, fire it inside a game.
-        Apply(GameForegroundPolicy.Describe(processId));
-        if (!_isGame) ChromiumFieldWarmup.OnForeground(window, processId, _processName);
+        var wasGame = _isGame;
+        Apply(_describe(processId));
+        ChromiumFieldWarmup.OnForeground(window, processId, _processName, leavingGame: wasGame);
     }
 
     private void Apply(ForegroundApplication application)

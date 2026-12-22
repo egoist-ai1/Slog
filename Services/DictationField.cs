@@ -81,6 +81,7 @@ internal readonly record struct DictationField(
     bool NativeMultiline = false, bool DigitsOnly = false)
 {
     internal long ObservedAt { get; init; }
+    internal nint Monitor { get; init; }
     internal uint ProviderProcess { get; init; }
     internal bool ProcessFromWindow { get; init; }
     internal int? RemainingCharacters { get; init; }

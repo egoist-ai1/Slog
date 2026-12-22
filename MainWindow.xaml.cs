@@ -17,19 +17,17 @@ namespace Egoist.Voice;
 
 public partial class MainWindow : Window, IDisposable
 {
-    private static readonly SolidColorBrush ActiveDiscBrush = FrozenBrush("#A8FF00");
+    private static readonly SolidColorBrush ActiveDiscBrush = FrozenBrush("#D7FF3C");
     private static readonly SolidColorBrush SuccessDiscBrush = FrozenBrush("#00000000");
-    private static readonly SolidColorBrush CapsuleInkBrush = FrozenBrush("#000000");
-    private static readonly SolidColorBrush CapsuleRimBrush = FrozenBrush("#2C2C34");
-    private static readonly SolidColorBrush CapsuleActiveRimBrush = FrozenBrush("#3B5212");
-    private static readonly SolidColorBrush CapsuleTextBrush = FrozenBrush("#FAFAFA");
+    private static readonly SolidColorBrush CapsuleInkBrush = FrozenBrush("#141416");
+    private static readonly SolidColorBrush CapsuleRimBrush = FrozenBrush("#26262A");
+    private static readonly SolidColorBrush CapsuleTextBrush = FrozenBrush("#F5F5F2");
     private SolidColorBrush IdleBorderBrush => CapsuleRimBrush;
-    private System.Windows.Media.Brush ActiveBorderBrush => CapsuleActiveRimBrush;
+    private System.Windows.Media.Brush ActiveBorderBrush => CapsuleRimBrush;
     private SolidColorBrush SurfaceBrush => CapsuleInkBrush;
     private SolidColorBrush PrimaryTextBrush => CapsuleTextBrush;
-    private static readonly SolidColorBrush CapsuleMutedBrush = FrozenBrush("#9A9AA2");
-    private static readonly SolidColorBrush LimeBrush = FrozenBrush("#A8FF00");
-    private SolidColorBrush AccentBrush => LimeBrush;
+    private static readonly SolidColorBrush CapsuleMutedBrush = FrozenBrush("#B5B3AD");
+    private SolidColorBrush AccentBrush => ActiveDiscBrush;
     // Капсула всегда чёрная, поэтому берём янтарь тёмной темы (значение AppWarningBrush из Themes/Dark.xaml):
     // контраст #F59E0B на #000000 = 9,8:1 (L = 0,439; (0,439 + 0,05) / (0 + 0,05)), порог 4,5:1.
     private static readonly SolidColorBrush CapsuleErrorBrush = FrozenBrush("#F59E0B");
@@ -55,6 +53,8 @@ public partial class MainWindow : Window, IDisposable
     private readonly DictationDeliveryService _delivery;
     private readonly IModelManager _modelManager;
     private readonly CapsulePositionService _positionService = new();
+    private nint _capsuleMonitor;
+    private CapsuleAnchor? _manualAnchor;
     private readonly DictationSettingsService _settingsService;
     private readonly AppThemeService _themeService;
     private readonly RecentRecordingHistoryService _recentRecordings;
@@ -621,7 +621,7 @@ public partial class MainWindow : Window, IDisposable
         {
             return;
         }
-        BeginPushToTalk(PushToTalkSource.Keyboard, args.PressTimestamp);
+        BeginPushToTalk(PushToTalkSource.Keyboard, args.PressTimestamp, args.Target);
     }
 
     private async void OnHotkeyReleased(object? sender, PushToTalkEventArgs args)
@@ -639,7 +639,7 @@ public partial class MainWindow : Window, IDisposable
         {
             return;
         }
-        BeginPushToTalk(PushToTalkSource.Mouse, args.PressTimestamp);
+        BeginPushToTalk(PushToTalkSource.Mouse, args.PressTimestamp, args.Target);
     }
 
     private async void OnMouseHotkeyReleased(object? sender, PushToTalkEventArgs args)
@@ -651,7 +651,7 @@ public partial class MainWindow : Window, IDisposable
         await EndPushToTalkAsync(PushToTalkSource.Mouse, args.ReleaseTimestamp);
     }
 
-    private void BeginPushToTalk(PushToTalkSource source, long pressTimestamp)
+    private void BeginPushToTalk(PushToTalkSource source, long pressTimestamp, PressTarget? target)
     {
         // Нажатие во время распознавания прошлой фразы разрешено: у каждой записи свой TakeContext.
         if (_disposed || _isChangingCapture || _isCancellingCapture || CurrentAudioCaptureState.IsUserPaused)
@@ -678,7 +678,7 @@ public partial class MainWindow : Window, IDisposable
             try { _audioCapture.CapTail(press); }
             catch (Exception exception) { AppLog.Write("CapTail failed", exception); }
         }
-        _ = StartRecordingAsync(press);
+        _ = StartRecordingAsync(press, target);
     }
 
     private long _lastPushDropLogTimestamp;
@@ -897,10 +897,12 @@ public partial class MainWindow : Window, IDisposable
 
         e.Handled = true;
         var handle = new WindowInteropHelper(this).Handle;
+        _capsuleMonitor = 0;
         NativeMethods.BeginWindowDrag(handle);
         KeepCapsuleOnScreen();
+        _manualAnchor = NativeMethods.ReadAnchor(handle);
         ApplyMotionFrameRate();
-        _positionService.Save(Left, Top, Width);
+        _positionService.Save(Left, Top, Width, _manualAnchor);
         AppLog.Write($"Capsule moved: left={Left:0}, top={Top:0}");
     }
 
@@ -1000,7 +1002,7 @@ public partial class MainWindow : Window, IDisposable
 
             // Re-apply position after Show(): a WM_DPICHANGED raised while the window becomes
             // visible on a differently scaled monitor overwrites the placement set above.
-            NativeMethods.TryClampToMonitorWorkArea(handle);
+            KeepCapsuleOnScreen();
         }
         else if (wasHiding)
         {
@@ -1095,6 +1097,7 @@ public partial class MainWindow : Window, IDisposable
         }
 
         var saved = _positionService.Load();
+        var manual = saved is not null;
         if (saved is null)
         {
             var workArea = SystemParameters.WorkArea;
@@ -1112,12 +1115,15 @@ public partial class MainWindow : Window, IDisposable
         Left = clamped.Left;
         Top = clamped.Top;
         _positionInitialized = true;
+        if (manual)
+            _manualAnchor = saved.Anchor is { X: >= 0 and <= 1, Y: >= 0 and <= 1 } anchor
+                ? anchor : NativeMethods.ReadAnchor(new WindowInteropHelper(this).Handle);
     }
 
     private void KeepCapsuleOnScreen()
     {
         InitializeCapsulePosition();
-        if (NativeMethods.TryClampToMonitorWorkArea(new WindowInteropHelper(this).Handle))
+        if (NativeMethods.TryClampToMonitorWorkArea(new WindowInteropHelper(this).Handle, _capsuleMonitor, _manualAnchor))
         {
             // SetWindowPos already moved the window; WPF picks Left/Top up from the position
             // change, so no second, competing assignment is needed here.
@@ -1127,6 +1133,24 @@ public partial class MainWindow : Window, IDisposable
         var clamped = ClampToVirtualScreen(new CapsulePosition(Left, Top));
         Left = clamped.Left;
         Top = clamped.Top;
+    }
+
+    private async Task FollowVerifiedFieldAsync(TakeContext take, Task<DictationField> check)
+    {
+        // Поле Chromium может лежать на другом экране, чем большая часть окна.
+        // Не ждём UIA для первого кадра и не двигаем более новую или перетащенную капсулу.
+        try
+        {
+            var field = await check;
+            if (!OwnsCapsule(take) || !take.HasVerifiedOrigin || _capsuleMonitor == 0 ||
+                take.ReleaseTimestamp != 0 || field.Monitor == 0 || field.Monitor == _capsuleMonitor ||
+                take.RecordingFocus?.Changed == true || take.TargetWindow != NativeMethods.GetForegroundWindow()) return;
+            _capsuleMonitor = field.Monitor;
+            KeepCapsuleOnScreen();
+            ApplyMotionFrameRate();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { AppLog.Write("Capsule field location unavailable"); }
     }
 
     private CapsulePosition ClampToVirtualScreen(CapsulePosition position) => CapsulePositionService.Clamp(
@@ -1208,8 +1232,11 @@ public partial class MainWindow : Window, IDisposable
             {
                 return;
             }
+            // При смене частоты или DPI не заменяем монитор подтверждённого
+            // виртуального поля монитором большей части окна браузера.
+            if (_capsuleMonitor != 0 && !NativeMethods.HasWorkArea(_capsuleMonitor))
+                _capsuleMonitor = NativeLiveEditTarget.MonitorForField(CurrentTargetWindow);
             KeepCapsuleOnScreen();
-            _positionService.Save(Left, Top, Width);
         });
     }
 
@@ -1355,7 +1382,7 @@ public partial class MainWindow : Window, IDisposable
         _idleMemoryTimer.Stop();
         _idleWorkingSetTimer.Stop();
         StopWaveformAnimation();
-        if (_positionInitialized) _positionService.Save(Left, Top, Width);
+        // Положение сохраняется при перетаскивании. Автоперенос не заменяет ручную позицию.
         foreach (var take in _activeTakes.ToArray()) take.Cancel();
         _pushToTalk.Reset();
         _lifetimeCancellation.Cancel();

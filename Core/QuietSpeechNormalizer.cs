@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Numerics;
 
 namespace Egoist.Voice.Core;
@@ -69,43 +70,27 @@ public static class QuietSpeechNormalizer
         var loudCount = 0;
         var threshold = QuietPeakThresholdLinear;
 
-        // Для записей <= 10.2 с пишем пики на стек за один проход (0 heap-аллокаций даже на тихой речи).
-        if (frameCount <= 512)
+        // Сохраняем пики при первом проходе, чтобы тихая длинная запись не читалась повторно.
+        float[]? rented = null;
+        Span<float> peaks = frameCount <= 512
+            ? stackalloc float[frameCount]
+            : (rented = ArrayPool<float>.Shared.Rent(frameCount)).AsSpan(0, frameCount);
+        try
         {
-            Span<float> stackPeaks = stackalloc float[frameCount];
             for (var frame = 0; frame < frameCount; frame++)
             {
                 var framePeak = MaxAbs(samples.Slice(frame * frameSize, frameSize));
                 if (framePeak >= threshold && ++loudCount >= loudNeededForEarlyExit)
                     return 1f;
-                stackPeaks[frame] = framePeak;
+                peaks[frame] = framePeak;
             }
-            stackPeaks.Sort();
-            return stackPeaks[percentileIndex];
-        }
-
-        // Для длинных записей (> 10.2 с) сначала пробуем ранний выход без аренды массива.
-        for (var frame = 0; frame < frameCount; frame++)
-        {
-            if (MaxAbs(samples.Slice(frame * frameSize, frameSize)) >= threshold &&
-                ++loudCount >= loudNeededForEarlyExit)
-            {
-                return 1f;
-            }
-        }
-
-        var peaks = System.Buffers.ArrayPool<float>.Shared.Rent(frameCount);
-        try
-        {
-            for (var frame = 0; frame < frameCount; frame++)
-                peaks[frame] = MaxAbs(samples.Slice(frame * frameSize, frameSize));
-            Array.Sort(peaks, 0, frameCount);
-            // Пропускаем не более 1–2% самых громких кадров (щелчки), оставаясь в верху речевой энергии.
+            peaks.Sort();
             return peaks[percentileIndex];
         }
         finally
         {
-            System.Buffers.ArrayPool<float>.Shared.Return(peaks);
+            if (rented is not null)
+                ArrayPool<float>.Shared.Return(rented);
         }
     }
 

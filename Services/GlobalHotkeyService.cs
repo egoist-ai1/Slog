@@ -71,6 +71,7 @@ public sealed class GlobalHotkeyService : IDisposable
         {
             // Отметка первой: pre-roll захвата отсчитывается от неё.
             var timestamp = Stopwatch.GetTimestamp();
+            var target = PressTarget.Capture();
             AppLog.Write("WM_HOTKEY received");
             handled = true;
 
@@ -80,7 +81,7 @@ public sealed class GlobalHotkeyService : IDisposable
             switch (_debounce.OnDown(timestamp))
             {
                 case DebounceDownResult.Press:
-                    Pressed?.Invoke(this, new PushToTalkEventArgs(timestamp, 0));
+                    Pressed?.Invoke(this, new PushToTalkEventArgs(timestamp, 0, target));
                     _releasePoller.Start();
                     break;
                 case DebounceDownResult.Bounce:

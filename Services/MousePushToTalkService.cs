@@ -59,6 +59,7 @@ public sealed class MousePushToTalkService : IDisposable
     private readonly Thread _thread;
     private LowLevelMouseProc? _callback;
     private ForegroundApplicationMonitor? _foreground;
+    private FieldFocusWatch? _pressWatch;
     // Предыдущее окно сторожа шло при игре на переднем плане (захват границы окна).
     private bool _windowStartedInGame;
     private bool _watchdogPausedLogged;
@@ -198,6 +199,7 @@ public sealed class MousePushToTalkService : IDisposable
             _watchdogTimerId = 0;
         }
         CancelReleaseTimer();
+        _pressWatch?.Dispose();
         _foreground?.Dispose();
         _foreground = null;
         if (_hook != 0)
@@ -440,6 +442,8 @@ public sealed class MousePushToTalkService : IDisposable
 
     private void FinishRelease(PushToTalkEventArgs args)
     {
+        _pressWatch?.Dispose();
+        _pressWatch = null;
         if (args.IsShortTap)
         {
             _traceRequested = true;
@@ -555,7 +559,8 @@ public sealed class MousePushToTalkService : IDisposable
             FinishRelease(committed);
         }
 
-        if (!_debounce.IsHeld && _foreground?.ForegroundIsGame == true)
+        var target = PressTarget.Capture();
+        if (!_debounce.IsHeld && _foreground?.IsGameAtPress(target.Window, target.Process) == true)
         {
             // Logging is file I/O under a global lock. It must not happen here:
             // this callback is budgeted against LowLevelHooksTimeout. Record the
@@ -568,7 +573,12 @@ public sealed class MousePushToTalkService : IDisposable
         {
             case DebounceDownResult.Press:
                 _trace.Add(timestamp, injected ? 'd' : 'D');
-                Raise(Pressed, new PushToTalkEventArgs(timestamp, 0));
+                // Виртуальные поля браузера делят один HWND. Наблюдение начинается до
+                // постановки в очередь WPF и снимается здесь же на потоке Win32.
+                uint child = 0;
+                if (target.Focus != 0) GameForegroundPolicy.GetWindowThreadProcessId(target.Focus, out child);
+                _pressWatch = new FieldFocusWatch(target.Process, target.Window, childProcess: child, nativeMessageLoop: true);
+                Raise(Pressed, new PushToTalkEventArgs(timestamp, 0, target with { QueueWatch = _pressWatch }));
                 return true;
             case DebounceDownResult.Bounce:
                 // Дребезг: отпускание не состоялось, запись продолжается как удерживаемая.

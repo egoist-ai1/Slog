@@ -34,17 +34,32 @@ internal static class PushToTalkTiming
         (long)(milliseconds * Stopwatch.Frequency / 1000.0);
 }
 
-/// <summary>
-/// Данные события push-to-talk. Тип наследует <see cref="EventArgs"/>, поэтому прежние обработчики
-/// вида <c>(object? sender, EventArgs e)</c> подписываются как раньше.
-/// </summary>
+/// <summary>Снимок окна до передачи нажатия в очередь WPF. UI Automation внутри хука не вызывается.</summary>
+internal readonly record struct PressTarget(nint Window, uint Process, nint Focus)
+{
+    internal FieldFocusWatch? QueueWatch { get; init; }
+    internal static PressTarget Capture()
+    {
+        var window = NativeMethods.GetForegroundWindow();
+        GameForegroundPolicy.GetWindowThreadProcessId(window, out var process);
+        return new(window, process, NativeLiveEditTarget.FocusForWindow(window));
+    }
+
+    internal bool Matches(nint window, uint process, nint focus) =>
+        Window != 0 && Process != 0 && Window == window && Process == process && Focus == focus &&
+        QueueWatch is null or { Available: true, Changed: false };
+}
+
 public sealed class PushToTalkEventArgs : EventArgs
 {
-    internal PushToTalkEventArgs(long pressTimestamp, long releaseTimestamp)
+    internal PushToTalkEventArgs(long pressTimestamp, long releaseTimestamp, PressTarget? target = null)
     {
         PressTimestamp = pressTimestamp;
         ReleaseTimestamp = releaseTimestamp;
+        Target = target;
     }
+
+    internal PressTarget? Target { get; }
 
     /// <summary>
     /// <see cref="Stopwatch.GetTimestamp"/> в момент нажатия (взят в самом колбэке хука или в

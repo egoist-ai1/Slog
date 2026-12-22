@@ -1,0 +1,614 @@
+[
+  {
+    "version": "3.5.13",
+    "corpus": "irina",
+    "gainDb": 0,
+    "peakWorkingSetBytes": 430497792,
+    "summary": {
+      "clips": 24,
+      "plain": {
+        "ReferenceWords": 147,
+        "WordErrors": 0,
+        "ReferenceCharacters": 961,
+        "CharacterErrors": 0,
+        "WordErrorRate": 0,
+        "CharacterErrorRate": 0
+      },
+      "recognized": {
+        "ReferenceWords": 147,
+        "WordErrors": 14,
+        "ReferenceCharacters": 961,
+        "CharacterErrors": 98,
+        "WordErrorRate": 0.09523809523809523,
+        "CharacterErrorRate": 0.10197710718002082
+      },
+      "final": {
+        "ReferenceWords": 147,
+        "WordErrors": 14,
+        "ReferenceCharacters": 961,
+        "CharacterErrors": 98,
+        "WordErrorRate": 0.09523809523809523,
+        "CharacterErrorRate": 0.10197710718002082
+      },
+      "finalNormalized": {
+        "ReferenceWords": 141,
+        "WordErrors": 0,
+        "ReferenceCharacters": 877,
+        "CharacterErrors": 0,
+        "WordErrorRate": 0,
+        "CharacterErrorRate": 0
+      },
+      "formattingUnavailableClips": 0,
+      "numericClips": 6,
+      "sameNumericGroups": 6,
+      "sameValuesWrittenAsDigits": 6,
+      "sameRawNumericGroups": 6,
+      "sameWrittenDigitsIgnoringSpaces": 6,
+      "decodeP50Ms": 26.9128,
+      "decodeP95Ms": 34.5614,
+      "pipelineP50Ms": 26.9451,
+      "pipelineP95Ms": 34.61
+    }
+  },
+  {
+    "version": "3.5.13",
+    "corpus": "holdout",
+    "gainDb": 0,
+    "peakWorkingSetBytes": 433274880,
+    "summary": {
+      "clips": 24,
+      "plain": {
+        "ReferenceWords": 130,
+        "WordErrors": 1,
+        "ReferenceCharacters": 795,
+        "CharacterErrors": 1,
+        "WordErrorRate": 0.007692307692307693,
+        "CharacterErrorRate": 0.0012578616352201257
+      },
+      "recognized": {
+        "ReferenceWords": 130,
+        "WordErrors": 6,
+        "ReferenceCharacters": 795,
+        "CharacterErrors": 40,
+        "WordErrorRate": 0.046153846153846156,
+        "CharacterErrorRate": 0.050314465408805034
+      },
+      "final": {
+        "ReferenceWords": 130,
+        "WordErrors": 6,
+        "ReferenceCharacters": 795,
+        "CharacterErrors": 40,
+        "WordErrorRate": 0.046153846153846156,
+        "CharacterErrorRate": 0.050314465408805034
+      },
+      "finalNormalized": {
+        "ReferenceWords": 128,
+        "WordErrors": 1,
+        "ReferenceCharacters": 763,
+        "CharacterErrors": 1,
+        "WordErrorRate": 0.0078125,
+        "CharacterErrorRate": 0.001310615989515072
+      },
+      "formattingUnavailableClips": 0,
+      "numericClips": 3,
+      "sameNumericGroups": 3,
+      "sameValuesWrittenAsDigits": 3,
+      "sameRawNumericGroups": 3,
+      "sameWrittenDigitsIgnoringSpaces": 3,
+      "decodeP50Ms": 20.5973,
+      "decodeP95Ms": 35.118,
+      "pipelineP50Ms": 20.6297,
+      "pipelineP95Ms": 35.2046
+    }
+  },
+  {
+    "version": "3.5.13",
+    "corpus": "pavel",
+    "gainDb": 0,
+    "peakWorkingSetBytes": 435163136,
+    "summary": {
+      "clips": 36,
+      "plain": {
+        "ReferenceWords": 182,
+        "WordErrors": 32,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 189,
+        "WordErrorRate": 0.17582417582417584,
+        "CharacterErrorRate": 0.16844919786096257
+      },
+      "recognized": {
+        "ReferenceWords": 182,
+        "WordErrors": 23,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 131,
+        "WordErrorRate": 0.12637362637362637,
+        "CharacterErrorRate": 0.11675579322638147
+      },
+      "final": {
+        "ReferenceWords": 182,
+        "WordErrors": 23,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 131,
+        "WordErrorRate": 0.12637362637362637,
+        "CharacterErrorRate": 0.11675579322638147
+      },
+      "finalNormalized": {
+        "ReferenceWords": 182,
+        "WordErrors": 23,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 131,
+        "WordErrorRate": 0.12637362637362637,
+        "CharacterErrorRate": 0.11675579322638147
+      },
+      "formattingUnavailableClips": 0,
+      "numericClips": 4,
+      "sameNumericGroups": 4,
+      "sameValuesWrittenAsDigits": 4,
+      "sameRawNumericGroups": 4,
+      "sameWrittenDigitsIgnoringSpaces": 4,
+      "decodeP50Ms": 28.4803,
+      "decodeP95Ms": 45.927,
+      "pipelineP50Ms": 28.5299,
+      "pipelineP95Ms": 45.9612
+    }
+  },
+  {
+    "version": "3.5.13",
+    "corpus": "irina",
+    "gainDb": -30,
+    "peakWorkingSetBytes": 433111040,
+    "summary": {
+      "clips": 24,
+      "plain": {
+        "ReferenceWords": 147,
+        "WordErrors": 0,
+        "ReferenceCharacters": 961,
+        "CharacterErrors": 0,
+        "WordErrorRate": 0,
+        "CharacterErrorRate": 0
+      },
+      "recognized": {
+        "ReferenceWords": 147,
+        "WordErrors": 14,
+        "ReferenceCharacters": 961,
+        "CharacterErrors": 98,
+        "WordErrorRate": 0.09523809523809523,
+        "CharacterErrorRate": 0.10197710718002082
+      },
+      "final": {
+        "ReferenceWords": 147,
+        "WordErrors": 14,
+        "ReferenceCharacters": 961,
+        "CharacterErrors": 98,
+        "WordErrorRate": 0.09523809523809523,
+        "CharacterErrorRate": 0.10197710718002082
+      },
+      "finalNormalized": {
+        "ReferenceWords": 141,
+        "WordErrors": 0,
+        "ReferenceCharacters": 877,
+        "CharacterErrors": 0,
+        "WordErrorRate": 0,
+        "CharacterErrorRate": 0
+      },
+      "formattingUnavailableClips": 0,
+      "numericClips": 6,
+      "sameNumericGroups": 6,
+      "sameValuesWrittenAsDigits": 6,
+      "sameRawNumericGroups": 6,
+      "sameWrittenDigitsIgnoringSpaces": 6,
+      "decodeP50Ms": 27.1967,
+      "decodeP95Ms": 41.3785,
+      "pipelineP50Ms": 27.2364,
+      "pipelineP95Ms": 41.4129
+    }
+  },
+  {
+    "version": "3.5.13",
+    "corpus": "holdout",
+    "gainDb": -30,
+    "peakWorkingSetBytes": 429977600,
+    "summary": {
+      "clips": 24,
+      "plain": {
+        "ReferenceWords": 130,
+        "WordErrors": 0,
+        "ReferenceCharacters": 795,
+        "CharacterErrors": 0,
+        "WordErrorRate": 0,
+        "CharacterErrorRate": 0
+      },
+      "recognized": {
+        "ReferenceWords": 130,
+        "WordErrors": 5,
+        "ReferenceCharacters": 795,
+        "CharacterErrors": 39,
+        "WordErrorRate": 0.038461538461538464,
+        "CharacterErrorRate": 0.04905660377358491
+      },
+      "final": {
+        "ReferenceWords": 130,
+        "WordErrors": 5,
+        "ReferenceCharacters": 795,
+        "CharacterErrors": 39,
+        "WordErrorRate": 0.038461538461538464,
+        "CharacterErrorRate": 0.04905660377358491
+      },
+      "finalNormalized": {
+        "ReferenceWords": 128,
+        "WordErrors": 0,
+        "ReferenceCharacters": 763,
+        "CharacterErrors": 0,
+        "WordErrorRate": 0,
+        "CharacterErrorRate": 0
+      },
+      "formattingUnavailableClips": 0,
+      "numericClips": 3,
+      "sameNumericGroups": 3,
+      "sameValuesWrittenAsDigits": 3,
+      "sameRawNumericGroups": 3,
+      "sameWrittenDigitsIgnoringSpaces": 3,
+      "decodeP50Ms": 21.8366,
+      "decodeP95Ms": 40.5764,
+      "pipelineP50Ms": 21.8688,
+      "pipelineP95Ms": 40.6243
+    }
+  },
+  {
+    "version": "3.5.13",
+    "corpus": "pavel",
+    "gainDb": -30,
+    "peakWorkingSetBytes": 435372032,
+    "summary": {
+      "clips": 36,
+      "plain": {
+        "ReferenceWords": 182,
+        "WordErrors": 32,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 189,
+        "WordErrorRate": 0.17582417582417584,
+        "CharacterErrorRate": 0.16844919786096257
+      },
+      "recognized": {
+        "ReferenceWords": 182,
+        "WordErrors": 23,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 131,
+        "WordErrorRate": 0.12637362637362637,
+        "CharacterErrorRate": 0.11675579322638147
+      },
+      "final": {
+        "ReferenceWords": 182,
+        "WordErrors": 23,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 131,
+        "WordErrorRate": 0.12637362637362637,
+        "CharacterErrorRate": 0.11675579322638147
+      },
+      "finalNormalized": {
+        "ReferenceWords": 182,
+        "WordErrors": 23,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 131,
+        "WordErrorRate": 0.12637362637362637,
+        "CharacterErrorRate": 0.11675579322638147
+      },
+      "formattingUnavailableClips": 0,
+      "numericClips": 4,
+      "sameNumericGroups": 4,
+      "sameValuesWrittenAsDigits": 4,
+      "sameRawNumericGroups": 4,
+      "sameWrittenDigitsIgnoringSpaces": 4,
+      "decodeP50Ms": 22.7952,
+      "decodeP95Ms": 31.285,
+      "pipelineP50Ms": 22.8217,
+      "pipelineP95Ms": 31.3275
+    }
+  },
+  {
+    "version": "3.6.0-rc.1",
+    "corpus": "irina",
+    "gainDb": 0,
+    "peakWorkingSetBytes": 434413568,
+    "summary": {
+      "clips": 24,
+      "plain": {
+        "ReferenceWords": 147,
+        "WordErrors": 0,
+        "ReferenceCharacters": 961,
+        "CharacterErrors": 0,
+        "WordErrorRate": 0,
+        "CharacterErrorRate": 0
+      },
+      "recognized": {
+        "ReferenceWords": 147,
+        "WordErrors": 14,
+        "ReferenceCharacters": 961,
+        "CharacterErrors": 98,
+        "WordErrorRate": 0.09523809523809523,
+        "CharacterErrorRate": 0.10197710718002082
+      },
+      "final": {
+        "ReferenceWords": 147,
+        "WordErrors": 14,
+        "ReferenceCharacters": 961,
+        "CharacterErrors": 98,
+        "WordErrorRate": 0.09523809523809523,
+        "CharacterErrorRate": 0.10197710718002082
+      },
+      "finalNormalized": {
+        "ReferenceWords": 141,
+        "WordErrors": 0,
+        "ReferenceCharacters": 877,
+        "CharacterErrors": 0,
+        "WordErrorRate": 0,
+        "CharacterErrorRate": 0
+      },
+      "formattingUnavailableClips": 0,
+      "numericClips": 6,
+      "sameNumericGroups": 6,
+      "sameValuesWrittenAsDigits": 6,
+      "sameRawNumericGroups": 6,
+      "sameWrittenDigitsIgnoringSpaces": 6,
+      "decodeP50Ms": 29.1466,
+      "decodeP95Ms": 46.4063,
+      "pipelineP50Ms": 29.208,
+      "pipelineP95Ms": 48.3367
+    }
+  },
+  {
+    "version": "3.6.0-rc.1",
+    "corpus": "holdout",
+    "gainDb": 0,
+    "peakWorkingSetBytes": 431185920,
+    "summary": {
+      "clips": 24,
+      "plain": {
+        "ReferenceWords": 130,
+        "WordErrors": 1,
+        "ReferenceCharacters": 795,
+        "CharacterErrors": 1,
+        "WordErrorRate": 0.007692307692307693,
+        "CharacterErrorRate": 0.0012578616352201257
+      },
+      "recognized": {
+        "ReferenceWords": 130,
+        "WordErrors": 6,
+        "ReferenceCharacters": 795,
+        "CharacterErrors": 40,
+        "WordErrorRate": 0.046153846153846156,
+        "CharacterErrorRate": 0.050314465408805034
+      },
+      "final": {
+        "ReferenceWords": 130,
+        "WordErrors": 6,
+        "ReferenceCharacters": 795,
+        "CharacterErrors": 40,
+        "WordErrorRate": 0.046153846153846156,
+        "CharacterErrorRate": 0.050314465408805034
+      },
+      "finalNormalized": {
+        "ReferenceWords": 128,
+        "WordErrors": 1,
+        "ReferenceCharacters": 763,
+        "CharacterErrors": 1,
+        "WordErrorRate": 0.0078125,
+        "CharacterErrorRate": 0.001310615989515072
+      },
+      "formattingUnavailableClips": 0,
+      "numericClips": 3,
+      "sameNumericGroups": 3,
+      "sameValuesWrittenAsDigits": 3,
+      "sameRawNumericGroups": 3,
+      "sameWrittenDigitsIgnoringSpaces": 3,
+      "decodeP50Ms": 20.6886,
+      "decodeP95Ms": 36.2247,
+      "pipelineP50Ms": 20.717,
+      "pipelineP95Ms": 36.2657
+    }
+  },
+  {
+    "version": "3.6.0-rc.1",
+    "corpus": "pavel",
+    "gainDb": 0,
+    "peakWorkingSetBytes": 437202944,
+    "summary": {
+      "clips": 36,
+      "plain": {
+        "ReferenceWords": 182,
+        "WordErrors": 31,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 188,
+        "WordErrorRate": 0.17032967032967034,
+        "CharacterErrorRate": 0.16755793226381463
+      },
+      "recognized": {
+        "ReferenceWords": 182,
+        "WordErrors": 22,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 130,
+        "WordErrorRate": 0.12087912087912088,
+        "CharacterErrorRate": 0.11586452762923351
+      },
+      "final": {
+        "ReferenceWords": 182,
+        "WordErrors": 22,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 130,
+        "WordErrorRate": 0.12087912087912088,
+        "CharacterErrorRate": 0.11586452762923351
+      },
+      "finalNormalized": {
+        "ReferenceWords": 182,
+        "WordErrors": 22,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 130,
+        "WordErrorRate": 0.12087912087912088,
+        "CharacterErrorRate": 0.11586452762923351
+      },
+      "formattingUnavailableClips": 0,
+      "numericClips": 4,
+      "sameNumericGroups": 4,
+      "sameValuesWrittenAsDigits": 4,
+      "sameRawNumericGroups": 4,
+      "sameWrittenDigitsIgnoringSpaces": 4,
+      "decodeP50Ms": 23.1419,
+      "decodeP95Ms": 35.5899,
+      "pipelineP50Ms": 23.1837,
+      "pipelineP95Ms": 35.6174
+    }
+  },
+  {
+    "version": "3.6.0-rc.1",
+    "corpus": "irina",
+    "gainDb": -30,
+    "peakWorkingSetBytes": 434233344,
+    "summary": {
+      "clips": 24,
+      "plain": {
+        "ReferenceWords": 147,
+        "WordErrors": 0,
+        "ReferenceCharacters": 961,
+        "CharacterErrors": 0,
+        "WordErrorRate": 0,
+        "CharacterErrorRate": 0
+      },
+      "recognized": {
+        "ReferenceWords": 147,
+        "WordErrors": 14,
+        "ReferenceCharacters": 961,
+        "CharacterErrors": 98,
+        "WordErrorRate": 0.09523809523809523,
+        "CharacterErrorRate": 0.10197710718002082
+      },
+      "final": {
+        "ReferenceWords": 147,
+        "WordErrors": 14,
+        "ReferenceCharacters": 961,
+        "CharacterErrors": 98,
+        "WordErrorRate": 0.09523809523809523,
+        "CharacterErrorRate": 0.10197710718002082
+      },
+      "finalNormalized": {
+        "ReferenceWords": 141,
+        "WordErrors": 0,
+        "ReferenceCharacters": 877,
+        "CharacterErrors": 0,
+        "WordErrorRate": 0,
+        "CharacterErrorRate": 0
+      },
+      "formattingUnavailableClips": 0,
+      "numericClips": 6,
+      "sameNumericGroups": 6,
+      "sameValuesWrittenAsDigits": 6,
+      "sameRawNumericGroups": 6,
+      "sameWrittenDigitsIgnoringSpaces": 6,
+      "decodeP50Ms": 27.344,
+      "decodeP95Ms": 37.33,
+      "pipelineP50Ms": 27.3886,
+      "pipelineP95Ms": 37.356
+    }
+  },
+  {
+    "version": "3.6.0-rc.1",
+    "corpus": "holdout",
+    "gainDb": -30,
+    "peakWorkingSetBytes": 434315264,
+    "summary": {
+      "clips": 24,
+      "plain": {
+        "ReferenceWords": 130,
+        "WordErrors": 1,
+        "ReferenceCharacters": 795,
+        "CharacterErrors": 1,
+        "WordErrorRate": 0.007692307692307693,
+        "CharacterErrorRate": 0.0012578616352201257
+      },
+      "recognized": {
+        "ReferenceWords": 130,
+        "WordErrors": 6,
+        "ReferenceCharacters": 795,
+        "CharacterErrors": 40,
+        "WordErrorRate": 0.046153846153846156,
+        "CharacterErrorRate": 0.050314465408805034
+      },
+      "final": {
+        "ReferenceWords": 130,
+        "WordErrors": 6,
+        "ReferenceCharacters": 795,
+        "CharacterErrors": 40,
+        "WordErrorRate": 0.046153846153846156,
+        "CharacterErrorRate": 0.050314465408805034
+      },
+      "finalNormalized": {
+        "ReferenceWords": 128,
+        "WordErrors": 1,
+        "ReferenceCharacters": 763,
+        "CharacterErrors": 1,
+        "WordErrorRate": 0.0078125,
+        "CharacterErrorRate": 0.001310615989515072
+      },
+      "formattingUnavailableClips": 0,
+      "numericClips": 3,
+      "sameNumericGroups": 3,
+      "sameValuesWrittenAsDigits": 3,
+      "sameRawNumericGroups": 3,
+      "sameWrittenDigitsIgnoringSpaces": 3,
+      "decodeP50Ms": 21.7015,
+      "decodeP95Ms": 40.3972,
+      "pipelineP50Ms": 21.7269,
+      "pipelineP95Ms": 40.4435
+    }
+  },
+  {
+    "version": "3.6.0-rc.1",
+    "corpus": "pavel",
+    "gainDb": -30,
+    "peakWorkingSetBytes": 433373184,
+    "summary": {
+      "clips": 36,
+      "plain": {
+        "ReferenceWords": 182,
+        "WordErrors": 31,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 188,
+        "WordErrorRate": 0.17032967032967034,
+        "CharacterErrorRate": 0.16755793226381463
+      },
+      "recognized": {
+        "ReferenceWords": 182,
+        "WordErrors": 23,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 134,
+        "WordErrorRate": 0.12637362637362637,
+        "CharacterErrorRate": 0.11942959001782531
+      },
+      "final": {
+        "ReferenceWords": 182,
+        "WordErrors": 23,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 134,
+        "WordErrorRate": 0.12637362637362637,
+        "CharacterErrorRate": 0.11942959001782531
+      },
+      "finalNormalized": {
+        "ReferenceWords": 182,
+        "WordErrors": 23,
+        "ReferenceCharacters": 1122,
+        "CharacterErrors": 134,
+        "WordErrorRate": 0.12637362637362637,
+        "CharacterErrorRate": 0.11942959001782531
+      },
+      "formattingUnavailableClips": 0,
+      "numericClips": 4,
+      "sameNumericGroups": 4,
+      "sameValuesWrittenAsDigits": 4,
+      "sameRawNumericGroups": 4,
+      "sameWrittenDigitsIgnoringSpaces": 4,
+      "decodeP50Ms": 22.9548,
+      "decodeP95Ms": 31.9949,
+      "pipelineP50Ms": 23.0097,
+      "pipelineP95Ms": 32.0245
+    }
+  }
+]

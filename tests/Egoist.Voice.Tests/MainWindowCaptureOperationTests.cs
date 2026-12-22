@@ -490,7 +490,7 @@ internal sealed class WindowFixture:IAsyncDisposable
     {
         var method=typeof(MainWindow).GetMethod("RefreshCaptureDevicesAsync");if(method is not null)await (Task)method.Invoke(Window,null)!;
     }
-    internal void Press(PushToTalkSource source)=>typeof(MainWindow).GetMethod("BeginPushToTalk",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(Window,[source,System.Diagnostics.Stopwatch.GetTimestamp()]);
+    internal void Press(PushToTalkSource source)=>typeof(MainWindow).GetMethod("BeginPushToTalk",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(Window,[source,System.Diagnostics.Stopwatch.GetTimestamp(),null]);
     internal Task ReleaseAsync(PushToTalkSource source)=>(Task)typeof(MainWindow).GetMethod("EndPushToTalkAsync",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(Window,[source,System.Diagnostics.Stopwatch.GetTimestamp()])!;
     internal Task CancelAsync()=>(Task)typeof(MainWindow).GetMethod("CancelDictationAsync",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(Window,null)!;
     public async ValueTask DisposeAsync()

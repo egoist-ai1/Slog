@@ -6,6 +6,36 @@ namespace Egoist.Voice.Tests;
 public sealed class PushToTalkTests
 {
     [Fact]
+    public void First_click_uses_actual_target_before_foreground_notification_in_either_direction()
+    {
+        int resolutions = 0;
+        using var monitor = new ForegroundApplicationMonitor(pid =>
+        {
+            resolutions++;
+            return new ForegroundApplication(pid == 1 ? "wow" : "notepad", null);
+        });
+        monitor.Observe(10, 1);
+        Assert.True(monitor.IsGameAtPress(10, 1));
+        Assert.Equal(1, resolutions);
+        Assert.False(monitor.IsGameAtPress(20, 2));
+        Assert.False(monitor.IsGameAtPress(10, 2));
+        monitor.Observe(20, 2);
+        Assert.True(monitor.IsGameAtPress(10, 1));
+        Assert.False(monitor.IsGameAtPress(20, 2));
+    }
+
+    [Fact]
+    public void Queued_press_requires_original_window_process_and_child()
+    {
+        var press = new PressTarget(10, 20, 30);
+        Assert.True(press.Matches(10, 20, 30));
+        Assert.False(press.Matches(11, 20, 30));
+        Assert.False(press.Matches(10, 21, 30));
+        Assert.False(press.Matches(10, 20, 31));
+        Assert.False(default(PressTarget).Matches(0, 0, 0));
+    }
+
+    [Fact]
     public void CoordinatorStartsOnFirstSourceAndStopsAfterLastSource()
     {
         var coordinator = new PushToTalkCoordinator();

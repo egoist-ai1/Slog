@@ -7,9 +7,9 @@ public sealed class CapsuleWaveformProfileTests
     [Fact]
     public void WaveformOccupiesMostOfListeningContentSlotWithoutClipping()
     {
-        const double listeningBodyWidth = 218;
-        const double fixedColumns = 36 + 1 + 1 + 32;
-        const double contentMargins = 18;
+        const double listeningBodyWidth = 128;
+        const double fixedColumns = 24 + 4 + 4 + 24;
+        const double contentMargins = 12;
         var availableWidth = listeningBodyWidth - fixedColumns - contentMargins;
 
         Assert.InRange(CapsuleWaveformProfile.TotalWidth, availableWidth * 0.90, availableWidth);

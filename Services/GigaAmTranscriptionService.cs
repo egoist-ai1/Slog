@@ -456,16 +456,20 @@ public sealed class GigaAmTranscriptionService : ITranscriptionEngine, ISampleTr
 
 internal static class AudioSampleReader
 {
+    private static ISampleProvider Mono16Khz(ISampleProvider source)
+    {
+        if (source.WaveFormat.Channels > 2)
+            throw new InvalidOperationException("Для многоканальной записи сначала выберите дорожку или экспортируйте моно/стерео WAV.");
+        if (source.WaveFormat.Channels == 2) source = new StereoSpeechReader(source);
+        return source.WaveFormat.SampleRate == 16_000 ? source : new WdlResamplingSampleProvider(source, 16_000);
+    }
+
     internal static IEnumerable<GigaAmAudioChunk> ReadChunks(string path,
         CancellationToken cancellationToken = default, int maxSeconds = GigaAmAudioChunker.DefaultMaxSeconds)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var reader = new AudioFileReader(path);
-        if (reader.WaveFormat.Channels > 2)
-            throw new InvalidOperationException("Для многоканальной записи сначала выберите дорожку или экспортируйте моно/стерео WAV.");
-        ISampleProvider provider = reader;
-        if (reader.WaveFormat.Channels > 1) provider = new StereoToMonoSampleProvider(provider);
-        if (provider.WaveFormat.SampleRate != 16_000) provider = new WdlResamplingSampleProvider(provider, 16_000);
+        var provider = Mono16Khz(reader);
         var estimate = (int)Math.Min(maxSeconds * 16_000d, Math.Ceiling(reader.TotalTime.TotalSeconds * 16_000));
         foreach (var chunk in ReadChunks(provider, cancellationToken, maxSeconds, estimate)) yield return chunk;
     }
@@ -522,17 +526,7 @@ internal static class AudioSampleReader
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var reader = new AudioFileReader(path);
-        ISampleProvider provider = reader;
-        if (reader.WaveFormat.Channels > 2)
-            throw new InvalidOperationException("Для многоканальной записи сначала выберите дорожку или экспортируйте моно/стерео WAV.");
-        if (reader.WaveFormat.Channels > 1)
-        {
-            provider = new StereoToMonoSampleProvider(provider);
-        }
-        if (provider.WaveFormat.SampleRate != 16_000)
-        {
-            provider = new WdlResamplingSampleProvider(provider, 16_000);
-        }
+        var provider = Mono16Khz(reader);
 
         // Compatibility callers explicitly need one contiguous waveform. Allow any
         // duration that fits memory, reserving space for buffer growth and the final copy.

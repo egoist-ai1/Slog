@@ -85,37 +85,51 @@ internal static class NativeMethods
     /// primary-monitor virtual-screen units, and MONITOR_DEFAULTTONEAREST recovers a capsule left
     /// behind on a monitor that has since been disconnected.
     /// </summary>
-    internal static bool TryClampToMonitorWorkArea(nint handle)
+    internal static bool TryClampToMonitorWorkArea(nint handle, nint targetMonitor = 0, CapsuleAnchor? anchor = null)
     {
         if (handle == 0 || !GetWindowRect(handle, out var window))
         {
             return false;
         }
 
-        var monitor = MonitorFromWindow(handle, MonitorDefaultToNearest);
-        if (monitor == 0)
-        {
-            return false;
-        }
-
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfo(monitor, ref info))
-        {
-            return false;
-        }
-
-        var width = window.Right - window.Left;
-        var height = window.Bottom - window.Top;
-        var work = info.Work;
-        var left = Math.Clamp(window.Left, work.Left, Math.Max(work.Left, work.Right - width));
-        var top = Math.Clamp(window.Top, work.Top, Math.Max(work.Top, work.Bottom - height));
-        if (left != window.Left || top != window.Top)
-        {
-            SetWindowPos(handle, 0, left, top, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
-        }
-
-        return true;
+        var area = WorkArea(targetMonitor);
+        var follow = area.HasValue;
+        area ??= WorkArea(MonitorFromWindow(handle, MonitorDefaultToNearest));
+        if (area is not { } work) return false;
+        var bounds = window.Bounds;
+        var position = CapsuleAnchor.Place(work, bounds.Size,
+            follow ? anchor : CapsuleAnchor.From(work, bounds), follow ? GetDpiForWindow(handle) / 96d : 1);
+        return position == bounds.Location ||
+            SetWindowPos(handle, 0, position.X, position.Y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
     }
+
+    internal static CapsuleAnchor? ReadAnchor(nint handle) =>
+        handle != 0 && GetWindowRect(handle, out var rect) &&
+        WorkArea(MonitorFromWindow(handle, MonitorDefaultToNearest)) is { } work
+            ? CapsuleAnchor.From(work, rect.Bounds) : null;
+
+    internal static nint MonitorForBounds(System.Windows.Rect rect)
+    {
+        if (rect.IsEmpty || !(rect.Width > 0 && rect.Height > 0 && rect.Left >= int.MinValue &&
+            rect.Top >= int.MinValue && rect.Right <= int.MaxValue && rect.Bottom <= int.MaxValue)) return 0;
+        var bounds = new NativeRect
+        {
+            Left = (int)Math.Floor(rect.Left), Top = (int)Math.Floor(rect.Top),
+            Right = (int)Math.Ceiling(rect.Right), Bottom = (int)Math.Ceiling(rect.Bottom)
+        };
+        return MonitorFromRect(ref bounds, 0);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromRect(ref NativeRect rect, uint flags);
+
+    private static System.Drawing.Rectangle? WorkArea(nint monitor)
+    {
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        return monitor != 0 && GetMonitorInfo(monitor, ref info) ? info.Work.Bounds : null;
+    }
+
+    internal static bool HasWorkArea(nint monitor) => WorkArea(monitor) is not null;
 
     internal static bool ActivateForDiagnostics(nint handle)
     {
@@ -179,7 +193,10 @@ internal static class NativeMethods
     private static extern bool GetWindowRect(nint window, out NativeRect rect);
 
     [DllImport("user32.dll")]
-    private static extern nint MonitorFromWindow(nint window, uint flags);
+    internal static extern nint MonitorFromWindow(nint window, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint window);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -192,6 +209,7 @@ internal static class NativeMethods
         public int Top;
         public int Right;
         public int Bottom;
+        public readonly System.Drawing.Rectangle Bounds => System.Drawing.Rectangle.FromLTRB(Left, Top, Right, Bottom);
     }
 
     [StructLayout(LayoutKind.Sequential)]

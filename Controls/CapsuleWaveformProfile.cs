@@ -6,9 +6,9 @@ namespace Egoist.Voice.Controls;
 internal static class CapsuleWaveformProfile
 {
     internal const int BarCount = 15;
-    internal const double BarWidth = 4;
-    internal const double BarMargin = 2;
-    internal const double BarHeight = 34;
+    internal const double BarWidth = 2.5;
+    internal const double BarMargin = 0.75;
+    internal const double BarHeight = 22;
     internal const double MinimumScale = 0.06;
     internal const double AmplitudeGamma = 0.55;
     internal static double TotalWidth => BarCount * (BarWidth + BarMargin * 2);
@@ -53,7 +53,7 @@ internal static class CapsuleWaveformProfile
 
     internal static SolidColorBrush CreateBarBrush(int index, int count)
     {
-        var brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(168, 255, 0));
+        var brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 245, 242));
         brush.Freeze();
         return brush;
     }

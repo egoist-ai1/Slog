@@ -9,17 +9,28 @@ internal static class ChromiumFieldWarmup
     private static long _generation;
     private static int _active;
 
-    internal static void OnForeground(nint window, uint pid, string process)
+    internal static void OnForeground(nint window, uint pid, string process, bool leavingGame)
     {
-        if (!IsChromiumHost(process)) return;
-        _ = PrepareAsync(window, pid, Interlocked.Increment(ref _generation));
+        var generation = Interlocked.Increment(ref _generation);
+        if (IsChromiumHost(process)) _ = PrepareAsync(window, pid, generation, leavingGame);
     }
 
-    private static async Task PrepareAsync(nint window, uint pid, long generation)
+    private static async Task PrepareAsync(nint window, uint pid, long generation, bool leavingGame)
     {
         // Быстрый Alt+Tab оставляет только последнее окно. Один зависший провайдер
         // не должен остановить подготовку остальных или создать очередь запросов.
-        await Task.Delay(100).ConfigureAwait(false);
+        // После игры запускаем немедленно, но никогда на потоке мыши или WPF.
+        if (leavingGame)
+            await Task.Run(() => Prepare(window, pid, generation)).ConfigureAwait(false);
+        else
+        {
+            await Task.Delay(16).ConfigureAwait(false);
+            Prepare(window, pid, generation);
+        }
+    }
+
+    private static void Prepare(nint window, uint pid, long generation)
+    {
         if (generation != Volatile.Read(ref _generation)) return;
         var active = Interlocked.Increment(ref _active);
         try
@@ -40,5 +51,6 @@ internal static class ChromiumFieldWarmup
     internal static bool IsChromiumHost(string process) =>
         process.Equals("msedge", StringComparison.OrdinalIgnoreCase) ||
         process.Equals("chrome", StringComparison.OrdinalIgnoreCase) ||
-        process.Equals("Codex", StringComparison.OrdinalIgnoreCase);
+        process.Equals("Codex", StringComparison.OrdinalIgnoreCase) ||
+        process.Equals("ChatGPT", StringComparison.OrdinalIgnoreCase);
 }

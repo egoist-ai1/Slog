@@ -169,6 +169,28 @@ public sealed class SlogUpgradeRegressionTests
         Assert.Equal(13_440, slice.Offset);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Outer_silence_trimmer_keeps_very_quiet_audio_at_a_long_chunk_boundary(bool quietAtStart)
+    {
+        const int sampleRate = 16_000;
+        var samples = new float[GigaAmV4Models.MaxChunkSeconds * sampleRate];
+        // Обычная громкость в середине отключает подъём для всей записи.
+        samples.AsSpan(7 * sampleRate, 6 * sampleRate).Fill(0.1f);
+        // Края содержат уровень около −64 дБFS, выше порога нормализации.
+        var quietStart = quietAtStart ? 2 * sampleRate : 17 * sampleRate;
+        samples.AsSpan(quietStart, sampleRate).Fill(quietAtStart ? -0.0006f : 0.0006f);
+        Assert.Same(samples, QuietSpeechNormalizer.Apply(samples));
+
+        var trimmed = GigaAmV4Inference.TrimExcessOuterSilence(samples);
+
+        Assert.True(System.Runtime.InteropServices.MemoryMarshal.TryGetArray(trimmed, out var slice));
+        Assert.Same(samples, slice.Array);
+        Assert.Equal((quietAtStart ? 2 : 7) * sampleRate - 2_560, slice.Offset);
+        Assert.Equal((quietAtStart ? 13 : 18) * sampleRate + 2_560, slice.Offset + slice.Count);
+    }
+
     [Fact]
     public void Indexed_built_in_dictionary_preserves_multiword_and_case_replacements()
     {
