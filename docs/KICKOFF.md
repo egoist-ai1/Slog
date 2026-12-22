@@ -2,7 +2,7 @@
 
 ## Текущий маршрут — 2026-12-23
 
-Сначала [статус](../STATUS.md), затем [результаты проверки диктовки](<../reports/2026-12-23 Слог — фокус и словарь/Проверка.md>) и актуальный раздел [архитектуры](ARCHITECTURE.md). Для вставки сверяйте `MainWindow.TextDelivery.cs`, `FieldFocusWatch`, `MousePushToTalkService` и `TakeFlowTests`. Для оформления нужны EV-2204, `PopularTermsTests` и `SpokenRatioTests`. Выпущенная версия остаётся 3.7.1.
+Сначала [статус](../STATUS.md), затем [выпуск 3.8.0 и план возврата](releases/3.8.0.md) и актуальный раздел [архитектуры](ARCHITECTURE.md). Для распознавания GTA прочитайте [описание калибровки](gta-ending.md) и `SpokenGameEndingTests`. Для вставки сверяйте `MainWindow.TextDelivery.cs`, `FieldFocusWatch`, `MousePushToTalkService` и `TakeFlowTests`. Для оформления нужны EV-2204, `PopularTermsTests` и `SpokenRatioTests`.
 
 ## Предыдущий маршрут — 2026-12-22
 
