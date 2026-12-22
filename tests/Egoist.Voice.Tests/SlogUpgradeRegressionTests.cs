@@ -217,6 +217,17 @@ public sealed class SlogUpgradeRegressionTests
         Assert.Equal(expected, GigaAmV4Models.GetDefaultThreads(logicalCores));
 
     [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    [InlineData(5, 2)]
+    [InlineData(6, 4)]
+    [InlineData(12, 4)]
+    public void Decoder_stays_within_the_acoustic_thread_budget(int encoderThreads, int expected)
+    {
+        Assert.Equal(expected, GigaAmV4Models.GetDecoderThreads(encoderThreads));
+    }
+
+    [Theory]
     [InlineData("открой тайпскрипт конфиг", "Открой TypeScript конфиг.", "открой TypeScript конфиг")]
     [InlineData("запусти кубернетес кластер", "Запусти Kubernetes кластер.", "запусти Kubernetes кластер")]
     [InlineData("подними сервис в докере", "Подними сервис в Docker.", "подними сервис в Docker")]

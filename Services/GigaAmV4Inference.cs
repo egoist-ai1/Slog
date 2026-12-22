@@ -50,8 +50,9 @@ internal sealed class GigaAmV4Inference : IDisposable
         // - frontend (456 КБ) быстрее на 1 потоке без спиннинга;
         // - encoder использует все физические ядра (threads) с коротким spin_duration_us=150 (не паркует
         //   потоки на 80 барьерах Zapformer, но мгновенно усыпляет их через 150 мкс после фразы -> 0% idle CPU);
-        // - decoder (advance) оптимален на 2..4 потоках (при явном threads=1 тоже остаётся на 1 потоке).
-        var decoderThreads = threads <= 1 ? 1 : Math.Clamp(threads / 2, 2, 4);
+        // На профиле с шестью потоками энкодера четыре потока декодера
+        // компенсируют стоимость повторного планирования. Графы идут последовательно.
+        var decoderThreads = GigaAmV4Models.GetDecoderThreads(threads);
         using var encoderOptions = CreateSessionOptions(threads, allowShortSpin: threads > 1);
         // Длина каждой фразы своя. Не сохраняем в сессии энкодера отдельный
         // план размещения промежуточных тензоров для каждого размера входа.

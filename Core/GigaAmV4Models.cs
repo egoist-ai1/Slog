@@ -11,6 +11,13 @@ internal static class GigaAmV4Models
     /// <summary>Оптимальное число потоков энкодера: половина логических ядер, но в пределах 2..6 (по замерам p95 на 110 клипах).</summary>
     internal static int GetDefaultThreads(int processorCount) => Math.Clamp(processorCount / 2, 2, 6);
 
+    internal static int GetDecoderThreads(int encoderThreads) => encoderThreads switch
+    {
+        <= 1 => 1,
+        < 6 => 2,
+        _ => 4
+    };
+
     internal static readonly ModelDescriptor Frontend = Asset(
         "frontend", "признаки", "ctc-e2e/preprocessor.onnx", "gigaam_v4_preprocessor.onnx",
         456_066, "16766f24ee0b35f680854a1798e65dfc011fe818094b3e29c9fc3a86871d3a7b");
