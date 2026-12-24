@@ -15,6 +15,23 @@ public sealed class PushToTalkInputTests
         Assert.Equal(250, PushToTalkTiming.GlitchGraceMs);
     }
 
+    [Theory]
+    [InlineData(40, 250)]
+    [InlineData(550, 70)]
+    public void Early_mouse_timer_keeps_only_remaining_debounce_time(int held, int budget)
+    {
+        var button = new ButtonDebounce();
+        button.OnDown(Ms(0));
+        Assert.True(button.OnUp(Ms(held)));
+        Assert.Equal((uint)budget, button.RemainingReleaseMs(Ms(held)));
+        var early = Ms(held + budget - 5);
+        Assert.False(button.TryCommitRelease(early, out _));
+        Assert.Equal(5u, button.RemainingReleaseMs(early));
+        Assert.True(button.TryCommitRelease(Ms(held + budget), out var release));
+        Assert.Equal(Ms(held), release.ReleaseTimestamp);
+        Assert.False(button.TryCommitRelease(Ms(held + budget + 10), out _));
+    }
+
     [Fact]
     public void GlitchReleaseGetsLongGraceWindow()
     {

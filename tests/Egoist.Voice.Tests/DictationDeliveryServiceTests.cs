@@ -2,6 +2,7 @@ using Egoist.Voice.Services;
 
 namespace Egoist.Voice.Tests;
 
+[Collection("Timed services")]
 public sealed class DictationDeliveryServiceTests
 {
     [Fact]
@@ -107,6 +108,97 @@ public sealed class DictationDeliveryServiceTests
             Assert.Equal("А\nБ", Assert.Single(clipboard.Values));
             Assert.Empty(insertion.Values);
         }
+    }
+
+    [Theory]
+    [InlineData(1, "return", true)]
+    [InlineData(2, "return", true)]
+    [InlineData(2, "different", false)]
+    [InlineData(2, "input", false)]
+    [InlineData(2, "input-tick", false)]
+    [InlineData(2, "readonly", false)]
+    [InlineData(2, "password", false)]
+    [InlineData(2, "unknown", false)]
+    public async Task Editor_can_return_after_a_transient_container_only_with_the_original_identity(
+        int transientAt, string outcome, bool insert)
+    {
+        var clipboard = new FakeClipboard();
+        var insertion = new FakeInsertion();
+        uint tick = 42;
+        var service = new DictationDeliveryService(clipboard, insertion)
+            { ReadInputTick = () => tick };
+        var origin = new DictationField(FieldAccess.Writable, 7, [3, 4])
+            { ControlTypeId = 50004, ProviderProcess = 123, FocusSampleTick = 5, ObservedAt = 10 };
+        var group = origin with { Access = FieldAccess.ReadOnly, RuntimeId = [3, 1], ControlTypeId = 50026 };
+        var probes = 0;
+        var active = true;
+        var result = await service.DeliverToFieldAsync("Проверка", 42, origin,
+            () => active, CancellationToken.None, _ =>
+            {
+                probes++;
+                if (probes < transientAt) return Task.FromResult(origin);
+                if (probes == transientAt)
+                {
+                    if (outcome == "input-tick") tick++;
+                    return Task.FromResult(group);
+                }
+                if (outcome == "input") active = false;
+                return Task.FromResult(outcome switch
+                {
+                    "password" => new DictationField(FieldAccess.Sensitive),
+                    "unknown" => default,
+                    "different" => origin with { RuntimeId = [3, 6] },
+                    "readonly" => group,
+                    _ => origin
+                });
+            });
+        Assert.Equal(insert, result.Status == DictationDeliveryStatus.Inserted);
+        Assert.Equal(insert ? 1 : 0, insertion.Values.Count);
+        Assert.Single(clipboard.Values);
+        if (outcome == "input-tick") Assert.Equal(transientAt, probes);
+        if (outcome == "password") Assert.Equal(DictationDeliveryStatus.SuppressedForSensitiveTarget, result.Status);
+        if (outcome == "unknown") Assert.Equal(DictationDeliveryStatus.UnverifiedTarget, result.Status);
+    }
+
+    [Fact]
+    public async Task A_confirmed_container_with_no_retry_time_preserves_manual_paste()
+    {
+        var clipboard = new FakeClipboard();
+        var insertion = new FakeInsertion();
+        var service = new DictationDeliveryService(clipboard, insertion);
+        var origin = new DictationField(FieldAccess.Writable, 7, [3, 4])
+            { ControlTypeId = 50004, ProviderProcess = 123, FocusSampleTick = 5, ObservedAt = 10 };
+        var calls = 0;
+        var result = await service.DeliverToFieldAsync("Проверка", 42, origin,
+            () => true, CancellationToken.None, async ct =>
+            {
+                if (++calls > 1) return origin;
+                await Task.Delay(150, ct);
+                return origin with { Access = FieldAccess.ReadOnly, ControlTypeId = 50026 };
+            });
+        Assert.Equal(DictationDeliveryStatus.ClipboardFallback, result.Status);
+        Assert.Single(clipboard.Values);
+        Assert.Empty(insertion.Values);
+    }
+
+    [Fact]
+    public async Task A_delayed_container_does_not_grant_another_full_timeout()
+    {
+        var clipboard = new FakeClipboard();
+        var insertion = new FakeInsertion();
+        var service = new DictationDeliveryService(clipboard, insertion) { ReadInputTick = () => 42 };
+        var origin = new DictationField(FieldAccess.Writable, 7, [3, 4])
+            { ControlTypeId = 50004, ProviderProcess = 123, FocusSampleTick = 5, ObservedAt = 10 };
+        var calls = 0;
+        var result = await service.DeliverToFieldAsync("Проверка", 42, origin,
+            () => true, CancellationToken.None, async ct =>
+            {
+                await Task.Delay(calls == 0 ? 60 : 125, ct);
+                return ++calls == 1 ? origin with { Access = FieldAccess.ReadOnly, ControlTypeId = 50026 } : origin;
+            });
+        Assert.Equal(DictationDeliveryStatus.UnverifiedTarget, result.Status);
+        Assert.Empty(clipboard.Values);
+        Assert.Empty(insertion.Values);
     }
 
     [Fact]

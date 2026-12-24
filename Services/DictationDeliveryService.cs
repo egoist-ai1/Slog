@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Egoist.Voice.Services;
 
 public enum DictationDeliveryStatus
@@ -32,6 +34,7 @@ public sealed class DictationDeliveryService(
     /// they all still get.
     /// </summary>
     public bool RestoreClipboard { get; set; } = true;
+    internal Func<uint?> ReadInputTick { get; init; } = NativeMethods.LastInputTick;
 
     /// <summary>
     /// Во время записи заранее снимает буфер обмена в фоне, чтобы тяжёлые форматы (Bitmap)
@@ -188,12 +191,12 @@ public sealed class DictationDeliveryService(
         uint? approvedInput = null;
         int? approvedActions = null;
 
-        async Task<DictationField> ConfirmAsync()
+        async Task<DictationField> ConfirmAsync(CancellationToken checkToken)
         {
             approvedWindow = NativeMethods.GetForegroundWindow();
             approvedActions = pointer?.ActionVersion;
-            approvedInput = NativeMethods.LastInputTick();
-            try { return await confirm!(cancellationToken).ConfigureAwait(false); }
+            approvedInput = ReadInputTick();
+            try { return await confirm!(checkToken).ConfigureAwait(false); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 AppLog.Write("Field verification failed");
@@ -201,10 +204,46 @@ public sealed class DictationDeliveryService(
             }
         }
 
+        async Task<DictationField> ConfirmEditorAsync(DictationField origin)
+        {
+            var started = Stopwatch.GetTimestamp();
+            var current = await ConfirmAsync(cancellationToken).ConfigureAwait(false);
+            // Chromium при перерисовке может на один кадр вернуть Group
+            // вместо Edit. Группа никогда не становится целью вставки.
+            if (current.Access != FieldAccess.ReadOnly || manualReason is not null ||
+                current.ControlTypeId != System.Windows.Automation.ControlType.Group.Id ||
+                origin.ControlTypeId != System.Windows.Automation.ControlType.Edit.Id ||
+                origin.Access != FieldAccess.Writable || origin.RuntimeId is not { Length: > 0 } ||
+                origin.ProviderProcess == 0 || current.ProviderProcess != origin.ProviderProcess ||
+                origin.Focus == 0 || current.Focus != origin.Focus || origin.FocusSampleTick is null ||
+                origin.ObservedAt <= 0 || stillFocused?.Invoke() != true)
+                return current;
+
+            // Повтор делит с первым запросом один бюджет подтверждения.
+            var remaining = FieldProbeLimiter.NormalBudget - Stopwatch.GetElapsedTime(started);
+            if (remaining <= TimeSpan.FromMilliseconds(16)) return current;
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(remaining);
+            try
+            {
+                await Task.Delay(16, deadline.Token).ConfigureAwait(false);
+                if (!stillFocused() || !InputStillSafe()) return default;
+                // Пароль, исходный RuntimeId, HWND, провайдер и форма текста
+                // проверяются вызывающей стороной для свежего снимка.
+                var fresh = await ConfirmAsync(deadline.Token).WaitAsync(deadline.Token).ConfigureAwait(false);
+                if (fresh.Access == FieldAccess.Sensitive) return fresh;
+                return Stopwatch.GetElapsedTime(started) <= FieldProbeLimiter.NormalBudget ? fresh : default;
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+            {
+                return default;
+            }
+        }
+
         async Task<string?> PrepareWriteAsync()
         {
             if (expected is not { } field) return originalText;
-            var current = await ConfirmAsync().ConfigureAwait(false);
+            var current = await ConfirmEditorAsync(field).ConfigureAwait(false);
             if (current.Access is FieldAccess.Sensitive or FieldAccess.Unknown)
             {
                 blocked = current.Access == FieldAccess.Sensitive
@@ -227,7 +266,7 @@ public sealed class DictationDeliveryService(
 
         bool InputStillSafe()
         {
-            var input = NativeMethods.LastInputTick();
+            var input = ReadInputTick();
             return approvedInput.HasValue && (approvedInput == input || pointer?.IsMovement(input) == true) &&
                    approvedActions == pointer?.ActionVersion;
         }
@@ -264,7 +303,7 @@ public sealed class DictationDeliveryService(
                 // требует свежей проверки даже при сохранении идентификатора нашей сессии.
                 if (confirm is not null)
                 {
-                    var active = await ConfirmAsync().ConfigureAwait(false);
+                    var active = await ConfirmAsync(cancellationToken).ConfigureAwait(false);
                     if (active.Access is FieldAccess.Sensitive or FieldAccess.Unknown)
                         return await RollbackAsync(active.Access).ConfigureAwait(false);
                     preparedFor = active;
@@ -365,7 +404,7 @@ public sealed class DictationDeliveryService(
             cancellationToken.ThrowIfCancellationRequested();
             if (expected is { } field && confirm is not null)
             {
-                var final = await ConfirmAsync().ConfigureAwait(false);
+                var final = await ConfirmEditorAsync(field).ConfigureAwait(false);
                 if (final.Access is FieldAccess.Sensitive or FieldAccess.Unknown)
                     return await RollbackAsync(final.Access).ConfigureAwait(false);
                 if (!snapshot.IsCurrent)
@@ -373,7 +412,12 @@ public sealed class DictationDeliveryService(
                     AppLog.Write("Clipboard sequence changed before paste; input skipped");
                     return new(DictationDeliveryStatus.ClipboardFailed);
                 }
-                if (final.Access == FieldAccess.ReadOnly || !field.IsSameField(final) || !final.Accepts(text) ||
+                if (final.Access == FieldAccess.ReadOnly)
+                    return await ManualAsync(final.ControlTypeId == System.Windows.Automation.ControlType.Group.Id
+                        ? "final-container" : "final-readonly").ConfigureAwait(false);
+                if (!field.IsSameField(final))
+                    return await ManualAsync("final-identity").ConfigureAwait(false);
+                if (!final.Accepts(text) ||
                     final.SingleLine != preparedFor.SingleLine || final.NativeMultiline != preparedFor.NativeMultiline ||
                     final.DigitsOnly != preparedFor.DigitsOnly)
                     return await ManualAsync("final-field").ConfigureAwait(false);

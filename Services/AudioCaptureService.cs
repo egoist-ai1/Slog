@@ -1143,6 +1143,13 @@ public sealed class AudioCaptureService : IAudioCaptureService
     {
         using (completed)
         {
+            // Штатная очередь захвата уже вызвала Stop из пула. Не ставим
+            // готовый PCM в ту же очередь повторно. Вызовы с UI остаются асинхронными.
+            if (Thread.CurrentThread.IsThreadPoolThread && SynchronizationContext.Current is null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return completed.Convert(format);
+            }
             // Ownership covers cancellation before Task.Run starts as well as conversion failure.
             return await Task.Run(
                 () => completed.Convert(format), cancellationToken).ConfigureAwait(false);
@@ -1570,6 +1577,7 @@ internal sealed class CaptureSessionBuffer
 
         long preReleaseSilent = 0;
         long postReleaseSilent = 0;
+        var countedThrough = _pressTimestamp;
         long speechTicks = 0;
         long clearSpeechTicks = 0;
         var silentPackets = 0;
@@ -1579,20 +1587,21 @@ internal sealed class CaptureSessionBuffer
         {
             // Не засчитываем речь и тишину из прошлой сессии / pre-roll до старта текущей записи.
             if (IsSessionActive && (mark.EndOffset <= _sessionStart || mark.EndTimestamp <= _pressTimestamp)) continue;
+            // Метки задержанных пакетов могут перекрываться даже на границе
+            // отпускания. Каждый интервал учитываем один раз по обе стороны Up.
+            var start = Math.Max(mark.StartTimestamp, countedThrough);
+            countedThrough = Math.Max(countedThrough, mark.EndTimestamp);
             if (mark.EndTimestamp <= releaseTimestamp)
             {
                 if (!canFinishEarly) continue;
+                var duration = Math.Max(0, mark.EndTimestamp - start);
                 if (mark.Silent)
                 {
-                    if (sawPreReleaseSpeech)
-                    {
-                        preReleaseSilent += mark.EndTimestamp - mark.StartTimestamp;
-                    }
+                    if (sawPreReleaseSpeech) preReleaseSilent += duration;
                 }
                 else if (mark.StartTimestamp >= _pressTimestamp)
                 {
                     sawPreReleaseSpeech = true;
-                    var duration = mark.EndTimestamp - mark.StartTimestamp;
                     speechTicks += duration;
                     if (preReleaseSilent > 0) clearSpeechTicks = 0;
                     clearSpeechTicks = mark.ClearSpeech ? clearSpeechTicks + duration : 0;
@@ -1602,11 +1611,14 @@ internal sealed class CaptureSessionBuffer
             }
             if (mark.Silent)
             {
-                // Пакет может пересекать момент отпускания. Не засчитываем его дважды.
-                postReleaseSilent += mark.EndTimestamp - Math.Max(mark.StartTimestamp, releaseTimestamp);
-                if (mark.StartTimestamp >= releaseTimestamp) silentPackets++;
-                if (sawPreReleaseSpeech && mark.StartTimestamp < releaseTimestamp)
-                    preReleaseSilent += releaseTimestamp - mark.StartTimestamp;
+                var afterRelease = Math.Max(start, releaseTimestamp);
+                if (mark.EndTimestamp > afterRelease)
+                {
+                    postReleaseSilent += mark.EndTimestamp - afterRelease;
+                    if (mark.StartTimestamp >= releaseTimestamp) silentPackets++;
+                }
+                if (sawPreReleaseSpeech && start < releaseTimestamp)
+                    preReleaseSilent += releaseTimestamp - start;
             }
             else
             {

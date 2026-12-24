@@ -26,7 +26,14 @@ public enum DictationStage
 public sealed class DictationTrace
 {
     private readonly long _origin = Stopwatch.GetTimestamp();
+    private readonly long? _release;
     private readonly List<(DictationStage Stage, long Timestamp)> _marks = new(8);
+
+    public DictationTrace() { }
+    internal DictationTrace(long releaseTimestamp)
+    {
+        if (releaseTimestamp > 0 && releaseTimestamp <= _origin) _release = releaseTimestamp;
+    }
 
     public void Mark(DictationStage stage) => _marks.Add((stage, Stopwatch.GetTimestamp()));
 
@@ -39,7 +46,7 @@ public sealed class DictationTrace
     {
         get
         {
-            var release = FindTimestamp(DictationStage.CaptureStopped);
+            var release = _release ?? FindTimestamp(DictationStage.CaptureStopped);
             return release is null || _marks.Count == 0
                 ? TimeSpan.Zero
                 : Stopwatch.GetElapsedTime(release.Value, _marks[^1].Timestamp);
@@ -66,7 +73,8 @@ public sealed class DictationTrace
     {
         var parts = Segments().Select(segment =>
             $"{segment.Stage}={segment.Duration.TotalMilliseconds:0.0}ms");
-        return $"total={Total.TotalMilliseconds:0.0}ms perceived={PerceivedLatency.TotalMilliseconds:0.0}ms " +
+        var dispatch = _release is { } up ? $" dispatch={Stopwatch.GetElapsedTime(up, _origin).TotalMilliseconds:0.0}ms" : "";
+        return $"total={Total.TotalMilliseconds:0.0}ms perceived={PerceivedLatency.TotalMilliseconds:0.0}ms{dispatch} " +
             string.Join(' ', parts);
     }
 

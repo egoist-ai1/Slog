@@ -75,6 +75,19 @@ public sealed class RecognitionScorerTests
     }
 
     [Fact]
+    public void Physical_release_includes_debounce_queue_and_capture_tail_once()
+    {
+        var up = System.Diagnostics.Stopwatch.GetTimestamp() - System.Diagnostics.Stopwatch.Frequency / 5;
+        var trace = new DictationTrace(up);
+        trace.Mark(DictationStage.CaptureStarted);
+        trace.Mark(DictationStage.CaptureStopped);
+        trace.Mark(DictationStage.Delivered);
+        Assert.Equal(trace.ElapsedFrom(up), trace.PerceivedLatency);
+        Assert.True(trace.PerceivedLatency >= trace.Total + TimeSpan.FromMilliseconds(199));
+        Assert.Contains("dispatch=", trace.Format(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Trace_reports_only_the_time_after_the_trigger_is_released()
     {
         var trace = new DictationTrace();

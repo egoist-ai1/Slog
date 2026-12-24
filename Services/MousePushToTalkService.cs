@@ -49,8 +49,6 @@ public sealed class MousePushToTalkService : IDisposable
     private const int WmUser = 0x0400;
     private const uint PmNoRemove = 0x0000;
     private const uint WatchdogIntervalMs = 8_000;
-    // Зрелость отпускания проверяется чуть позже окна дребезга, чтобы таймер не сработал раньше.
-    private const int ReleaseCommitMarginMs = 10;
     // Доставка события хука дольше этого — задержка в системе, а не в нашем колбэке.
     private const long DeliveryLagLogMs = 50;
     private const uint LlmhfInjected = 1;
@@ -443,7 +441,7 @@ public sealed class MousePushToTalkService : IDisposable
     {
         if (_releaseTimerId == 0)
         {
-            _releaseTimerId = SetTimer(0, 0, (uint)(_debounce.ReleaseWindowMs + ReleaseCommitMarginMs), 0);
+            _releaseTimerId = SetTimer(0, 0, _debounce.RemainingReleaseMs(Stopwatch.GetTimestamp()), 0);
         }
     }
 

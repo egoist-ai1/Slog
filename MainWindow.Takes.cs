@@ -249,7 +249,7 @@ public partial class MainWindow
         var shortTap = take.IsShortTapAt(releaseTimestamp);
         AppLog.Write($"StopAndTranscribe requested, held={heldMs / 1000:0.00}s");
         take.Phase = TakePhase.Finishing;
-        take.Trace = new DictationTrace();
+        take.Trace = new DictationTrace(releaseTimestamp);
         take.Turn = _sequencer.Enter();
         take.CountedAsProcessing = true;
         _processingTakes++;

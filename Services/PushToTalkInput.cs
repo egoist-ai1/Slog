@@ -108,6 +108,11 @@ internal sealed class ButtonDebounce
     /// <summary>Сколько мс отпускание должно прожить без повторного нажатия (зависит от момента Up).</summary>
     internal int ReleaseWindowMs => _releaseWindowMs;
 
+    // Срок отсчитывается от самого Up. При раннем WM_TIMER ждём только
+    // остаток интервала, а окончательное решение принимает TryCommitRelease.
+    internal uint RemainingReleaseMs(long now) =>
+        (uint)Math.Max(1, Math.Ceiling(_releaseWindowMs - PushToTalkTiming.ElapsedMs(_releaseTimestamp, now)));
+
     internal bool IsHeld => _held;
     internal bool ReleasePending => _releasePending;
     internal long PressTimestamp => _pressTimestamp;

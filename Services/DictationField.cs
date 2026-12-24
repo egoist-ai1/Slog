@@ -9,7 +9,7 @@ internal enum FieldProbeStage { Confirmation, Initial, Return }
 // слот остаётся за вызовом до его фактического завершения.
 internal sealed class FieldProbeLimiter
 {
-    private static readonly TimeSpan NormalBudget = TimeSpan.FromMilliseconds(160);
+    internal static readonly TimeSpan NormalBudget = TimeSpan.FromMilliseconds(160);
     private static readonly TimeSpan ColdStartBudget = TimeSpan.FromSeconds(1);
     private readonly Dictionary<uint, int> _inFlight = [];
 

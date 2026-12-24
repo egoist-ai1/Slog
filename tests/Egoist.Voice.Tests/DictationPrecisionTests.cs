@@ -71,6 +71,66 @@ public sealed class DictationPrecisionTests
         }
     }
 
+    [Theory]
+    [InlineData("pause")]
+    [InlineData("speech")]
+    [InlineData("straddle")]
+    public void Overlaps_before_release_do_not_establish_an_early_stop(string overlap)
+    {
+        var format = WaveFormat.CreateIeeeFloatWaveFormat(16_000, 1);
+        var buffer = new CaptureSessionBuffer(format.AverageBytesPerSecond * 2, 4, format);
+        var packet = new byte[320 * sizeof(float)];
+        long At(int ms) => 10 * Stopwatch.Frequency + Stopwatch.Frequency * ms / 1000;
+        buffer.Begin(4096, At(0), TimeSpan.Zero);
+        buffer.Append(packet, At(20), false);
+        buffer.Append(packet, At(40), false);
+        buffer.Append(packet, At(overlap == "speech" ? 40 : 60), false);
+        if (overlap == "speech") buffer.Append(packet, At(60), true);
+        buffer.Append(packet, At(80), true);
+        if (overlap == "pause") buffer.Append(packet, At(80), true);
+        if (overlap == "straddle")
+        {
+            buffer.Append(packet, At(90), true);
+            buffer.Append(packet, At(90), true);
+        }
+        bool Done() => buffer.IsTailComplete(At(80), AudioCaptureService.ReleaseTailMinimum,
+            AudioCaptureService.ReleaseTailSilence, AudioCaptureService.ReleaseTailMaximum);
+        for (int ms = 100; ms <= 300; ms += 20) buffer.Append(packet, At(ms), true);
+        Assert.False(Done());
+        buffer.Append(packet, At(320), false);
+        for (int ms = 340; ms <= 520; ms += 20)
+        {
+            buffer.Append(packet, At(ms), true);
+            Assert.Equal(ms == 520, Done());
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Batched_callbacks_cannot_count_the_same_quiet_interval_eleven_times(bool separated)
+    {
+        var format = WaveFormat.CreateIeeeFloatWaveFormat(16_000, 1);
+        var buffer = new CaptureSessionBuffer(format.AverageBytesPerSecond * 2, 4, format);
+        var packet = new byte[320 * sizeof(float)];
+        var now = 10 * Stopwatch.Frequency;
+        buffer.Begin(4096, now, TimeSpan.Zero);
+        for (int i = 0; i < 24; i++) buffer.Append(packet, now += Stopwatch.Frequency / 50, false);
+        for (int i = 0; i < 4; i++) buffer.Append(packet, now += Stopwatch.Frequency / 50, true);
+        var release = now;
+        long At(int ms) => release + Stopwatch.Frequency * ms / 1000;
+        bool Done() => buffer.IsTailComplete(release, AudioCaptureService.ReleaseTailMinimum,
+            AudioCaptureService.ReleaseTailSilence, AudioCaptureService.ReleaseTailMaximum);
+        for (int i = 0; i < 11; i++) buffer.Append(packet, At(separated && i == 0 ? 20 : 220), true);
+        Assert.False(Done());
+        buffer.Append(packet, At(220), false);
+        for (int ms = 240; ms <= 420; ms += 20)
+        {
+            buffer.Append(packet, At(ms), true);
+            Assert.Equal(ms == 420, Done());
+        }
+    }
+
     [Fact]
     public void Large_vocabulary_matches_sequential_order_even_after_cascading_replacements()
     {
