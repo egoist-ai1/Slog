@@ -1,6 +1,10 @@
 # KICKOFF — с чего начать новую сессию в этом проекте
 
-## Текущий маршрут — 2026-12-23
+## Текущий маршрут — 2026-12-24
+
+Начните со [статуса](../STATUS.md) и [выпуска 3.8.3](releases/3.8.3.md). Для Mouse 4 сверяйте `MousePushToTalkService`, `DictationDeliveryService`, `FieldFocusWatch` и [методику сравнения](<../reports/2026-12-23 Слог Mouse 4/Отчёт.md>). Сверяйте время от отпускания до изменения поля. После обновления убедитесь, что приложение остаётся запущенным после завершения тестовой оболочки.
+
+## Предыдущий маршрут — 2026-12-23
 
 Сначала [статус](../STATUS.md), затем [выпуск 3.8.2 и план возврата](releases/3.8.2.md) и актуальный раздел [архитектуры](ARCHITECTURE.md). Для распознавания GTA прочитайте [описание калибровки](gta-ending.md) и `SpokenGameEndingTests`. Для вставки сверяйте `MainWindow.TextDelivery.cs`, `FieldFocusWatch`, `MousePushToTalkService` и `TakeFlowTests`. Для оформления нужны EV-2204, `PopularTermsTests` и `SpokenRatioTests`.
 
