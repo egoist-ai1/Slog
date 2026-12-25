@@ -1,0 +1,339 @@
+{
+  "version": "3.8.5",
+  "revision": "44edd0c5205f0812e3dc2f6c7ad097afb3bd360b",
+  "installer": {"bytes":281556663,"sha256":"7b796c2cdc2013f5cf4f9ea2a072c5b353059f7600347dffcb263ce697e736d0","manifestSha256":"864ddcc46779644b7bcf4c6634e9b3d8732765612ebf633aae8d7eee1b7c7263"},
+  "dll": {"384":"3E028EACB3978E529C5D78FE78B610F529F6784F93E2C4429D0DA7A6F2DEE52F","release385":"52BEA1F5797840C37FF90DB40462D0F2426638A5FAD7C84E8D855F5C01945B71"},
+  "check": {
+    "wavs": 561,
+    "exactPcmSamples": 28029252,
+    "full": {"passed":2083,"skipped":0},
+    "compact": {"passed":2076,"skipped":7},
+    "pester": {"passed":34,"skipped":1},
+    "github": "https://github.com/egoist-ai1/Slog/actions/runs/51773131130"
+  },
+  "paired": {
+    "gcbase385": {
+      "groups": {
+        "384": {"count":400,"p50":31.6845,"p95":39.1824,"max":63.9235,"mean":32.961,"meanCpu":177.0313,"allocated":1255852,"gen2":133,"gcMs":36.021,"pageFaults":12772,"busy":44.0544},
+        "old4096": {"count":400,"p50":36.9525,"p95":40.4061,"max":52.0629,"mean":35.1115,"meanCpu":189.0234,"allocated":1071640,"gen2":120,"gcMs":64.239,"pageFaults":40875,"busy":48.8808}
+      },
+      "hash": "1C6C09808B88DF5C397C3600E9E0FDB1525C772F719BE2A2D93CB9094BE7788E",
+      "blocks": [
+        {"version":"384","round":0,"count":200,"p50":29.4989,"p95":33.6886,"max":39.916,"mean":29.7094,"meanCpu":161.0156,"allocated":1255573,"gen2":66,"gcMs":17.183,"pageFaults":6918,"busy":43.467,"first50":28.7033,"last50":29.4018},
+        {"version":"old4096","round":0,"count":200,"p50":31.0173,"p95":37.5371,"max":52.0629,"mean":31.7786,"meanCpu":170.625,"allocated":1071649,"gen2":60,"gcMs":29.561,"pageFaults":20891,"busy":45.2635,"first50":31.1502,"last50":29.3329},
+        {"version":"old4096","round":1,"count":200,"p50":38.0675,"p95":41.0883,"max":47.2269,"mean":38.4445,"meanCpu":207.4219,"allocated":1071631,"gen2":60,"gcMs":34.678,"pageFaults":19984,"busy":52.4982,"first50":37.8986,"last50":39.6209},
+        {"version":"384","round":1,"count":200,"p50":37.5453,"p95":39.8502,"max":63.9235,"mean":36.2127,"meanCpu":193.0469,"allocated":1256132,"gen2":67,"gcMs":18.838,"pageFaults":5854,"busy":44.6417,"first50":38.442,"last50":29.5553}
+      ]
+    },
+    "poolrun": {
+      "groups": {
+        "old4096": {"count":400,"p50":30.2195,"p95":36.0957,"max":46.3201,"mean":30.6572,"meanCpu":167.9297,"allocated":1071640,"gen2":120,"gcMs":61.926,"pageFaults":40733,"busy":45.9187},
+        "pool": {"count":400,"p50":31.1882,"p95":37.6586,"max":51.6664,"mean":31.6749,"meanCpu":169.1016,"allocated":796347,"gen2":80,"gcMs":21.515,"pageFaults":11373,"busy":50.7942}
+      },
+      "hash": "1C6C09808B88DF5C397C3600E9E0FDB1525C772F719BE2A2D93CB9094BE7788E",
+      "blocks": [
+        {"version":"old4096","round":0,"count":200,"p50":31.1116,"p95":37.2478,"max":46.3201,"mean":31.5692,"meanCpu":174.7656,"allocated":1071650,"gen2":60,"gcMs":30.322,"pageFaults":20837,"busy":49.0626,"first50":33.1952,"last50":28.5381},
+        {"version":"pool","round":0,"count":200,"p50":31.1838,"p95":38.3254,"max":50.3284,"mean":31.8626,"meanCpu":168.3594,"allocated":797527,"gen2":40,"gcMs":10.573,"pageFaults":6276,"busy":52.2988,"first50":34.1559,"last50":31.9856},
+        {"version":"pool","round":1,"count":200,"p50":31.1882,"p95":36.7812,"max":51.6664,"mean":31.4872,"meanCpu":169.8438,"allocated":795168,"gen2":40,"gcMs":10.942,"pageFaults":5097,"busy":49.2895,"first50":34.0335,"last50":28.6006},
+        {"version":"old4096","round":1,"count":200,"p50":29.4847,"p95":33.871,"max":36.3281,"mean":29.7451,"meanCpu":161.0938,"allocated":1071631,"gen2":60,"gcMs":31.604,"pageFaults":19896,"busy":42.7748,"first50":28.1727,"last50":30.6045}
+      ]
+    },
+    "backrun": {
+      "groups": {
+        "pool": {"count":300,"p50":29.6432,"p95":34.5533,"max":37.6721,"mean":29.8633,"meanCpu":161.9271,"allocated":796457,"gen2":60,"gcMs":16.213,"pageFaults":5299,"busy":42.7544},
+        "back": {"count":300,"p50":27.2255,"p95":30.9115,"max":36.1741,"mean":27.581,"meanCpu":146.3542,"allocated":794867,"gen2":60,"gcMs":11.194,"pageFaults":6146,"busy":38.0802}
+      },
+      "hash": "1C6C09808B88DF5C397C3600E9E0FDB1525C772F719BE2A2D93CB9094BE7788E",
+      "blocks": [
+        {"version":"pool","round":0,"count":50,"p50":30.7665,"p95":35.2281,"max":37.6721,"mean":31.2578,"meanCpu":165.9375,"allocated":795506,"gen2":10,"gcMs":2.397,"pageFaults":1939,"busy":45.2427},
+        {"version":"back","round":0,"count":50,"p50":28.3645,"p95":31.5353,"max":34.1058,"mean":28.625,"meanCpu":152.5,"allocated":795011,"gen2":10,"gcMs":2.434,"pageFaults":1821,"busy":41.7177},
+        {"version":"back","round":1,"count":50,"p50":27.2434,"p95":32.3517,"max":36.1741,"mean":27.9625,"meanCpu":146.875,"allocated":794864,"gen2":10,"gcMs":1.818,"pageFaults":1099,"busy":38.8194},
+        {"version":"pool","round":1,"count":50,"p50":29.767,"p95":35.286,"max":37.3901,"mean":30.4632,"meanCpu":167.5,"allocated":805005,"gen2":10,"gcMs":2.73,"pageFaults":1114,"busy":47.0762},
+        {"version":"pool","round":2,"count":50,"p50":30.1595,"p95":35.2359,"max":36.1335,"mean":30.5692,"meanCpu":165.3125,"allocated":794355,"gen2":10,"gcMs":2.74,"pageFaults":665,"busy":43.7467},
+        {"version":"back","round":2,"count":50,"p50":26.8924,"p95":29.056,"max":29.2,"mean":27.0933,"meanCpu":143.4375,"allocated":794862,"gen2":10,"gcMs":1.703,"pageFaults":791,"busy":35.6536},
+        {"version":"back","round":3,"count":50,"p50":26.8534,"p95":30.5962,"max":31.5267,"mean":27.3515,"meanCpu":143.4375,"allocated":794916,"gen2":10,"gcMs":1.755,"pageFaults":783,"busy":36.5057},
+        {"version":"pool","round":3,"count":50,"p50":28.6467,"p95":32.4815,"max":32.7811,"mean":28.741,"meanCpu":157.5,"allocated":795168,"gen2":10,"gcMs":2.808,"pageFaults":574,"busy":38.8712},
+        {"version":"pool","round":4,"count":50,"p50":28.5376,"p95":32.9911,"max":33.5022,"mean":28.9533,"meanCpu":158.125,"allocated":794355,"gen2":10,"gcMs":2.803,"pageFaults":475,"busy":44.5172},
+        {"version":"back","round":4,"count":50,"p50":26.6967,"p95":29.2487,"max":31.4691,"mean":26.9942,"meanCpu":143.75,"allocated":794817,"gen2":10,"gcMs":1.739,"pageFaults":777,"busy":36.4256},
+        {"version":"back","round":5,"count":50,"p50":26.8836,"p95":31.0023,"max":31.8956,"mean":27.4594,"meanCpu":148.125,"allocated":794730,"gen2":10,"gcMs":1.745,"pageFaults":875,"busy":39.3592},
+        {"version":"pool","round":5,"count":50,"p50":28.4597,"p95":32.9044,"max":36.3116,"mean":29.1955,"meanCpu":157.1875,"allocated":794355,"gen2":10,"gcMs":2.735,"pageFaults":532,"busy":37.0728}
+      ]
+    },
+    "back2": {
+      "groups": {
+        "back": {"count":600,"p50":29.446,"p95":38.2844,"max":51.6452,"mean":30.6623,"meanCpu":164.8438,"allocated":796520,"gen2":121,"gcMs":21.724,"pageFaults":11646,"busy":49.8887},
+        "pool": {"count":600,"p50":29.3753,"p95":35.563,"max":40.1394,"mean":29.9675,"meanCpu":162.8646,"allocated":796541,"gen2":121,"gcMs":21.774,"pageFaults":11074,"busy":45.9069}
+      },
+      "hash": "1C6C09808B88DF5C397C3600E9E0FDB1525C772F719BE2A2D93CB9094BE7788E",
+      "blocks": [
+        {"version":"back","round":0,"count":100,"p50":27.7836,"p95":32.1779,"max":37.9894,"mean":28.1372,"meanCpu":152.9688,"allocated":800615,"gen2":20,"gcMs":4.052,"pageFaults":3377,"busy":41.5617},
+        {"version":"pool","round":0,"count":100,"p50":28.8731,"p95":33.7161,"max":36.7159,"mean":29.3539,"meanCpu":159.5313,"allocated":800377,"gen2":20,"gcMs":3.813,"pageFaults":2833,"busy":42.8506},
+        {"version":"pool","round":1,"count":100,"p50":27.8239,"p95":32.459,"max":33.4746,"mean":28.4,"meanCpu":155.3125,"allocated":794828,"gen2":20,"gcMs":3.517,"pageFaults":1681,"busy":40.6595},
+        {"version":"back","round":1,"count":100,"p50":27.9348,"p95":33.5557,"max":40.8358,"mean":28.8411,"meanCpu":154.0625,"allocated":794671,"gen2":20,"gcMs":3.427,"pageFaults":1645,"busy":43.3348},
+        {"version":"back","round":2,"count":100,"p50":26.5181,"p95":29.934,"max":30.5888,"mean":26.8512,"meanCpu":145.3125,"allocated":794753,"gen2":20,"gcMs":3.323,"pageFaults":1684,"busy":37.6034},
+        {"version":"pool","round":2,"count":100,"p50":28.2891,"p95":34.7833,"max":36.0996,"mean":29.4376,"meanCpu":159.0625,"allocated":794862,"gen2":20,"gcMs":3.494,"pageFaults":1564,"busy":44.5288},
+        {"version":"pool","round":3,"count":100,"p50":28.4159,"p95":34.1438,"max":38.3877,"mean":29.4128,"meanCpu":160.625,"allocated":799972,"gen2":21,"gcMs":3.637,"pageFaults":1733,"busy":44.7478},
+        {"version":"back","round":3,"count":100,"p50":29.1093,"p95":32.2832,"max":34.6913,"mean":29.0544,"meanCpu":155.4688,"allocated":794486,"gen2":20,"gcMs":3.364,"pageFaults":1565,"busy":46.2234},
+        {"version":"back","round":4,"count":100,"p50":35.9587,"p95":43.2904,"max":51.6452,"mean":36.4976,"meanCpu":191.7188,"allocated":794952,"gen2":20,"gcMs":3.768,"pageFaults":1618,"busy":68.3459},
+        {"version":"pool","round":4,"count":100,"p50":31.3058,"p95":36.0251,"max":38.3639,"mean":31.752,"meanCpu":169.2188,"allocated":794805,"gen2":20,"gcMs":3.633,"pageFaults":1607,"busy":51.6486},
+        {"version":"pool","round":5,"count":100,"p50":30.5913,"p95":38.2475,"max":40.1394,"mean":31.4485,"meanCpu":173.4375,"allocated":794400,"gen2":20,"gcMs":3.68,"pageFaults":1656,"busy":51.0063},
+        {"version":"back","round":5,"count":100,"p50":34.8288,"p95":38.3941,"max":39.2386,"mean":34.5924,"meanCpu":189.5313,"allocated":799642,"gen2":21,"gcMs":3.79,"pageFaults":1757,"busy":62.2632}
+      ]
+    },
+    "corpool": {
+      "groups": {
+        "384": {"count":504,"p50":22.3426,"p95":29.6281,"max":39.7199,"mean":22.8201,"meanCpu":125.341,"allocated":655003,"gen2":97,"gcMs":55.694,"pageFaults":30660,"busy":43.894},
+        "pool": {"count":504,"p50":23.3249,"p95":30.8881,"max":37.3475,"mean":23.6798,"meanCpu":128.5342,"allocated":345105,"gen2":45,"gcMs":11.036,"pageFaults":7601,"busy":48.6435}
+      },
+      "hash": "67E097B0AC419BF5432350B7CE1BA2FD0EE56675EC51C4C37FECA56E59E6B708",
+      "blocks": [
+        {"version":"pool","round":0,"count":84,"p50":23.7849,"p95":31.3065,"max":37.3475,"mean":24.1268,"meanCpu":130.9524,"allocated":362041,"gen2":8,"gcMs":2.108,"pageFaults":2196,"busy":49.3525},
+        {"version":"384","round":0,"count":84,"p50":22.1706,"p95":29.7594,"max":39.7199,"mean":22.9231,"meanCpu":120.7217,"allocated":655858,"gen2":16,"gcMs":8.934,"pageFaults":5072,"busy":38.6974},
+        {"version":"384","round":1,"count":84,"p50":21.4954,"p95":27.7127,"max":29.5208,"mean":22.0767,"meanCpu":123.6979,"allocated":654820,"gen2":16,"gcMs":9.519,"pageFaults":6266,"busy":38.483},
+        {"version":"pool","round":1,"count":84,"p50":22.1146,"p95":28.1168,"max":31.5154,"mean":22.4351,"meanCpu":119.2336,"allocated":341673,"gen2":7,"gcMs":1.881,"pageFaults":1648,"busy":39.9614},
+        {"version":"pool","round":2,"count":84,"p50":22.6207,"p95":29.7167,"max":32.5996,"mean":22.7411,"meanCpu":120.9077,"allocated":341799,"gen2":8,"gcMs":1.76,"pageFaults":665,"busy":43.1905},
+        {"version":"384","round":2,"count":84,"p50":21.2647,"p95":27.6956,"max":30.481,"mean":21.7834,"meanCpu":120.9077,"allocated":654803,"gen2":16,"gcMs":8.979,"pageFaults":4979,"busy":39.8423},
+        {"version":"384","round":3,"count":84,"p50":23.8413,"p95":30.2856,"max":32.7254,"mean":24.0991,"meanCpu":131.8824,"allocated":654803,"gen2":16,"gcMs":9.858,"pageFaults":6609,"busy":50.8744},
+        {"version":"pool","round":3,"count":84,"p50":25.1467,"p95":32.5198,"max":35.0201,"mean":25.6195,"meanCpu":139.6949,"allocated":341722,"gen2":7,"gcMs":1.853,"pageFaults":1289,"busy":60.8141},
+        {"version":"pool","round":4,"count":84,"p50":24.0858,"p95":31.0844,"max":32.678,"mean":24.7449,"meanCpu":134.6726,"allocated":341710,"gen2":8,"gcMs":1.756,"pageFaults":521,"busy":53.9051},
+        {"version":"384","round":4,"count":84,"p50":22.43,"p95":29.6281,"max":31.2966,"mean":22.9341,"meanCpu":126.3021,"allocated":654803,"gen2":16,"gcMs":9.205,"pageFaults":3687,"busy":48.5166},
+        {"version":"384","round":5,"count":84,"p50":22.2488,"p95":32.3834,"max":33.9156,"mean":23.1046,"meanCpu":128.5342,"allocated":654932,"gen2":17,"gcMs":9.199,"pageFaults":4047,"busy":46.9499},
+        {"version":"pool","round":5,"count":84,"p50":21.9775,"p95":27.7505,"max":31.5113,"mean":22.4113,"meanCpu":125.744,"allocated":341687,"gen2":7,"gcMs":1.678,"pageFaults":1282,"busy":44.6376}
+      ]
+    },
+    "corback": {
+      "groups": {
+        "pool": {"count":504,"p50":24.2757,"p95":37.1603,"max":53.857,"mean":25.6054,"meanCpu":140.377,"allocated":345063,"gen2":45,"gcMs":11.494,"pageFaults":6435,"busy":56.8177},
+        "back": {"count":504,"p50":22.7597,"p95":29.1504,"max":37.4344,"mean":23.0915,"meanCpu":127.6352,"allocated":345058,"gen2":45,"gcMs":11.245,"pageFaults":5858,"busy":47.9043}
+      },
+      "hash": "67E097B0AC419BF5432350B7CE1BA2FD0EE56675EC51C4C37FECA56E59E6B708",
+      "blocks": [
+        {"version":"pool","round":0,"count":84,"p50":24.3899,"p95":31.1756,"max":37.1603,"mean":24.7707,"meanCpu":132.6265,"allocated":359778,"gen2":8,"gcMs":2.094,"pageFaults":2566,"busy":47.3144},
+        {"version":"back","round":0,"count":84,"p50":21.59,"p95":28.433,"max":33.8867,"mean":22.405,"meanCpu":120.7217,"allocated":355444,"gen2":8,"gcMs":2.497,"pageFaults":2462,"busy":40.8955},
+        {"version":"back","round":1,"count":84,"p50":22.4159,"p95":27.4741,"max":30.6399,"mean":22.4135,"meanCpu":127.0461,"allocated":348075,"gen2":8,"gcMs":1.7,"pageFaults":1324,"busy":46.5825},
+        {"version":"pool","round":1,"count":84,"p50":22.6987,"p95":28.7239,"max":33.2863,"mean":22.9183,"meanCpu":128.7202,"allocated":341933,"gen2":7,"gcMs":1.823,"pageFaults":855,"busy":47.9906},
+        {"version":"pool","round":2,"count":84,"p50":24.3145,"p95":36.8587,"max":44.6168,"mean":25.87,"meanCpu":146.9494,"allocated":343239,"gen2":8,"gcMs":1.93,"pageFaults":856,"busy":59.8863},
+        {"version":"back","round":2,"count":84,"p50":21.3344,"p95":27.6228,"max":31.2452,"mean":21.6636,"meanCpu":120.3497,"allocated":341752,"gen2":7,"gcMs":1.602,"pageFaults":695,"busy":39.5332},
+        {"version":"back","round":3,"count":84,"p50":24.1966,"p95":30.3848,"max":32.0877,"mean":24.4809,"meanCpu":136.3467,"allocated":341699,"gen2":7,"gcMs":1.745,"pageFaults":354,"busy":56.6385},
+        {"version":"pool","round":3,"count":84,"p50":26.7785,"p95":35.3044,"max":38.2261,"mean":27.2383,"meanCpu":152.1577,"allocated":341835,"gen2":7,"gcMs":1.88,"pageFaults":740,"busy":70.3151},
+        {"version":"pool","round":4,"count":84,"p50":28.6199,"p95":47.3047,"max":53.857,"mean":30.8852,"meanCpu":161.6443,"allocated":341812,"gen2":8,"gcMs":2.06,"pageFaults":685,"busy":75.6945},
+        {"version":"back","round":4,"count":84,"p50":24.3265,"p95":29.8648,"max":37.4344,"mean":24.3948,"meanCpu":134.8586,"allocated":341704,"gen2":8,"gcMs":1.909,"pageFaults":682,"busy":55.102},
+        {"version":"back","round":5,"count":84,"p50":23.383,"p95":29.1015,"max":33.0075,"mean":23.1912,"meanCpu":126.4881,"allocated":341677,"gen2":7,"gcMs":1.792,"pageFaults":341,"busy":48.6742},
+        {"version":"pool","round":5,"count":84,"p50":21.7017,"p95":28.566,"max":31.8006,"mean":21.9496,"meanCpu":120.1637,"allocated":341784,"gen2":7,"gcMs":1.707,"pageFaults":733,"busy":39.7055}
+      ]
+    },
+    "reltrace": {
+      "groups": {
+        "384": {"count":800,"p50":37.2911,"p95":39.855,"max":54.8652,"mean":35.9749,"meanCpu":196.3477,"allocated":1255333,"gen2":266,"gcMs":74.874,"pageFaults":24845,"busy":51.5974},
+        "release385": {"count":800,"p50":36.1114,"p95":39.1399,"max":57.0915,"mean":33.6294,"meanCpu":181.0742,"allocated":794924,"gen2":160,"gcMs":31.737,"pageFaults":13864,"busy":48.4015}
+      },
+      "hash": "1C6C09808B88DF5C397C3600E9E0FDB1525C772F719BE2A2D93CB9094BE7788E",
+      "blocks": [
+        {"version":"384","round":0,"count":200,"p50":29.5053,"p95":36.0872,"max":39.0128,"mean":30.1317,"meanCpu":165,"allocated":1256026,"gen2":66,"gcMs":17.091,"pageFaults":6911,"busy":48.6369,"first50":31.9325,"last50":27.7146},
+        {"version":"release385","round":0,"count":200,"p50":27.4629,"p95":32.9326,"max":36.3993,"mean":28.2317,"meanCpu":151.1719,"allocated":795063,"gen2":40,"gcMs":7.825,"pageFaults":4371,"busy":40.8846,"first50":29.5071,"last50":27.0721},
+        {"version":"release385","round":1,"count":200,"p50":32.727,"p95":39.4663,"max":57.0915,"mean":32.7582,"meanCpu":174.1406,"allocated":794937,"gen2":40,"gcMs":7.78,"pageFaults":3216,"busy":56.7307,"first50":28.7171,"last50":37.1114},
+        {"version":"384","round":1,"count":200,"p50":37.8888,"p95":42.2501,"max":54.8652,"mean":38.5127,"meanCpu":209.375,"allocated":1255116,"gen2":67,"gcMs":20.182,"pageFaults":5855,"busy":56.1401,"first50":39.1641,"last50":38.2253},
+        {"version":"384","round":2,"count":200,"p50":37.7512,"p95":39.1491,"max":41.7077,"mean":37.821,"meanCpu":205.7813,"allocated":1255115,"gen2":67,"gcMs":18.641,"pageFaults":6203,"busy":44.9126,"first50":37.4862,"last50":38.1244},
+        {"version":"release385","round":2,"count":200,"p50":37.5943,"p95":39.385,"max":40.1867,"mean":37.6559,"meanCpu":204.7656,"allocated":794849,"gen2":40,"gcMs":8.051,"pageFaults":3107,"busy":44.6318,"first50":37.8373,"last50":36.9179},
+        {"version":"release385","round":3,"count":200,"p50":37.1028,"p95":38.9487,"max":39.8244,"mean":35.8717,"meanCpu":194.2188,"allocated":794848,"gen2":40,"gcMs":8.081,"pageFaults":3170,"busy":51.359,"first50":30.6216,"last50":36.6225},
+        {"version":"384","round":3,"count":200,"p50":37.3213,"p95":38.7068,"max":42.1137,"mean":37.4343,"meanCpu":205.2344,"allocated":1255074,"gen2":66,"gcMs":18.96,"pageFaults":5876,"busy":56.7,"first50":37.6556,"last50":37.3102}
+      ]
+    },
+    "relcor": {
+      "groups": {
+        "384": {"count":672,"p50":28.5003,"p95":37.1315,"max":47.029,"mean":29.2603,"meanCpu":160.1795,"allocated":654921,"gen2":129,"gcMs":82.779,"pageFaults":41152,"busy":60.9345},
+        "release385": {"count":672,"p50":28.3609,"p95":36.7548,"max":47.0233,"mean":28.9654,"meanCpu":158.7379,"allocated":344202,"gen2":60,"gcMs":16.273,"pageFaults":8180,"busy":61.2789}
+      },
+      "hash": "67E097B0AC419BF5432350B7CE1BA2FD0EE56675EC51C4C37FECA56E59E6B708",
+      "blocks": [
+        {"version":"release385","round":0,"count":84,"p50":27.1811,"p95":34.9066,"max":42.072,"mean":27.6455,"meanCpu":153.0878,"allocated":353551,"gen2":8,"gcMs":2.683,"pageFaults":2480,"busy":54.5791},
+        {"version":"384","round":0,"count":84,"p50":28.5374,"p95":37.1323,"max":44.0713,"mean":29.3983,"meanCpu":166.1086,"allocated":655609,"gen2":16,"gcMs":9.764,"pageFaults":5269,"busy":56.9914},
+        {"version":"384","round":1,"count":84,"p50":28.3536,"p95":36.4476,"max":37.5632,"mean":28.8892,"meanCpu":164.6205,"allocated":654812,"gen2":16,"gcMs":10.934,"pageFaults":6004,"busy":58.75},
+        {"version":"release385","round":1,"count":84,"p50":27.8589,"p95":36.1678,"max":39.0595,"mean":28.3483,"meanCpu":160.3423,"allocated":343312,"gen2":7,"gcMs":1.717,"pageFaults":780,"busy":57.8785},
+        {"version":"release385","round":2,"count":84,"p50":27.921,"p95":35.7896,"max":37.6046,"mean":28.5613,"meanCpu":157.3661,"allocated":341769,"gen2":8,"gcMs":2.163,"pageFaults":677,"busy":59.9383},
+        {"version":"384","round":2,"count":84,"p50":28.3422,"p95":36.8843,"max":39.7384,"mean":29.0927,"meanCpu":159.5982,"allocated":654803,"gen2":16,"gcMs":10.203,"pageFaults":4993,"busy":62.4828},
+        {"version":"384","round":3,"count":84,"p50":28.5767,"p95":36.4924,"max":39.4159,"mean":28.9702,"meanCpu":155.1339,"allocated":654803,"gen2":16,"gcMs":10.505,"pageFaults":6613,"busy":59.7554},
+        {"version":"release385","round":3,"count":84,"p50":28.6174,"p95":36.8667,"max":39.1027,"mean":29.3595,"meanCpu":163.3185,"allocated":341831,"gen2":7,"gcMs":1.832,"pageFaults":772,"busy":64.6226},
+        {"version":"release385","round":4,"count":84,"p50":28.2389,"p95":36.7548,"max":39.4504,"mean":29.2149,"meanCpu":155.3199,"allocated":341750,"gen2":7,"gcMs":1.896,"pageFaults":586,"busy":60.2812},
+        {"version":"384","round":4,"count":84,"p50":28.7649,"p95":36.4471,"max":39.0982,"mean":29.0138,"meanCpu":155.3199,"allocated":654805,"gen2":16,"gcMs":9.805,"pageFaults":3699,"busy":57.7033},
+        {"version":"384","round":5,"count":84,"p50":28.6579,"p95":36.6684,"max":38.572,"mean":29.4469,"meanCpu":162.2024,"allocated":654932,"gen2":17,"gcMs":10.539,"pageFaults":4208,"busy":64.3495},
+        {"version":"release385","round":5,"count":84,"p50":29.2302,"p95":36.48,"max":39.0546,"mean":29.6053,"meanCpu":163.8765,"allocated":347923,"gen2":8,"gcMs":2.22,"pageFaults":820,"busy":70.749},
+        {"version":"release385","round":6,"count":84,"p50":28.3574,"p95":35.9412,"max":39.6515,"mean":29.0446,"meanCpu":157.1801,"allocated":341724,"gen2":8,"gcMs":2.068,"pageFaults":1215,"busy":61.8451},
+        {"version":"384","round":6,"count":84,"p50":27.9046,"p95":36.4077,"max":37.6988,"mean":28.5772,"meanCpu":156.808,"allocated":654805,"gen2":16,"gcMs":10.435,"pageFaults":5411,"busy":57.1669},
+        {"version":"384","round":7,"count":84,"p50":29.9513,"p95":40.6915,"max":47.029,"mean":30.6946,"meanCpu":161.6443,"allocated":654803,"gen2":16,"gcMs":10.594,"pageFaults":4955,"busy":70.2769},
+        {"version":"release385","round":7,"count":84,"p50":29.068,"p95":39.1638,"max":47.0233,"mean":29.9436,"meanCpu":159.4122,"allocated":341757,"gen2":7,"gcMs":1.694,"pageFaults":850,"busy":60.3373}
+      ]
+    }
+  },
+  "cli": {
+    "runs": [
+      {"id":"stress200-base-1","wallMs":8387.25,"fileMs":8323.59,"peakWS":420110336,"peakPrivate":366252032,"handles":383,"iterations":200,"coldMs":1194.1,"p50Ms":31.6,"p95Ms":37.8,"maxMs":41.9,"privateBytesDelta":-937984,"handleDelta":1,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-new-2","wallMs":8659.33,"fileMs":8626.5,"peakWS":417406976,"peakPrivate":367013888,"handles":383,"iterations":200,"coldMs":1091,"p50Ms":33.6,"p95Ms":41.8,"maxMs":80.6,"privateBytesDelta":270336,"handleDelta":6,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-new-3","wallMs":7805.85,"fileMs":7756.06,"peakWS":416346112,"peakPrivate":364232704,"handles":383,"iterations":200,"coldMs":1004.4,"p50Ms":31.6,"p95Ms":37.8,"maxMs":39.7,"privateBytesDelta":3289088,"handleDelta":6,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-base-4","wallMs":8018.38,"fileMs":7964.49,"peakWS":418336768,"peakPrivate":366940160,"handles":383,"iterations":200,"coldMs":1037.6,"p50Ms":32.6,"p95Ms":36.7,"maxMs":41.5,"privateBytesDelta":-880640,"handleDelta":3,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-new-5","wallMs":8424.12,"fileMs":8379.04,"peakWS":416104448,"peakPrivate":364724224,"handles":383,"iterations":200,"coldMs":1121.8,"p50Ms":34.3,"p95Ms":39.4,"maxMs":49.9,"privateBytesDelta":835584,"handleDelta":4,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-base-6","wallMs":8375.49,"fileMs":8341.66,"peakWS":416145408,"peakPrivate":364994560,"handles":383,"iterations":200,"coldMs":1031.9,"p50Ms":34.8,"p95Ms":40,"maxMs":46.3,"privateBytesDelta":319488,"handleDelta":3,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-base-7","wallMs":8683.68,"fileMs":8646.33,"peakWS":415416320,"peakPrivate":364011520,"handles":392,"iterations":200,"coldMs":1013,"p50Ms":35.9,"p95Ms":43,"maxMs":50,"privateBytesDelta":-843776,"handleDelta":12,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-new-8","wallMs":9730.43,"fileMs":9691.65,"peakWS":417476608,"peakPrivate":367108096,"handles":383,"iterations":200,"coldMs":1248.5,"p50Ms":40.7,"p95Ms":48.6,"maxMs":59.1,"privateBytesDelta":131072,"handleDelta":4,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-new-9","wallMs":7806.6,"fileMs":7749.43,"peakWS":415031296,"peakPrivate":364470272,"handles":383,"iterations":200,"coldMs":1053.5,"p50Ms":31.6,"p95Ms":35.9,"maxMs":41.9,"privateBytesDelta":200704,"handleDelta":4,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-base-10","wallMs":7606.11,"fileMs":7546.35,"peakWS":415670272,"peakPrivate":363999232,"handles":383,"iterations":200,"coldMs":1028.4,"p50Ms":30.7,"p95Ms":35.4,"maxMs":38,"privateBytesDelta":-888832,"handleDelta":3,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-base-11","wallMs":8635.31,"fileMs":8583.34,"peakWS":416423936,"peakPrivate":366030848,"handles":383,"iterations":200,"coldMs":1190.9,"p50Ms":33.5,"p95Ms":44,"maxMs":69.2,"privateBytesDelta":335872,"handleDelta":3,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-new-12","wallMs":8391.34,"fileMs":8332.73,"peakWS":416006144,"peakPrivate":364941312,"handles":386,"iterations":200,"coldMs":1067.9,"p50Ms":34.4,"p95Ms":42.4,"maxMs":46.5,"privateBytesDelta":823296,"handleDelta":6,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-base-13","wallMs":8201.34,"fileMs":8166.86,"peakWS":416845824,"peakPrivate":368680960,"handles":385,"iterations":200,"coldMs":1060.4,"p50Ms":33.1,"p95Ms":39.7,"maxMs":49.3,"privateBytesDelta":-4214784,"handleDelta":5,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-new-14","wallMs":7914.97,"fileMs":7849.44,"peakWS":416968704,"peakPrivate":365547520,"handles":383,"iterations":200,"coldMs":1036,"p50Ms":31.4,"p95Ms":40.9,"maxMs":68.2,"privateBytesDelta":925696,"handleDelta":6,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-new-15","wallMs":7922.05,"fileMs":7869.7,"peakWS":413466624,"peakPrivate":361906176,"handles":381,"iterations":200,"coldMs":1062.8,"p50Ms":32.1,"p95Ms":37.1,"maxMs":44.2,"privateBytesDelta":1462272,"handleDelta":4,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"},
+      {"id":"stress200-base-16","wallMs":8215.58,"fileMs":8150.56,"peakWS":414486528,"peakPrivate":363069440,"handles":385,"iterations":200,"coldMs":1064.6,"p50Ms":33.8,"p95Ms":38.3,"maxMs":44,"privateBytesDelta":-802816,"handleDelta":5,"textSha256":"1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"}
+    ],
+    "release384": {"coldMs":1049,"p50Ms":33.3,"p95Ms":39,"peakWS":397,"peakPrivate":348.58,"wallMs":8295.53,"privateBytesDelta":-862208,"handleDelta":3},
+    "release385": {"coldMs":1065.35,"p50Ms":32.85,"p95Ms":40.15,"peakWS":396.94,"peakPrivate":347.93,"wallMs":8156.69,"privateBytesDelta":829440,"handleDelta":5}
+  },
+  "sandbox": {
+    "lifecycle": {
+      "passed": true,
+      "generatedAt": "2026-12-25T10:58:26.2995021Z",
+      "environment": "Windows Sandbox",
+      "osVersion": "10.0.26100.0",
+      "installerSha256": "7b796c2cdc2013f5cf4f9ea2a072c5b353059f7600347dffcb263ce697e736d0",
+      "steps": [
+        "Install and all payload hashes verified",
+        "Offline CPU transcription without .NET installation verified",
+        "WPF paste with text and empty clipboard restoration verified",
+        "Settings window and capsule render on clean Windows",
+        "AAC history recovery verified",
+        "Repair preserves user data",
+        "Uninstall removes payload and registration, preserves user data"
+      ]
+    },
+    "edge": [
+      {
+        "id": "mouse4",
+        "sha": "52BEA1F5797840C37FF90DB40462D0F2426638A5FAD7C84E8D855F5C01945B71",
+        "step": "complete",
+        "ok": false,
+        "fullscreen": true,
+        "passThrough": true,
+        "results": [
+          {"test":"same-field","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"200000","initialMs":90.1,"deliveryMs":null},
+          {"test":"same-field","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":60.6,"deliveryMs":396},
+          {"test":"same-field","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":58.7,"deliveryMs":411},
+          {"test":"brief-blur","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"200000","initialMs":498.2,"deliveryMs":422},
+          {"test":"brief-blur","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":757,"deliveryMs":323},
+          {"test":"brief-blur","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":468.4,"deliveryMs":423},
+          {"test":"mouse-movement","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"200000","initialMs":37.7,"deliveryMs":396},
+          {"test":"transient-foreground","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"200000","initialMs":31.9,"deliveryMs":411},
+          {"test":"switch-field","passed":true,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":66.9,"deliveryMs":null},
+          {"test":"active-A-B-A","passed":true,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":46.3,"deliveryMs":null},
+          {"test":"password","passed":true,"exact":false,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":28.2,"deliveryMs":null},
+          {"test":"passive-triple","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":44.6,"deliveryMs":404},
+          {"test":"passive-double","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":48.1,"deliveryMs":377},
+          {"test":"wheel","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":27.6,"deliveryMs":374},
+          {"test":"moves","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":48.5,"deliveryMs":403},
+          {"test":"moves-double","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":44.6,"deliveryMs":398},
+          {"test":"wheel-double","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":24.1,"deliveryMs":406},
+          {"test":"moves-single","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":25.1,"deliveryMs":480},
+          {"test":"moves-release","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":44.2,"deliveryMs":485},
+          {"test":"tab-back","passed":true,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":25.3,"deliveryMs":null},
+          {"test":"both","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":31.1,"deliveryMs":416},
+          {"test":"release-tab-back-move","passed":true,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":26.7,"deliveryMs":null},
+          {"test":"release-key-move","passed":true,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":22.7,"deliveryMs":null},
+          {"test":"release-only-move","passed":false,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":53,"deliveryMs":null},
+          {"test":"click-same-editor","passed":true,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":24.4,"deliveryMs":null}
+        ]
+      },
+      {
+        "id": "stress4",
+        "sha": "52BEA1F5797840C37FF90DB40462D0F2426638A5FAD7C84E8D855F5C01945B71",
+        "step": "complete",
+        "ok": true,
+        "fullscreen": true,
+        "passThrough": true,
+        "results": [
+          {"test":"same-field","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"200000","initialMs":78,"deliveryMs":null},
+          {"test":"brief-blur","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":767.7,"deliveryMs":355},
+          {"test":"brief-blur","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":784.6,"deliveryMs":312},
+          {"test":"brief-blur","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":755.3,"deliveryMs":357},
+          {"test":"brief-blur","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":753.7,"deliveryMs":326},
+          {"test":"brief-blur","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":785.2,"deliveryMs":299},
+          {"test":"brief-blur","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":787.9,"deliveryMs":310},
+          {"test":"brief-blur","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":784.3,"deliveryMs":311},
+          {"test":"brief-blur","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":766.8,"deliveryMs":357},
+          {"test":"click-immediate","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":58.1,"deliveryMs":411},
+          {"test":"click-immediate","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":49.7,"deliveryMs":384},
+          {"test":"click-immediate","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":50.1,"deliveryMs":414},
+          {"test":"click-immediate","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":52,"deliveryMs":413},
+          {"test":"click-immediate","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":52.2,"deliveryMs":382},
+          {"test":"click-immediate","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":50.9,"deliveryMs":412},
+          {"test":"click-immediate","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":49.2,"deliveryMs":383},
+          {"test":"click-immediate","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":51.2,"deliveryMs":383},
+          {"test":"click-held","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":49.1,"deliveryMs":396},
+          {"test":"click-held","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":54.2,"deliveryMs":400},
+          {"test":"click-held","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":55.2,"deliveryMs":381},
+          {"test":"click-held","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":62,"deliveryMs":379},
+          {"test":"click-held","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":51.4,"deliveryMs":385},
+          {"test":"click-held","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":50.2,"deliveryMs":399},
+          {"test":"click-held","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":55.2,"deliveryMs":394},
+          {"test":"click-cancelled","passed":true,"exact":false,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000000","initialMs":22.1,"deliveryMs":null}
+        ]
+      },
+      {
+        "id": "traced4",
+        "sha": "52BEA1F5797840C37FF90DB40462D0F2426638A5FAD7C84E8D855F5C01945B71",
+        "step": "complete",
+        "ok": true,
+        "fullscreen": true,
+        "passThrough": true,
+        "results": [
+          {"test":"same-field","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"200000","initialMs":86.4,"deliveryMs":null},
+          {"test":"same-field","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":36.6,"deliveryMs":395},
+          {"test":"same-field","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":70.8,"deliveryMs":409},
+          {"test":"brief-blur","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"200000","initialMs":482.5,"deliveryMs":375},
+          {"test":"brief-blur","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"020000","initialMs":756,"deliveryMs":326},
+          {"test":"brief-blur","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":471.3,"deliveryMs":373},
+          {"test":"mouse-movement","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"200000","initialMs":36.3,"deliveryMs":400},
+          {"test":"transient-foreground","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"200000","initialMs":39.5,"deliveryMs":397},
+          {"test":"switch-field","passed":true,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":66.2,"deliveryMs":null},
+          {"test":"active-A-B-A","passed":true,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":61.7,"deliveryMs":null},
+          {"test":"password","passed":true,"exact":false,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":35,"deliveryMs":null},
+          {"test":"passive-triple","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":44.4,"deliveryMs":390},
+          {"test":"passive-double","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":24.2,"deliveryMs":376},
+          {"test":"wheel","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":25.5,"deliveryMs":407},
+          {"test":"moves","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":43.7,"deliveryMs":396},
+          {"test":"moves-double","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":22.9,"deliveryMs":403},
+          {"test":"wheel-double","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":26.8,"deliveryMs":406},
+          {"test":"moves-single","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":23.1,"deliveryMs":389},
+          {"test":"moves-release","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":22.6,"deliveryMs":391},
+          {"test":"tab-back","passed":true,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":44.2,"deliveryMs":null},
+          {"test":"both","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":22.4,"deliveryMs":392},
+          {"test":"release-tab-back-move","passed":true,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":42.7,"deliveryMs":null},
+          {"test":"release-key-move","passed":true,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":26.4,"deliveryMs":null},
+          {"test":"release-only-move","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":49.5,"deliveryMs":564},
+          {"test":"click-same-editor","passed":true,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":47.2,"deliveryMs":null}
+        ]
+      },
+      {
+        "id": "pointer4",
+        "sha": "52BEA1F5797840C37FF90DB40462D0F2426638A5FAD7C84E8D855F5C01945B71",
+        "step": "complete",
+        "ok": true,
+        "fullscreen": true,
+        "passThrough": true,
+        "results": [
+          {"test":"same-field","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"200000","initialMs":118.4,"deliveryMs":null},
+          {"test":"release-tab-back-move","passed":true,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":30.4,"deliveryMs":null},
+          {"test":"release-key-move","passed":true,"exact":false,"clipboard":false,"pcm":true,"asr":true,"down":1,"up":1,"action":true,"mask":"000000","initialMs":21.1,"deliveryMs":null},
+          {"test":"release-only-move","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":49.8,"deliveryMs":565},
+          {"test":"release-only-move","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":45.1,"deliveryMs":438},
+          {"test":"release-only-move","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":46.3,"deliveryMs":595},
+          {"test":"release-only-move","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":24.5,"deliveryMs":562},
+          {"test":"release-only-move","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":24.9,"deliveryMs":595},
+          {"test":"release-only-move","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":27.6,"deliveryMs":563},
+          {"test":"release-only-move","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":25.3,"deliveryMs":593},
+          {"test":"release-only-move","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":28.9,"deliveryMs":560},
+          {"test":"release-only-move","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":25.8,"deliveryMs":529},
+          {"test":"release-only-move","passed":true,"exact":true,"clipboard":true,"pcm":true,"asr":true,"down":1,"up":1,"action":false,"mask":"000200","initialMs":22.7,"deliveryMs":595}
+        ]
+      }
+    ]
+  },
+  "upgrade": {"fileCount":318,"models":5,"settingsMatched":true,"correctionsMatched":true,"liveProcesses":1,"readinessAfterRelaunch":true,"rollbackPlanVerified":true}
+}

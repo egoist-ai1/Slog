@@ -4,6 +4,7 @@
 
 ## Recent notes
 
+- [2026-12-25T110305Z-slog-release-385](./2026-12-25T110305Z-slog-release-385.md)
 - [2026-12-25T103736Z-slog-series-chatgpt](./2026-12-25T103736Z-slog-series-chatgpt.md)
 - [2026-12-25T100127Z-slog-release-384](./2026-12-25T100127Z-slog-release-384.md)
 - [2026-12-25T085620Z-slog-rework](./2026-12-25T085620Z-slog-rework.md)
@@ -13,15 +14,14 @@
 - [2026-12-22T225955Z-slog-release-381](./2026-12-22T225955Z-slog-release-381.md)
 - [2026-12-22T220358Z-slog-release-380](./2026-12-22T220358Z-slog-release-380.md)
 - [2026-12-22T213109Z-slog-focus-vocabulary](./2026-12-22T213109Z-slog-focus-vocabulary.md)
-- [2026-12-22T205649Z-slog-release-371](./2026-12-22T205649Z-slog-release-371.md)
 
 ## Archive
 
-- [2026/12](./archive/2026/12/) - 15 notes
+- [2026/12](./archive/2026/12/) - 16 notes
 - [2026/11](./archive/2026/11/) - 6 notes
 - [2026/10](./archive/2026/10/) - 21 notes
 - [2026/09](./archive/2026/09/) - 6 notes
 - [2026/08](./archive/2026/08/) - 15 notes
 - [2026/07](./archive/2026/07/) - 1 notes
 
-Hot set: 10. Archived: 64.
+Hot set: 10. Archived: 65.
