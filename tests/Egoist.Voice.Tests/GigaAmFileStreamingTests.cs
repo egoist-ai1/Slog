@@ -1,10 +1,49 @@
+using System.Buffers;
+using System.Runtime.InteropServices;
 using Egoist.Voice.Services;
 using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
 
 namespace Egoist.Voice.Tests;
 
 public sealed class GigaAmFileStreamingTests
 {
+    [Theory]
+    [InlineData(22050, 1, 16, 4095)]
+    [InlineData(22050, 1, 16, 4096)]
+    [InlineData(22050, 1, 16, 4097)]
+    [InlineData(44100, 1, 24, 44100 * 21 + 7)]
+    [InlineData(11025, 1, 8, 11025 * 5 + 3)]
+    [InlineData(16000, 1, 32, 16000 * 4)]
+    [InlineData(44100, 2, 16, 44100 * 3 + 1)]
+    public void File_reads_match_unbatched_resampling_bit_for_bit(int rate, int channels, int bits, int frames)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"slog-pcm-{Guid.NewGuid():N}.wav");
+        try
+        {
+            var format = new WaveFormat(rate, bits, channels);
+            var pcm = new byte[frames * format.BlockAlign];
+            new Random(123).NextBytes(pcm);
+            using (var writer = new WaveFileWriter(path, format)) writer.Write(pcm, 0, pcm.Length);
+
+            using var reader = new AudioFileReader(path);
+            ISampleProvider source = channels == 2 ? new StereoSpeechReader(reader) : reader;
+            if (rate != 16000) source = new WdlResamplingSampleProvider(source, 16000);
+            var estimate = (int)Math.Min(20 * 16000, Math.Ceiling(reader.TotalTime.TotalSeconds * 16000));
+            var expected = AudioSampleReader.ReadChunks(source, maxSeconds: 20, estimatedSamples: estimate).ToArray();
+            var index = 0;
+            foreach (var chunk in AudioSampleReader.ReadBorrowedChunks(path, default, 20))
+            {
+                var reference = expected[index++];
+                Assert.Equal(reference.ParagraphBreakBefore, chunk.ParagraphBreakBefore);
+                Assert.True(MemoryMarshal.AsBytes(reference.Samples.Span)
+                    .SequenceEqual(MemoryMarshal.AsBytes(chunk.Samples.Span)));
+            }
+            Assert.Equal(expected.Length, index);
+        }
+        finally { File.Delete(path); }
+    }
+
     [Fact]
     public void Stereo_polarity_change_is_smooth_even_across_small_reads()
     {
@@ -132,6 +171,71 @@ public sealed class GigaAmFileStreamingTests
         cancellation.Cancel();
         Assert.Throws<OperationCanceledException>(() => chunks.MoveNext());
         Assert.Equal(read, provider.Position);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(125)]
+    [InlineData(3500)]
+    public void Borrowed_audio_matches_owned_chunks_even_when_the_pool_returns_extra_space(int estimate)
+    {
+        var pool = new TrackingPool();
+        var expected = AudioSampleReader.ReadChunks(new GeneratedProvider(12000), estimatedSamples: estimate).ToArray();
+        var index = 0;
+        foreach (var chunk in AudioSampleReader.ReadChunks(new GeneratedProvider(12000),
+            estimatedSamples: estimate, pool: pool))
+        {
+            var reference = expected[index++];
+            Assert.Equal(reference.ParagraphBreakBefore, chunk.ParagraphBreakBefore);
+            Assert.True(reference.Samples.Span.SequenceEqual(chunk.Samples.Span));
+            Assert.Single(pool.Active);
+        }
+        Assert.Equal(expected.Length, index);
+        Assert.Empty(pool.Active);
+        Assert.Equal(estimate == 125 ? 2 : 1, pool.Rents);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Borrowed_audio_is_cleared_on_early_disposal_or_cancellation(bool cancel)
+    {
+        var pool = new TrackingPool();
+        using var cancellation = new CancellationTokenSource();
+        using (var chunks = AudioSampleReader.ReadChunks(new GeneratedProvider(12000),
+                   cancellation.Token, pool: pool).GetEnumerator())
+        {
+            Assert.True(chunks.MoveNext());
+            Assert.Single(pool.Active);
+            if (cancel)
+            {
+                cancellation.Cancel();
+                Assert.Throws<OperationCanceledException>(() => chunks.MoveNext());
+            }
+        }
+        Assert.Empty(pool.Active);
+    }
+
+    private sealed class TrackingPool : ArrayPool<float>
+    {
+        public HashSet<float[]> Active { get; } = [];
+        public int Rents { get; private set; }
+
+        public override float[] Rent(int minimumLength)
+        {
+            Rents++;
+            var buffer = new float[minimumLength + 512];
+            Array.Fill(buffer, float.NaN);
+            Active.Add(buffer);
+            return buffer;
+        }
+
+        public override void Return(float[] array, bool clearArray = false)
+        {
+            Assert.True(clearArray);
+            Assert.True(Active.Remove(array));
+            Array.Clear(array);
+        }
     }
 
     private sealed class GeneratedProvider(int count) : ISampleProvider

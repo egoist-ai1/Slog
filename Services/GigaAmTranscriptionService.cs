@@ -461,64 +461,110 @@ internal static class AudioSampleReader
         if (source.WaveFormat.Channels > 2)
             throw new InvalidOperationException("Для многоканальной записи сначала выберите дорожку или экспортируйте моно/стерео WAV.");
         if (source.WaveFormat.Channels == 2) source = new StereoSpeechReader(source);
+        else source = new BoundedFileReader(source);
         return source.WaveFormat.SampleRate == 16_000 ? source : new WdlResamplingSampleProvider(source, 16_000);
     }
 
+    // AudioFileReader reserves a byte buffer for the largest request. Fill the entire
+    // original request in small reads so WDL sees the same boundaries and end of file.
+    private sealed class BoundedFileReader(ISampleProvider source) : ISampleProvider
+    {
+        private const int MaxSamplesPerRead = 4096;
+
+        public WaveFormat WaveFormat => source.WaveFormat;
+
+        public int Read(float[] buffer, int offset, int count)
+        {
+            var filled = 0;
+            while (filled < count)
+            {
+                var read = source.Read(buffer, offset + filled, Math.Min(MaxSamplesPerRead, count - filled));
+                if (read == 0) break;
+                filled += read;
+            }
+            return filled;
+        }
+    }
+
     internal static IEnumerable<GigaAmAudioChunk> ReadChunks(string path,
-        CancellationToken cancellationToken = default, int maxSeconds = GigaAmAudioChunker.DefaultMaxSeconds)
+        CancellationToken cancellationToken = default, int maxSeconds = GigaAmAudioChunker.DefaultMaxSeconds) =>
+        ReadFile(path, cancellationToken, maxSeconds, null);
+
+    // A borrowed chunk is valid until the next MoveNext or Dispose. The decoder
+    // must finish consuming it before the enumerator advances, including on cancellation.
+    internal static IEnumerable<GigaAmAudioChunk> ReadBorrowedChunks(string path,
+        CancellationToken cancellationToken, int maxSeconds) =>
+        ReadFile(path, cancellationToken, maxSeconds, ArrayPool<float>.Shared);
+
+    private static IEnumerable<GigaAmAudioChunk> ReadFile(string path,
+        CancellationToken cancellationToken, int maxSeconds, ArrayPool<float>? pool)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var reader = new AudioFileReader(path);
         var provider = Mono16Khz(reader);
         var estimate = (int)Math.Min(maxSeconds * 16_000d, Math.Ceiling(reader.TotalTime.TotalSeconds * 16_000));
-        foreach (var chunk in ReadChunks(provider, cancellationToken, maxSeconds, estimate)) yield return chunk;
+        foreach (var chunk in ReadChunks(provider, cancellationToken, maxSeconds, estimate, pool)) yield return chunk;
     }
 
     internal static IEnumerable<GigaAmAudioChunk> ReadChunks(ISampleProvider provider,
         CancellationToken cancellationToken = default, int maxSeconds = GigaAmAudioChunker.DefaultMaxSeconds,
-        int? estimatedSamples = null)
+        int? estimatedSamples = null, ArrayPool<float>? pool = null)
     {
         var sampleRate = provider.WaveFormat.SampleRate;
         var capacity = checked(maxSeconds * sampleRate + 1);
-        // Для короткого файла не резервируем все 20–35 секунд. Длительность из
-        // заголовка служит только подсказкой: конец определяет сам декодер.
-        var initial = estimatedSamples is > 0 && estimatedSamples < capacity
+        // A larger rented array must not change the resampler's request size.
+        var limit = estimatedSamples is > 0 && estimatedSamples < capacity
             ? Math.Min(capacity, estimatedSamples.Value + 1) : capacity;
-        var buffer = new float[initial];
-        var filled = 0;
-        var paragraphBefore = false;
-        while (true)
+        var buffer = pool?.Rent(limit) ?? new float[limit];
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            while (filled < capacity)
+            var filled = 0;
+            var paragraphBefore = false;
+            while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (filled == buffer.Length) Array.Resize(ref buffer, capacity);
-                var read = provider.Read(buffer, filled, buffer.Length - filled);
-                if (read == 0) break;
-                filled += read;
-            }
-            if (filled == 0) yield break;
-            if (filled < capacity)
-            {
-                // Keep short recordings byte-for-byte identical to the memory path.
-                yield return new GigaAmAudioChunk(buffer.AsMemory(0, filled), paragraphBefore);
-                yield break;
-            }
+                while (filled < capacity)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (filled == limit)
+                    {
+                        if (buffer.Length < capacity)
+                        {
+                            var larger = pool?.Rent(capacity) ?? new float[capacity];
+                            buffer.AsSpan(0, filled).CopyTo(larger);
+                            pool?.Return(buffer, clearArray: true);
+                            buffer = larger;
+                        }
+                        limit = capacity;
+                    }
+                    var read = provider.Read(buffer, filled, limit - filled);
+                    if (read == 0) break;
+                    filled += read;
+                }
+                if (filled == 0) yield break;
+                var audio = buffer.AsMemory(0, filled);
+                if (filled < capacity)
+                {
+                    yield return new GigaAmAudioChunk(audio, paragraphBefore);
+                    yield break;
+                }
 
-            // One sample of lookahead distinguishes the final window from a boundary.
-            // Reuse the same silence search and overlap as in-memory transcription;
-            // the adaptive level is estimated from this bounded window.
-            var split = GigaAmAudioChunker.Split(buffer, sampleRate, maxSeconds);
-            var first = split[0];
-            yield return first with { ParagraphBreakBefore = paragraphBefore };
-            var nextStart = first.Samples.Length - sampleRate * GigaAmAudioChunker.OverlapMilliseconds / 1000;
-            var remaining = filled - nextStart;
-            var next = new float[capacity];
-            buffer.AsSpan(nextStart, remaining).CopyTo(next);
-            buffer = next;
-            filled = remaining;
-            paragraphBefore = split[1].ParagraphBreakBefore;
+                // One sample of lookahead distinguishes the final window from a boundary.
+                var split = GigaAmAudioChunker.Split(audio, sampleRate, maxSeconds);
+                var first = split[0];
+                yield return first with { ParagraphBreakBefore = paragraphBefore };
+                var nextStart = first.Samples.Length - sampleRate * GigaAmAudioChunker.OverlapMilliseconds / 1000;
+                var remaining = filled - nextStart;
+                var next = pool is null ? new float[capacity] : buffer;
+                buffer.AsSpan(nextStart, remaining).CopyTo(next);
+                buffer = next;
+                filled = remaining;
+                paragraphBefore = split[1].ParagraphBreakBefore;
+            }
+        }
+        finally
+        {
+            pool?.Return(buffer, clearArray: true);
         }
     }
 
@@ -585,18 +631,18 @@ internal static class GigaAmAudioChunker
     private const double NoiseFloorHeadroom = 1.8;
 
     internal static IReadOnlyList<GigaAmAudioChunk> Split(
-        float[] samples,
+        ReadOnlyMemory<float> samples,
         int sampleRate,
         int maxSeconds = DefaultMaxSeconds)
     {
         var maxSamples = maxSeconds * sampleRate;
         if (samples.Length <= maxSamples)
         {
-            return [new GigaAmAudioChunk(samples.AsMemory(), false)];
+            return [new GigaAmAudioChunk(samples, false)];
         }
 
         var window = Math.Max(1, sampleRate * 20 / 1000);
-        var silenceRms = EstimateSilenceThreshold(samples, window);
+        var silenceRms = EstimateSilenceThreshold(samples.Span, window);
         var overlap = sampleRate * OverlapMilliseconds / 1000;
         var result = new List<GigaAmAudioChunk>();
         var start = 0;
@@ -606,13 +652,13 @@ internal static class GigaAmAudioChunker
             var hardEnd = Math.Min(samples.Length, start + maxSamples);
             var silence = hardEnd == samples.Length
                 ? null
-                : FindSilenceBoundary(samples, start, hardEnd, sampleRate, window, silenceRms);
+                : FindSilenceBoundary(samples.Span, start, hardEnd, sampleRate, window, silenceRms);
             var end = silence?.Boundary ?? hardEnd;
             if (end <= start)
             {
                 end = hardEnd;
             }
-            result.Add(new GigaAmAudioChunk(samples.AsMemory(start, end - start), paragraphBefore));
+            result.Add(new GigaAmAudioChunk(samples.Slice(start, end - start), paragraphBefore));
             if (end == samples.Length)
             {
                 break;
@@ -632,7 +678,7 @@ internal static class GigaAmAudioChunker
     /// A pause must also be quieter than the recording's active level. With no energy contrast,
     /// prefer the bounded overlapping hard cut over inventing a pause in continuous quiet speech.
     /// </summary>
-    internal static double EstimateSilenceThreshold(float[] samples, int window)
+    internal static double EstimateSilenceThreshold(ReadOnlySpan<float> samples, int window)
     {
         var windowCount = samples.Length / window;
         if (windowCount < 8)
@@ -660,7 +706,7 @@ internal static class GigaAmAudioChunker
         }
     }
 
-    private static double WindowRms(float[] samples, int offset, int window)
+    private static double WindowRms(ReadOnlySpan<float> samples, int offset, int window)
     {
         var sum = 0d;
         for (var index = offset; index < offset + window; index++)
@@ -671,7 +717,7 @@ internal static class GigaAmAudioChunker
     }
 
     private static SilenceBoundary? FindSilenceBoundary(
-        float[] samples,
+        ReadOnlySpan<float> samples,
         int start,
         int hardEnd,
         int sampleRate,

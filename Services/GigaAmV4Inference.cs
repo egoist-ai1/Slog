@@ -150,6 +150,8 @@ internal sealed class GigaAmV4Inference : IDisposable
         options.EnableMemoryPattern = enableMemoryPattern;
         if (intraOpThreads > 1)
         {
+            // Увеличиваем интервал между проверками готовности потока, сохраняя бюджет ожидания.
+            options.AddSessionConfigEntry("session.intra_op.spin_backoff_max", "8");
             options.AddSessionConfigEntry("session.intra_op.allow_spinning", "1");
             // 150 мкс держит барьеры Zapformer горячими без пробуждений ОС и усыпляет потоки сразу после фразы (0% idle CPU).
             options.AddSessionConfigEntry("session.intra_op.spin_duration_us", "150");

@@ -251,7 +251,12 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
             var text = await Task.Run(async () =>
             {
                 var decoded = new List<DecodedAudioChunk>();
-                foreach (var chunk in AudioSampleReader.ReadChunks(audioPath, cancellationToken, MaxChunkSeconds))
+                // A dual-head decode owns the slice until its awaited call finishes.
+                // Independent legacy engines can have different completion lifetimes.
+                var chunks = _primary is IRussianDualHeadEngine
+                    ? AudioSampleReader.ReadBorrowedChunks(audioPath, cancellationToken, MaxChunkSeconds)
+                    : AudioSampleReader.ReadChunks(audioPath, cancellationToken, MaxChunkSeconds);
+                foreach (var chunk in chunks)
                 {
                     progress?.Report(new ModelProgress("Распознаю и оформляю", null));
                     var value = await DecodeChunkAsync(QuietSpeechNormalizer.ApplyToChunk(chunk.Samples), format, cancellationToken)

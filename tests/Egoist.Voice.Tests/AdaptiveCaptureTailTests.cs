@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using Egoist.Voice.Services;
 using NAudio.CoreAudioApi;
@@ -42,10 +43,12 @@ public sealed class AdaptiveCaptureTailTests
         feed.Push(amplitude, packets);
         feed.Push(Background);
         var stop = service.StopAsync(feed.Now, CancellationToken.None);
+        var tail = TailSignal(service);
         feed.Push(Background, packets: 12);
 
-        Assert.NotSame(stop, await Task.WhenAny(stop, Task.Delay(50)));
+        Assert.False(tail.IsCompleted);
         feed.Push(Background);
+        Assert.True(tail.IsCompletedSuccessfully);
         var result = await stop.WaitAsync(TimeSpan.FromMilliseconds(500));
 
         Assert.Equal((packets + 15) * PacketSamples, result.Samples.Length);
@@ -60,12 +63,14 @@ public sealed class AdaptiveCaptureTailTests
         feed.Push(ClearSpeech, packets: 10);
         feed.Push(Background);
         var stop = service.StopAsync(feed.Now, CancellationToken.None);
+        var tail = TailSignal(service);
         feed.Push(Background, packets: 10);
         feed.Push(Background, secondHalf: 0.003f);
         feed.Push(Background, packets: 9);
 
-        Assert.NotSame(stop, await Task.WhenAny(stop, Task.Delay(50)));
+        Assert.False(tail.IsCompleted);
         feed.Push(Background);
+        Assert.True(tail.IsCompletedSuccessfully);
         var result = await stop.WaitAsync(TimeSpan.FromMilliseconds(500));
 
         Assert.Equal(33 * PacketSamples, result.Samples.Length);
@@ -113,13 +118,24 @@ public sealed class AdaptiveCaptureTailTests
         feed.Push(ClearSpeech, packets: 10);
         feed.Push(Background, packets: pausePackets);
         var stop = service.StopAsync(feed.Now, CancellationToken.None);
+        var tail = TailSignal(service);
         feed.Push(Background, packets: 10);
         feed.Push(Background, secondHalf: onset);
-        Assert.NotSame(stop, await Task.WhenAny(stop, Task.Delay(50)));
+        Assert.False(tail.IsCompleted);
         feed.Push(0.003f);
         feed.Push(Background, packets: 10);
+        Assert.True(tail.IsCompletedSuccessfully);
         var result = await stop.WaitAsync(TimeSpan.FromMilliseconds(500));
+        Assert.Equal((33 + pausePackets) * PacketSamples, result.Samples.Length);
         Assert.Equal(0.003f, result.Samples[(22 + pausePackets) * PacketSamples]);
+    }
+
+    // Packets advance a synthetic clock. Check the synchronous signal at each boundary.
+    // Waiting for a thread-pool continuation here can trigger the real microphone stall timeout.
+    private static Task TailSignal(AudioCaptureService service)
+    {
+        var field = typeof(AudioCaptureService).GetField("_tailWait", BindingFlags.Instance | BindingFlags.NonPublic);
+        return Assert.IsType<TaskCompletionSource>(field?.GetValue(service)).Task;
     }
 
     private static void StartTake(TimedCapture feed, AudioCaptureService service)
