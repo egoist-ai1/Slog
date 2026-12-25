@@ -1,0 +1,29 @@
+using System.IO;
+using System.Diagnostics;
+using System.Text;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Egoist.Voice.Core;
+using Egoist.Voice.Services;
+
+var clock=Stopwatch.StartNew();
+using var proc=Process.GetCurrentProcess();
+using var manager=new ModelManager(VoiceRuntimeProfile.Models,args[0],allowDownload:false);
+using var asr=VoiceRuntimeProfile.CreateTranscription(manager);
+var processor = new TranscriptPostProcessor(UserDictionary.FromTerms(BuiltInVocabulary.Terms),
+    new PostProcessingOptions(ApplyNumberNormalization:true,ContextualTerms:true,StructureDictation:true));
+string? expected=null;
+var ms=new double[24];
+double first=0;
+for(int i=-1;i<24;i++){
+    var start=clock.Elapsed.TotalMilliseconds;
+    var result=await asr.TranscribeAsync(args[1],null,CancellationToken.None);
+    var formatted=processor.Process(result.Text,EntityProfile.General);
+    if(formatted.Length==0 || (expected!=null && expected!=formatted))throw new InvalidDataException();
+    if(i<0){expected=formatted;first=clock.Elapsed.TotalMilliseconds;}else ms[i]=clock.Elapsed.TotalMilliseconds-start;
+}
+proc.Refresh();
+Array.Sort(ms);
+var h=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(expected!)));
+Console.WriteLine(JsonSerializer.Serialize(new{variant=args[2],first,peakWS=proc.PeakWorkingSet64,privateBytes=proc.PrivateMemorySize64,workingSet=proc.WorkingSet64,p50=ms[11],p95=ms[22],hash=h}));
+GC.KeepAlive(processor);

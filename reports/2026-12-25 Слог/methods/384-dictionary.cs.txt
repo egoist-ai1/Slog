@@ -1,0 +1,76 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using Egoist.Voice.Core;
+
+var inputs = new[] {
+    "Проверь проект на гитхабе", "Запусти докер и открой вижуал студио код",
+    "Длинная фраза об обычных событиях, которые происходят на улице.",
+    "Гит хаб, гитлаб и телеграм. Вчера работал с клод код.",
+    "Смотри в гитхабе. Собрал докером.", "Кодекс Российской Федерации",
+    "Проверка файла C:\\repo\\github.cs и git_hub@example.org.",
+    "Открой ю туб, дискорд и чат джипити. Точка.",
+    "Привет, как твои дела? Что нового?", "Открой питон и чат гпт.",
+    "Расскажи о проекте, который мы начали три месяца назад.",
+    "Вызови функцию в джава скрипт и запусти нода джей эс."
+};
+var longText = string.Join(" ", Enumerable.Repeat(inputs[2], 55));
+var catalog = BuiltInVocabulary.Terms;
+var spoken = catalog.SelectMany(t => t.Spoken ?? []).ToArray();
+var profile = EntityProfile.General;
+var timer = new Stopwatch();
+var before = GC.GetTotalMemory(true);
+var alloc = GC.GetAllocatedBytesForCurrentThread();
+timer.Start();
+var dictionary = UserDictionary.FromTerms(catalog);
+timer.Stop();
+var buildMs = timer.Elapsed.TotalMilliseconds;
+var buildAlloc = GC.GetAllocatedBytesForCurrentThread() - alloc;
+var buildLive = GC.GetTotalMemory(true) - before;
+var processor = new TranscriptPostProcessor(dictionary);
+alloc = GC.GetAllocatedBytesForCurrentThread();
+timer.Restart();
+var first = processor.Process(inputs[0], profile);
+timer.Stop();
+var firstMs = timer.Elapsed.TotalMilliseconds;
+var firstAlloc = GC.GetAllocatedBytesForCurrentThread() - alloc;
+var firstLive = GC.GetTotalMemory(true) - before;
+using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+void Add(string x) => hash.AppendData(Encoding.UTF8.GetBytes(x + "\0"));
+Add(first);
+for (int i=0; i<3; i++) foreach (var x in inputs) Add(processor.Process(x, profile));
+var seriesLive = GC.GetTotalMemory(true) - before;
+var elapsed = new double[20];
+var allocated = new long[elapsed.Length];
+for (int step=0; step<elapsed.Length; step++) {
+    alloc = GC.GetAllocatedBytesForCurrentThread();
+    timer.Restart();
+    for (int i=0; i<25; i++) foreach (var x in inputs) processor.Process(x, profile);
+    timer.Stop();
+    elapsed[step] = timer.Elapsed.TotalMilliseconds * 1000 / (25 * inputs.Length);
+    allocated[step] = (GC.GetAllocatedBytesForCurrentThread() - alloc) / (25 * inputs.Length);
+}
+Array.Sort(elapsed);
+Array.Sort(allocated);
+var liveAfter = GC.GetTotalMemory(true) - before;
+var longTimes = new double[15];
+for (int step=0; step<longTimes.Length; step++) {
+    timer.Restart();
+    for (int i=0; i<10; i++) processor.Process(longText, profile);
+    timer.Stop();
+    longTimes[step] = timer.Elapsed.TotalMilliseconds * 100;
+}
+Array.Sort(longTimes);
+if (args.Contains("all")) {
+    foreach (var p in new[] { EntityProfile.General, EntityProfile.Technology, EntityProfile.Gaming, EntityProfile.All }) {
+        foreach (var s in spoken) {
+            Add(dictionary.Apply(s,p));
+            Add(dictionary.Apply("привет " + s + " и " + s + "ами.",p));
+            Add(dictionary.Apply("user@" + s + ".ru",p));
+        }
+    }
+    Add(UserDictionary.FromTerms([new(["a  b"],"X"),new(null,"Y",Pattern:"("),new(null,"Z",Pattern:"\\bx\\b")]).Apply("a-b x"));
+}
+var finalLive = GC.GetTotalMemory(true) - before;
+GC.KeepAlive(processor);
+Console.WriteLine(FormattableString.Invariant($"{args[0]} {dictionary.Count} {buildMs:F2} {buildAlloc} {buildLive} {firstMs:F3} {firstAlloc} {firstLive} {seriesLive} {elapsed[10]:F3} {elapsed[18]:F3} {allocated[10]} {liveAfter} {longTimes[7]:F2} {finalLive} {Convert.ToHexString(hash.GetHashAndReset())}"));
