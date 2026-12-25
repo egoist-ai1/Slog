@@ -1,0 +1,3152 @@
+[
+  {
+    "variant": "before",
+    "image": "appearance-contrast-min",
+    "sha256": "ECA3B4B6BE6422DB5883B546BA129FC6FE4AC0A2E7CC27063FB6919364CF7D70",
+    "width": 760,
+    "height": 560,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "ThemeStatus",
+        "fits": true,
+        "X": 231,
+        "Y": 318,
+        "Width": 480,
+        "Height": 18
+      },
+      {
+        "Name": "MotionStatus",
+        "fits": true,
+        "X": 231,
+        "Y": 407,
+        "Width": 480,
+        "Height": 18
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "appearance-dark",
+    "sha256": "D8C69154D4CBD30DAE2BA316FE13C81E4FB5C600FFC7174BA787B422D59277F0",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "ThemeStatus",
+        "fits": true,
+        "X": 231,
+        "Y": 300,
+        "Width": 760,
+        "Height": 18
+      },
+      {
+        "Name": "MotionStatus",
+        "fits": true,
+        "X": 231,
+        "Y": 389,
+        "Width": 760,
+        "Height": 18
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "appearance-light",
+    "sha256": "57FA8B29985638BAB6FA0214E10E1AB06C5B2BF827F6030BE11C5D3C300ACF40",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "ThemeStatus",
+        "fits": true,
+        "X": 231,
+        "Y": 300,
+        "Width": 760,
+        "Height": 18
+      },
+      {
+        "Name": "MotionStatus",
+        "fits": true,
+        "X": 231,
+        "Y": 389,
+        "Width": 760,
+        "Height": 18
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "feedback-contrast-min",
+    "sha256": "DAF02A9ED83147CE7542909E17CC9479B1281CE908A86CF9F00E87356B1DE493",
+    "width": 760,
+    "height": 560,
+    "fits": false,
+    "overflow": [
+      "SoundCheck",
+      "SoundVolumeLabel",
+      "SoundPreviewButton"
+    ],
+    "controls": [
+      {
+        "Name": "MicrophoneCombo",
+        "fits": true,
+        "X": 231,
+        "Y": 197,
+        "Width": 472,
+        "Height": 38
+      },
+      {
+        "Name": "MicrophoneStatus",
+        "fits": true,
+        "X": 231,
+        "Y": 245,
+        "Width": 472,
+        "Height": 16
+      },
+      {
+        "Name": "LevelLabel",
+        "fits": true,
+        "X": 231,
+        "Y": 418,
+        "Width": 292,
+        "Height": 16
+      },
+      {
+        "Name": "PauseButton",
+        "fits": true,
+        "X": 547,
+        "Y": 352,
+        "Width": 156,
+        "Height": 37
+      },
+      {
+        "Name": "SoundCheck",
+        "fits": false,
+        "X": 231,
+        "Y": 552,
+        "Width": 472,
+        "Height": 18
+      },
+      {
+        "Name": "SoundVolumeLabel",
+        "fits": false,
+        "X": 551,
+        "Y": 591,
+        "Width": 25,
+        "Height": 18
+      },
+      {
+        "Name": "SoundPreviewButton",
+        "fits": false,
+        "X": 600,
+        "Y": 583,
+        "Width": 103,
+        "Height": 33
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "feedback-dark",
+    "sha256": "652BD87C110F7A1A21717B99F0169BC9712452CDF394452CEDCBE488D72568E4",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "MicrophoneCombo",
+        "fits": true,
+        "X": 231,
+        "Y": 197,
+        "Width": 760,
+        "Height": 38
+      },
+      {
+        "Name": "MicrophoneStatus",
+        "fits": true,
+        "X": 231,
+        "Y": 245,
+        "Width": 760,
+        "Height": 16
+      },
+      {
+        "Name": "LevelLabel",
+        "fits": true,
+        "X": 231,
+        "Y": 382,
+        "Width": 580,
+        "Height": 16
+      },
+      {
+        "Name": "PauseButton",
+        "fits": true,
+        "X": 835,
+        "Y": 334,
+        "Width": 156,
+        "Height": 37
+      },
+      {
+        "Name": "SoundCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 498,
+        "Width": 760,
+        "Height": 18
+      },
+      {
+        "Name": "SoundVolumeLabel",
+        "fits": true,
+        "X": 839,
+        "Y": 537,
+        "Width": 25,
+        "Height": 18
+      },
+      {
+        "Name": "SoundPreviewButton",
+        "fits": true,
+        "X": 888,
+        "Y": 529,
+        "Width": 103,
+        "Height": 33
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "feedback-light",
+    "sha256": "5C76D4586D819CCFA76AAECC5D63AE56FA923D055131BA8ED844D9D133122A15",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "MicrophoneCombo",
+        "fits": true,
+        "X": 231,
+        "Y": 197,
+        "Width": 760,
+        "Height": 38
+      },
+      {
+        "Name": "MicrophoneStatus",
+        "fits": true,
+        "X": 231,
+        "Y": 245,
+        "Width": 760,
+        "Height": 16
+      },
+      {
+        "Name": "LevelLabel",
+        "fits": true,
+        "X": 231,
+        "Y": 382,
+        "Width": 580,
+        "Height": 16
+      },
+      {
+        "Name": "PauseButton",
+        "fits": true,
+        "X": 835,
+        "Y": 334,
+        "Width": 156,
+        "Height": 37
+      },
+      {
+        "Name": "SoundCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 498,
+        "Width": 760,
+        "Height": 18
+      },
+      {
+        "Name": "SoundVolumeLabel",
+        "fits": true,
+        "X": 839,
+        "Y": 537,
+        "Width": 25,
+        "Height": 18
+      },
+      {
+        "Name": "SoundPreviewButton",
+        "fits": true,
+        "X": 888,
+        "Y": 529,
+        "Width": 103,
+        "Height": 33
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "general-contrast-min",
+    "sha256": "8150B53F3FBCAF06591AD9745404A0342C30A44E9F56EFABD993D793A6631FF5",
+    "width": 760,
+    "height": 560,
+    "fits": false,
+    "overflow": [
+      "GeneralLastDictationText",
+      "ExitButton",
+      "AutostartCheck",
+      "Mark",
+      "RestoreClipboardCheck",
+      "Mark",
+      "NotificationsCheck",
+      "Mark"
+    ],
+    "controls": [
+      {
+        "Name": "VoiceStateTitle",
+        "fits": true,
+        "X": 231,
+        "Y": 124,
+        "Width": 176,
+        "Height": 42
+      },
+      {
+        "Name": "VoiceStateDetail",
+        "fits": true,
+        "X": 231,
+        "Y": 170,
+        "Width": 176,
+        "Height": 54
+      },
+      {
+        "Name": "GeneralPauseButton",
+        "fits": true,
+        "X": 427,
+        "Y": 156,
+        "Width": 124,
+        "Height": 37
+      },
+      {
+        "Name": "StartStopButton",
+        "fits": true,
+        "X": 559,
+        "Y": 156,
+        "Width": 144,
+        "Height": 37
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 253,
+        "Y": 242,
+        "Width": 330,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 253,
+        "Y": 312,
+        "Width": 340,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 253,
+        "Y": 364,
+        "Width": 348,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 253,
+        "Y": 416,
+        "Width": 376,
+        "Height": 19
+      },
+      {
+        "Name": "GeneralLastDictationText",
+        "fits": false,
+        "X": 400,
+        "Y": 508,
+        "Width": 195,
+        "Height": 18
+      },
+      {
+        "Name": "ExitButton",
+        "fits": false,
+        "X": 536,
+        "Y": 573,
+        "Width": 167,
+        "Height": 46
+      },
+      {
+        "Name": "AutostartCheck",
+        "fits": false,
+        "X": 231,
+        "Y": 624,
+        "Width": 472,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": false,
+        "X": 234,
+        "Y": 627,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "RestoreClipboardCheck",
+        "fits": false,
+        "X": 231,
+        "Y": 652,
+        "Width": 472,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": false,
+        "X": 234,
+        "Y": 655,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "NotificationsCheck",
+        "fits": false,
+        "X": 231,
+        "Y": 680,
+        "Width": 472,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": false,
+        "X": 234,
+        "Y": 683,
+        "Width": 12,
+        "Height": 12
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "general-dark",
+    "sha256": "83CB42BC43EE5DA0372A795DABAECD4077E805309E71BB078B0C8EAD94F16B73",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "VoiceStateTitle",
+        "fits": true,
+        "X": 231,
+        "Y": 124,
+        "Width": 464,
+        "Height": 21
+      },
+      {
+        "Name": "VoiceStateDetail",
+        "fits": true,
+        "X": 231,
+        "Y": 149,
+        "Width": 464,
+        "Height": 18
+      },
+      {
+        "Name": "GeneralPauseButton",
+        "fits": true,
+        "X": 715,
+        "Y": 127,
+        "Width": 124,
+        "Height": 37
+      },
+      {
+        "Name": "StartStopButton",
+        "fits": true,
+        "X": 847,
+        "Y": 127,
+        "Width": 144,
+        "Height": 37
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 253,
+        "Y": 185,
+        "Width": 618,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 253,
+        "Y": 237,
+        "Width": 628,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 253,
+        "Y": 289,
+        "Width": 636,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 253,
+        "Y": 341,
+        "Width": 664,
+        "Height": 19
+      },
+      {
+        "Name": "GeneralLastDictationText",
+        "fits": true,
+        "X": 400,
+        "Y": 433,
+        "Width": 483,
+        "Height": 18
+      },
+      {
+        "Name": "ExitButton",
+        "fits": true,
+        "X": 824,
+        "Y": 498,
+        "Width": 167,
+        "Height": 33
+      },
+      {
+        "Name": "AutostartCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 536,
+        "Width": 760,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 539,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "RestoreClipboardCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 564,
+        "Width": 760,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 567,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "NotificationsCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 592,
+        "Width": 760,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 595,
+        "Width": 12,
+        "Height": 12
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "general-light",
+    "sha256": "8E820E6E47207FE569B897F17B9085E6FF43355A5FFF84166FAC69367BCE33AB",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "VoiceStateTitle",
+        "fits": true,
+        "X": 231,
+        "Y": 124,
+        "Width": 464,
+        "Height": 21
+      },
+      {
+        "Name": "VoiceStateDetail",
+        "fits": true,
+        "X": 231,
+        "Y": 149,
+        "Width": 464,
+        "Height": 18
+      },
+      {
+        "Name": "GeneralPauseButton",
+        "fits": true,
+        "X": 715,
+        "Y": 127,
+        "Width": 124,
+        "Height": 37
+      },
+      {
+        "Name": "StartStopButton",
+        "fits": true,
+        "X": 847,
+        "Y": 127,
+        "Width": 144,
+        "Height": 37
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 253,
+        "Y": 185,
+        "Width": 618,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 253,
+        "Y": 237,
+        "Width": 628,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 253,
+        "Y": 289,
+        "Width": 636,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 253,
+        "Y": 341,
+        "Width": 664,
+        "Height": 19
+      },
+      {
+        "Name": "GeneralLastDictationText",
+        "fits": true,
+        "X": 400,
+        "Y": 433,
+        "Width": 483,
+        "Height": 18
+      },
+      {
+        "Name": "ExitButton",
+        "fits": true,
+        "X": 824,
+        "Y": 498,
+        "Width": 167,
+        "Height": 33
+      },
+      {
+        "Name": "AutostartCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 536,
+        "Width": 760,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 539,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "RestoreClipboardCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 564,
+        "Width": 760,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 567,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "NotificationsCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 592,
+        "Width": 760,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 595,
+        "Width": 12,
+        "Height": 12
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "history-filled-contrast-min",
+    "sha256": "3C144344CB2453775D87856E416B56AA695043D9257F37C01EAE35A4BD1F879C",
+    "width": 760,
+    "height": 560,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "HistorySaveCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 220,
+        "Width": 472,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 223,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "HistorySummaryText",
+        "fits": true,
+        "X": 231,
+        "Y": 314,
+        "Width": 346,
+        "Height": 18
+      },
+      {
+        "Name": "ClearHistoryButton",
+        "fits": true,
+        "X": 593,
+        "Y": 289,
+        "Width": 110,
+        "Height": 43
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "history-filled-dark",
+    "sha256": "A98DAF224DFF774E494D19D36B9D1CE653DE34A4ED559F61103D9B7A6D62A81A",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "HistorySaveCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 202,
+        "Width": 760,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 205,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "HistorySummaryText",
+        "fits": true,
+        "X": 231,
+        "Y": 296,
+        "Width": 634,
+        "Height": 18
+      },
+      {
+        "Name": "ClearHistoryButton",
+        "fits": true,
+        "X": 881,
+        "Y": 271,
+        "Width": 110,
+        "Height": 43
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "history-filled-light",
+    "sha256": "371328E1D7852893DE81B25A1B98C83DD523FA4F9E6558B960A9318FAA19511A",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "HistorySaveCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 202,
+        "Width": 760,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 205,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "HistorySummaryText",
+        "fits": true,
+        "X": 231,
+        "Y": 296,
+        "Width": 634,
+        "Height": 18
+      },
+      {
+        "Name": "ClearHistoryButton",
+        "fits": true,
+        "X": 881,
+        "Y": 271,
+        "Width": 110,
+        "Height": 43
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "models-contrast-min",
+    "sha256": "BEF1DE1757A0E58BFBA02B92DD2C6F040D2E2FAE06CFAB653812EEDB61E35608",
+    "width": 760,
+    "height": 560,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "RecognitionModelStatusText",
+        "fits": true,
+        "X": 231,
+        "Y": 149,
+        "Width": 180,
+        "Height": 36
+      },
+      {
+        "Name": "MemoryUsageText",
+        "fits": true,
+        "X": 231,
+        "Y": 191,
+        "Width": 180,
+        "Height": 36
+      },
+      {
+        "Name": "OptimizeMemoryButton",
+        "fits": true,
+        "X": 419,
+        "Y": 159,
+        "Width": 143,
+        "Height": 33
+      },
+      {
+        "Name": "ShowModelDownloadsButton",
+        "fits": true,
+        "X": 570,
+        "Y": 159,
+        "Width": 141,
+        "Height": 33
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "models-dark",
+    "sha256": "527A694132119EC01700DD44745E5355ED48FDD64C39ACBBE68AB66DF6A2ECAA",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "RecognitionModelStatusText",
+        "fits": true,
+        "X": 231,
+        "Y": 149,
+        "Width": 460,
+        "Height": 18
+      },
+      {
+        "Name": "MemoryUsageText",
+        "fits": true,
+        "X": 231,
+        "Y": 173,
+        "Width": 460,
+        "Height": 18
+      },
+      {
+        "Name": "OptimizeMemoryButton",
+        "fits": true,
+        "X": 699,
+        "Y": 141,
+        "Width": 143,
+        "Height": 33
+      },
+      {
+        "Name": "ShowModelDownloadsButton",
+        "fits": true,
+        "X": 850,
+        "Y": 141,
+        "Width": 141,
+        "Height": 33
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "models-light",
+    "sha256": "9FFDC0B6B2FE9E1E6B20F18AF1231700F3E67985A0B1B6F1AB870051A32191BF",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "RecognitionModelStatusText",
+        "fits": true,
+        "X": 231,
+        "Y": 149,
+        "Width": 460,
+        "Height": 18
+      },
+      {
+        "Name": "MemoryUsageText",
+        "fits": true,
+        "X": 231,
+        "Y": 173,
+        "Width": 460,
+        "Height": 18
+      },
+      {
+        "Name": "OptimizeMemoryButton",
+        "fits": true,
+        "X": 699,
+        "Y": 141,
+        "Width": 143,
+        "Height": 33
+      },
+      {
+        "Name": "ShowModelDownloadsButton",
+        "fits": true,
+        "X": 850,
+        "Y": 141,
+        "Width": 141,
+        "Height": 33
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "recognition-contrast-min",
+    "sha256": "08D8EB6E80080DF0D8A21A8B2E106DE46CA0E143E01ED47BA30886AE6DA5CD0F",
+    "width": 760,
+    "height": 560,
+    "fits": false,
+    "overflow": [
+      "VoiceCommandsCheck",
+      "Mark",
+      "CorrectionFrom",
+      "CorrectionTo",
+      "RememberCorrection",
+      "ForgetCorrection",
+      "CorrectionStatus"
+    ],
+    "controls": [
+      {
+        "Name": "RuntimeProfileText",
+        "fits": true,
+        "X": 231,
+        "Y": 149,
+        "Width": 472,
+        "Height": 18
+      },
+      {
+        "Name": "FormattingModeCombo",
+        "fits": true,
+        "X": 231,
+        "Y": 177,
+        "Width": 472,
+        "Height": 38
+      },
+      {
+        "Name": "LastTimingText",
+        "fits": true,
+        "X": 231,
+        "Y": 271,
+        "Width": 472,
+        "Height": 18
+      },
+      {
+        "Name": "ContextualTermsCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 365,
+        "Width": 472,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 368,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "SpeechPunctuationCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 415,
+        "Width": 472,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 418,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "StructureCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 481,
+        "Width": 472,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 484,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "VoiceCommandsCheck",
+        "fits": false,
+        "X": 231,
+        "Y": 509,
+        "Width": 472,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": false,
+        "X": 234,
+        "Y": 512,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "CorrectionFrom",
+        "fits": false,
+        "X": 231,
+        "Y": 673,
+        "Width": 230,
+        "Height": 51
+      },
+      {
+        "Name": "CorrectionTo",
+        "fits": false,
+        "X": 473,
+        "Y": 673,
+        "Width": 230,
+        "Height": 51
+      },
+      {
+        "Name": "RememberCorrection",
+        "fits": false,
+        "X": 231,
+        "Y": 736,
+        "Width": 96,
+        "Height": 33
+      },
+      {
+        "Name": "ForgetCorrection",
+        "fits": false,
+        "X": 343,
+        "Y": 736,
+        "Width": 90,
+        "Height": 33
+      },
+      {
+        "Name": "CorrectionStatus",
+        "fits": false,
+        "X": 231,
+        "Y": 777,
+        "Width": 472,
+        "Height": 18
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "recognition-dark",
+    "sha256": "692E8226A079310A84135AADDE0F6FC0EA5B351117DB1E3A45499F40F536C1E6",
+    "width": 1040,
+    "height": 760,
+    "fits": false,
+    "overflow": [
+      "RememberCorrection",
+      "ForgetCorrection",
+      "CorrectionStatus"
+    ],
+    "controls": [
+      {
+        "Name": "RuntimeProfileText",
+        "fits": true,
+        "X": 231,
+        "Y": 149,
+        "Width": 752,
+        "Height": 18
+      },
+      {
+        "Name": "FormattingModeCombo",
+        "fits": true,
+        "X": 231,
+        "Y": 177,
+        "Width": 752,
+        "Height": 38
+      },
+      {
+        "Name": "LastTimingText",
+        "fits": true,
+        "X": 231,
+        "Y": 271,
+        "Width": 752,
+        "Height": 18
+      },
+      {
+        "Name": "ContextualTermsCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 365,
+        "Width": 752,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 368,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "SpeechPunctuationCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 415,
+        "Width": 752,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 418,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "StructureCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 463,
+        "Width": 752,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 466,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "VoiceCommandsCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 491,
+        "Width": 752,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 494,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "CorrectionFrom",
+        "fits": true,
+        "X": 231,
+        "Y": 655,
+        "Width": 370,
+        "Height": 51
+      },
+      {
+        "Name": "CorrectionTo",
+        "fits": true,
+        "X": 613,
+        "Y": 655,
+        "Width": 370,
+        "Height": 51
+      },
+      {
+        "Name": "RememberCorrection",
+        "fits": false,
+        "X": 231,
+        "Y": 718,
+        "Width": 96,
+        "Height": 33
+      },
+      {
+        "Name": "ForgetCorrection",
+        "fits": false,
+        "X": 343,
+        "Y": 718,
+        "Width": 90,
+        "Height": 33
+      },
+      {
+        "Name": "CorrectionStatus",
+        "fits": false,
+        "X": 231,
+        "Y": 759,
+        "Width": 752,
+        "Height": 18
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "recognition-light",
+    "sha256": "D0330A540C9A4AEB5A27CB682CBE6BF0C2ED013D719072A51E4D5B0DECCFDDAE",
+    "width": 1040,
+    "height": 760,
+    "fits": false,
+    "overflow": [
+      "RememberCorrection",
+      "ForgetCorrection",
+      "CorrectionStatus"
+    ],
+    "controls": [
+      {
+        "Name": "RuntimeProfileText",
+        "fits": true,
+        "X": 231,
+        "Y": 149,
+        "Width": 752,
+        "Height": 18
+      },
+      {
+        "Name": "FormattingModeCombo",
+        "fits": true,
+        "X": 231,
+        "Y": 177,
+        "Width": 752,
+        "Height": 38
+      },
+      {
+        "Name": "LastTimingText",
+        "fits": true,
+        "X": 231,
+        "Y": 271,
+        "Width": 752,
+        "Height": 18
+      },
+      {
+        "Name": "ContextualTermsCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 365,
+        "Width": 752,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 368,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "SpeechPunctuationCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 415,
+        "Width": 752,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 418,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "StructureCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 463,
+        "Width": 752,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 466,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "VoiceCommandsCheck",
+        "fits": true,
+        "X": 231,
+        "Y": 491,
+        "Width": 752,
+        "Height": 18
+      },
+      {
+        "Name": "Mark",
+        "fits": true,
+        "X": 234,
+        "Y": 494,
+        "Width": 12,
+        "Height": 12
+      },
+      {
+        "Name": "CorrectionFrom",
+        "fits": true,
+        "X": 231,
+        "Y": 655,
+        "Width": 370,
+        "Height": 51
+      },
+      {
+        "Name": "CorrectionTo",
+        "fits": true,
+        "X": 613,
+        "Y": 655,
+        "Width": 370,
+        "Height": 51
+      },
+      {
+        "Name": "RememberCorrection",
+        "fits": false,
+        "X": 231,
+        "Y": 718,
+        "Width": 96,
+        "Height": 33
+      },
+      {
+        "Name": "ForgetCorrection",
+        "fits": false,
+        "X": 343,
+        "Y": 718,
+        "Width": 90,
+        "Height": 33
+      },
+      {
+        "Name": "CorrectionStatus",
+        "fits": false,
+        "X": 231,
+        "Y": 759,
+        "Width": 752,
+        "Height": 18
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "text-filled-contrast-min",
+    "sha256": "77A4E4821827BB10201277179EA44E66AA7DD12F120569EF62A520B126491B8B",
+    "width": 760,
+    "height": 560,
+    "fits": false,
+    "overflow": [
+      "EditorTextBox",
+      "PunctuateTextButton",
+      "CorrectTextButton",
+      "EditorResultBox"
+    ],
+    "controls": [
+      {
+        "Name": "OpenAudioButton",
+        "fits": true,
+        "X": 231,
+        "Y": 195,
+        "Width": 131,
+        "Height": 37
+      },
+      {
+        "Name": "CancelTextButton",
+        "fits": true,
+        "X": 370,
+        "Y": 195,
+        "Width": 97,
+        "Height": 37
+      },
+      {
+        "Name": "ClearTextButton",
+        "fits": true,
+        "X": 475,
+        "Y": 195,
+        "Width": 94,
+        "Height": 37
+      },
+      {
+        "Name": "TextWorkStatus",
+        "fits": true,
+        "X": 231,
+        "Y": 285,
+        "Width": 472,
+        "Height": 18
+      },
+      {
+        "Name": "CopySourceButton",
+        "fits": true,
+        "X": 337,
+        "Y": 349,
+        "Width": 101,
+        "Height": 38
+      },
+      {
+        "Name": "EditorTextBox",
+        "fits": false,
+        "X": 231,
+        "Y": 395,
+        "Width": 207,
+        "Height": 121
+      },
+      {
+        "Name": "PunctuateTextButton",
+        "fits": false,
+        "X": 231,
+        "Y": 528,
+        "Width": 102,
+        "Height": 37
+      },
+      {
+        "Name": "CorrectTextButton",
+        "fits": false,
+        "X": 231,
+        "Y": 573,
+        "Width": 164,
+        "Height": 37
+      },
+      {
+        "Name": "EditorResultBox",
+        "fits": false,
+        "X": 496,
+        "Y": 395,
+        "Width": 207,
+        "Height": 121
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "text-filled-dark",
+    "sha256": "80BF47E6A776995B0A0BC83C6287C743E4CEDA4A76F3163BFA92A44FFC1B6737",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "OpenAudioButton",
+        "fits": true,
+        "X": 231,
+        "Y": 177,
+        "Width": 131,
+        "Height": 37
+      },
+      {
+        "Name": "CancelTextButton",
+        "fits": true,
+        "X": 370,
+        "Y": 177,
+        "Width": 97,
+        "Height": 37
+      },
+      {
+        "Name": "ClearTextButton",
+        "fits": true,
+        "X": 475,
+        "Y": 177,
+        "Width": 94,
+        "Height": 37
+      },
+      {
+        "Name": "TextWorkStatus",
+        "fits": true,
+        "X": 231,
+        "Y": 222,
+        "Width": 760,
+        "Height": 18
+      },
+      {
+        "Name": "CopySourceButton",
+        "fits": true,
+        "X": 481,
+        "Y": 286,
+        "Width": 101,
+        "Height": 33
+      },
+      {
+        "Name": "EditorTextBox",
+        "fits": true,
+        "X": 231,
+        "Y": 327,
+        "Width": 351,
+        "Height": 291
+      },
+      {
+        "Name": "PunctuateTextButton",
+        "fits": true,
+        "X": 231,
+        "Y": 630,
+        "Width": 102,
+        "Height": 37
+      },
+      {
+        "Name": "CorrectTextButton",
+        "fits": true,
+        "X": 341,
+        "Y": 630,
+        "Width": 164,
+        "Height": 37
+      },
+      {
+        "Name": "EditorResultBox",
+        "fits": true,
+        "X": 640,
+        "Y": 327,
+        "Width": 351,
+        "Height": 291
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "image": "text-filled-light",
+    "sha256": "BDB1E215B2C97AEDA818526E456EF39C616ADCE7A73DC4EC770F197D04957730",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "OpenAudioButton",
+        "fits": true,
+        "X": 231,
+        "Y": 177,
+        "Width": 131,
+        "Height": 37
+      },
+      {
+        "Name": "CancelTextButton",
+        "fits": true,
+        "X": 370,
+        "Y": 177,
+        "Width": 97,
+        "Height": 37
+      },
+      {
+        "Name": "ClearTextButton",
+        "fits": true,
+        "X": 475,
+        "Y": 177,
+        "Width": 94,
+        "Height": 37
+      },
+      {
+        "Name": "TextWorkStatus",
+        "fits": true,
+        "X": 231,
+        "Y": 222,
+        "Width": 760,
+        "Height": 18
+      },
+      {
+        "Name": "CopySourceButton",
+        "fits": true,
+        "X": 481,
+        "Y": 286,
+        "Width": 101,
+        "Height": 33
+      },
+      {
+        "Name": "EditorTextBox",
+        "fits": true,
+        "X": 231,
+        "Y": 327,
+        "Width": 351,
+        "Height": 291
+      },
+      {
+        "Name": "PunctuateTextButton",
+        "fits": true,
+        "X": 231,
+        "Y": 630,
+        "Width": 102,
+        "Height": 37
+      },
+      {
+        "Name": "CorrectTextButton",
+        "fits": true,
+        "X": 341,
+        "Y": 630,
+        "Width": 164,
+        "Height": 37
+      },
+      {
+        "Name": "EditorResultBox",
+        "fits": true,
+        "X": 640,
+        "Y": 327,
+        "Width": 351,
+        "Height": 291
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "appearance-contrast-min",
+    "sha256": "08E166734F17D82C8077C6C2CA14840B309BED6D69A8391BCBF7E422BC6F8077",
+    "width": 760,
+    "height": 560,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "ThemeStatus",
+        "fits": true,
+        "X": 252,
+        "Y": 296,
+        "Width": 460,
+        "Height": 18
+      },
+      {
+        "Name": "MotionStatus",
+        "fits": true,
+        "X": 252,
+        "Y": 383,
+        "Width": 460,
+        "Height": 18
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "appearance-dark",
+    "sha256": "6CBCD0CC9DAB937C2C6D2AC664E875CCE7CF234F1F116AF06F1E6E1F0C5825C9",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "ThemeStatus",
+        "fits": true,
+        "X": 252,
+        "Y": 296,
+        "Width": 740,
+        "Height": 18
+      },
+      {
+        "Name": "MotionStatus",
+        "fits": true,
+        "X": 252,
+        "Y": 383,
+        "Width": 740,
+        "Height": 18
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "appearance-light",
+    "sha256": "E2B201705E92DC27E18043F84778E2393F679AF2307DCC0805C0F226C0B91EE3",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "ThemeStatus",
+        "fits": true,
+        "X": 252,
+        "Y": 296,
+        "Width": 740,
+        "Height": 18
+      },
+      {
+        "Name": "MotionStatus",
+        "fits": true,
+        "X": 252,
+        "Y": 383,
+        "Width": 740,
+        "Height": 18
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "feedback-contrast-min",
+    "sha256": "2CBBA0056EEFE81E3A510835A6F4C34F92FC3EECE64290B26EAD2492AE91E30B",
+    "width": 760,
+    "height": 560,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "MicrophoneCombo",
+        "fits": true,
+        "X": 252,
+        "Y": 175,
+        "Width": 452,
+        "Height": 38
+      },
+      {
+        "Name": "MicrophoneStatus",
+        "fits": true,
+        "X": 252,
+        "Y": 223,
+        "Width": 452,
+        "Height": 16
+      },
+      {
+        "Name": "LevelLabel",
+        "fits": true,
+        "X": 252,
+        "Y": 358,
+        "Width": 272,
+        "Height": 16
+      },
+      {
+        "Name": "PauseButton",
+        "fits": true,
+        "X": 548,
+        "Y": 310,
+        "Width": 156,
+        "Height": 37
+      },
+      {
+        "Name": "SoundCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 467,
+        "Width": 452,
+        "Height": 34
+      },
+      {
+        "Name": "SoundVolumeLabel",
+        "fits": true,
+        "X": 552,
+        "Y": 517,
+        "Width": 25,
+        "Height": 18
+      },
+      {
+        "Name": "SoundPreviewButton",
+        "fits": true,
+        "X": 601,
+        "Y": 509,
+        "Width": 103,
+        "Height": 33
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "feedback-dark",
+    "sha256": "E183FA646E2445AE8D43C81EB42AC9D3FD75AD3F3A3AE15D742E514585BEBF40",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "MicrophoneCombo",
+        "fits": true,
+        "X": 252,
+        "Y": 175,
+        "Width": 740,
+        "Height": 38
+      },
+      {
+        "Name": "MicrophoneStatus",
+        "fits": true,
+        "X": 252,
+        "Y": 223,
+        "Width": 740,
+        "Height": 16
+      },
+      {
+        "Name": "LevelLabel",
+        "fits": true,
+        "X": 252,
+        "Y": 358,
+        "Width": 560,
+        "Height": 16
+      },
+      {
+        "Name": "PauseButton",
+        "fits": true,
+        "X": 836,
+        "Y": 310,
+        "Width": 156,
+        "Height": 37
+      },
+      {
+        "Name": "SoundCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 467,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "SoundVolumeLabel",
+        "fits": true,
+        "X": 840,
+        "Y": 517,
+        "Width": 25,
+        "Height": 18
+      },
+      {
+        "Name": "SoundPreviewButton",
+        "fits": true,
+        "X": 889,
+        "Y": 509,
+        "Width": 103,
+        "Height": 33
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "feedback-light",
+    "sha256": "9BEAA532F2D3D528B0DD0F32846507A40E50AFDD7D23CC26E691EE0310E9EC40",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "MicrophoneCombo",
+        "fits": true,
+        "X": 252,
+        "Y": 175,
+        "Width": 740,
+        "Height": 38
+      },
+      {
+        "Name": "MicrophoneStatus",
+        "fits": true,
+        "X": 252,
+        "Y": 223,
+        "Width": 740,
+        "Height": 16
+      },
+      {
+        "Name": "LevelLabel",
+        "fits": true,
+        "X": 252,
+        "Y": 358,
+        "Width": 560,
+        "Height": 16
+      },
+      {
+        "Name": "PauseButton",
+        "fits": true,
+        "X": 836,
+        "Y": 310,
+        "Width": 156,
+        "Height": 37
+      },
+      {
+        "Name": "SoundCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 467,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "SoundVolumeLabel",
+        "fits": true,
+        "X": 840,
+        "Y": 517,
+        "Width": 25,
+        "Height": 18
+      },
+      {
+        "Name": "SoundPreviewButton",
+        "fits": true,
+        "X": 889,
+        "Y": 509,
+        "Width": 103,
+        "Height": 33
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "general-contrast-min",
+    "sha256": "112B2753A26B3A917252842F2DD14DB1440314C2A5D5E8858AF589ADFF54299D",
+    "width": 760,
+    "height": 560,
+    "fits": false,
+    "overflow": [
+      "ExitButton",
+      "AutostartCheck",
+      "RestoreClipboardCheck",
+      "NotificationsCheck"
+    ],
+    "controls": [
+      {
+        "Name": "VoiceStateTitle",
+        "fits": true,
+        "X": 252,
+        "Y": 120,
+        "Width": 184,
+        "Height": 26
+      },
+      {
+        "Name": "VoiceStateDetail",
+        "fits": true,
+        "X": 252,
+        "Y": 150,
+        "Width": 184,
+        "Height": 36
+      },
+      {
+        "Name": "GeneralPauseButton",
+        "fits": true,
+        "X": 456,
+        "Y": 134,
+        "Width": 124,
+        "Height": 37
+      },
+      {
+        "Name": "StartStopButton",
+        "fits": true,
+        "X": 588,
+        "Y": 134,
+        "Width": 116,
+        "Height": 37
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 274,
+        "Y": 213,
+        "Width": 326,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 274,
+        "Y": 289,
+        "Width": 320,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 274,
+        "Y": 347,
+        "Width": 328,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 274,
+        "Y": 405,
+        "Width": 356,
+        "Height": 19
+      },
+      {
+        "Name": "GeneralLastDictationText",
+        "fits": true,
+        "X": 421,
+        "Y": 498,
+        "Width": 175,
+        "Height": 18
+      },
+      {
+        "Name": "ExitButton",
+        "fits": false,
+        "X": 614,
+        "Y": 561,
+        "Width": 90,
+        "Height": 33
+      },
+      {
+        "Name": "AutostartCheck",
+        "fits": false,
+        "X": 252,
+        "Y": 594,
+        "Width": 452,
+        "Height": 34
+      },
+      {
+        "Name": "RestoreClipboardCheck",
+        "fits": false,
+        "X": 252,
+        "Y": 628,
+        "Width": 452,
+        "Height": 34
+      },
+      {
+        "Name": "NotificationsCheck",
+        "fits": false,
+        "X": 252,
+        "Y": 662,
+        "Width": 452,
+        "Height": 34
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "general-dark",
+    "sha256": "49372C2C466D9CD8074A514826DF1DF77C6E6B3F8557304343C2971E9DEAB37F",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "VoiceStateTitle",
+        "fits": true,
+        "X": 252,
+        "Y": 120,
+        "Width": 472,
+        "Height": 26
+      },
+      {
+        "Name": "VoiceStateDetail",
+        "fits": true,
+        "X": 252,
+        "Y": 150,
+        "Width": 472,
+        "Height": 18
+      },
+      {
+        "Name": "GeneralPauseButton",
+        "fits": true,
+        "X": 744,
+        "Y": 126,
+        "Width": 124,
+        "Height": 37
+      },
+      {
+        "Name": "StartStopButton",
+        "fits": true,
+        "X": 876,
+        "Y": 126,
+        "Width": 116,
+        "Height": 37
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 274,
+        "Y": 195,
+        "Width": 614,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 274,
+        "Y": 253,
+        "Width": 608,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 274,
+        "Y": 311,
+        "Width": 616,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 274,
+        "Y": 369,
+        "Width": 644,
+        "Height": 19
+      },
+      {
+        "Name": "GeneralLastDictationText",
+        "fits": true,
+        "X": 421,
+        "Y": 462,
+        "Width": 463,
+        "Height": 18
+      },
+      {
+        "Name": "ExitButton",
+        "fits": true,
+        "X": 902,
+        "Y": 525,
+        "Width": 90,
+        "Height": 33
+      },
+      {
+        "Name": "AutostartCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 558,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "RestoreClipboardCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 592,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "NotificationsCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 626,
+        "Width": 740,
+        "Height": 34
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "general-light",
+    "sha256": "4F0C23374B60A74B665CDB9A596AE82DCAEDB728C81803A6FBEF61F963E9B69B",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "VoiceStateTitle",
+        "fits": true,
+        "X": 252,
+        "Y": 120,
+        "Width": 472,
+        "Height": 26
+      },
+      {
+        "Name": "VoiceStateDetail",
+        "fits": true,
+        "X": 252,
+        "Y": 150,
+        "Width": 472,
+        "Height": 18
+      },
+      {
+        "Name": "GeneralPauseButton",
+        "fits": true,
+        "X": 744,
+        "Y": 126,
+        "Width": 124,
+        "Height": 37
+      },
+      {
+        "Name": "StartStopButton",
+        "fits": true,
+        "X": 876,
+        "Y": 126,
+        "Width": 116,
+        "Height": 37
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 274,
+        "Y": 195,
+        "Width": 614,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 274,
+        "Y": 253,
+        "Width": 608,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 274,
+        "Y": 311,
+        "Width": 616,
+        "Height": 19
+      },
+      {
+        "Name": "RowTitle",
+        "fits": true,
+        "X": 274,
+        "Y": 369,
+        "Width": 644,
+        "Height": 19
+      },
+      {
+        "Name": "GeneralLastDictationText",
+        "fits": true,
+        "X": 421,
+        "Y": 462,
+        "Width": 463,
+        "Height": 18
+      },
+      {
+        "Name": "ExitButton",
+        "fits": true,
+        "X": 902,
+        "Y": 525,
+        "Width": 90,
+        "Height": 33
+      },
+      {
+        "Name": "AutostartCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 558,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "RestoreClipboardCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 592,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "NotificationsCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 626,
+        "Width": 740,
+        "Height": 34
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "history-filled-contrast-min",
+    "sha256": "953EDC070A4978E1B8323CE5A30324BF7D4BE8B67F841091B8C9C25A9CF653EB",
+    "width": 760,
+    "height": 560,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "HistorySaveCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 193,
+        "Width": 452,
+        "Height": 34
+      },
+      {
+        "Name": "HistorySummaryText",
+        "fits": true,
+        "X": 252,
+        "Y": 296,
+        "Width": 326,
+        "Height": 18
+      },
+      {
+        "Name": "ClearHistoryButton",
+        "fits": true,
+        "X": 594,
+        "Y": 271,
+        "Width": 110,
+        "Height": 43
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "history-filled-dark",
+    "sha256": "1A151C3C361B6795B04D1671069CE4136BC4695D9C321C8DB086393F44EEE915",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "HistorySaveCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 175,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "HistorySummaryText",
+        "fits": true,
+        "X": 252,
+        "Y": 278,
+        "Width": 614,
+        "Height": 18
+      },
+      {
+        "Name": "ClearHistoryButton",
+        "fits": true,
+        "X": 882,
+        "Y": 253,
+        "Width": 110,
+        "Height": 43
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "history-filled-light",
+    "sha256": "E1FB0725D251562E621A349C4369DEB46184D6685BE28D416CA6AD0D9315A966",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "HistorySaveCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 175,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "HistorySummaryText",
+        "fits": true,
+        "X": 252,
+        "Y": 278,
+        "Width": 614,
+        "Height": 18
+      },
+      {
+        "Name": "ClearHistoryButton",
+        "fits": true,
+        "X": 882,
+        "Y": 253,
+        "Width": 110,
+        "Height": 43
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "models-contrast-min",
+    "sha256": "B45902E856A44F22918318051AE304C5918CB2EAC28A45F147689F19C1089673",
+    "width": 760,
+    "height": 560,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "ShowModelDownloadsButton",
+        "fits": true,
+        "X": 622,
+        "Y": 125,
+        "Width": 90,
+        "Height": 33
+      },
+      {
+        "Name": "RecognitionModelStatusText",
+        "fits": true,
+        "X": 252,
+        "Y": 145,
+        "Width": 350,
+        "Height": 18
+      },
+      {
+        "Name": "MemoryUsageText",
+        "fits": true,
+        "X": 252,
+        "Y": 227,
+        "Width": 218,
+        "Height": 32
+      },
+      {
+        "Name": "EngineMemoryText",
+        "fits": true,
+        "X": 252,
+        "Y": 265,
+        "Width": 218,
+        "Height": 18
+      },
+      {
+        "Name": "OptimizeMemoryButton",
+        "fits": true,
+        "X": 252,
+        "Y": 299,
+        "Width": 152,
+        "Height": 33
+      },
+      {
+        "Name": "ModelSizeText",
+        "fits": true,
+        "X": 503,
+        "Y": 227,
+        "Width": 209,
+        "Height": 32
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "models-dark",
+    "sha256": "9BC067F221108F77C0631A799E5A1F7EB45ED41358DB61FFFCA55356322AF8C5",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "ShowModelDownloadsButton",
+        "fits": true,
+        "X": 902,
+        "Y": 125,
+        "Width": 90,
+        "Height": 33
+      },
+      {
+        "Name": "RecognitionModelStatusText",
+        "fits": true,
+        "X": 252,
+        "Y": 145,
+        "Width": 630,
+        "Height": 18
+      },
+      {
+        "Name": "MemoryUsageText",
+        "fits": true,
+        "X": 252,
+        "Y": 227,
+        "Width": 358,
+        "Height": 32
+      },
+      {
+        "Name": "EngineMemoryText",
+        "fits": true,
+        "X": 252,
+        "Y": 265,
+        "Width": 358,
+        "Height": 18
+      },
+      {
+        "Name": "OptimizeMemoryButton",
+        "fits": true,
+        "X": 252,
+        "Y": 299,
+        "Width": 152,
+        "Height": 33
+      },
+      {
+        "Name": "ModelSizeText",
+        "fits": true,
+        "X": 643,
+        "Y": 227,
+        "Width": 349,
+        "Height": 32
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "models-light",
+    "sha256": "5D26402F8EC0193F155782273BBD5316634F12D8CB00ED4F99049E3E319740DF",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "ShowModelDownloadsButton",
+        "fits": true,
+        "X": 902,
+        "Y": 125,
+        "Width": 90,
+        "Height": 33
+      },
+      {
+        "Name": "RecognitionModelStatusText",
+        "fits": true,
+        "X": 252,
+        "Y": 145,
+        "Width": 630,
+        "Height": 18
+      },
+      {
+        "Name": "MemoryUsageText",
+        "fits": true,
+        "X": 252,
+        "Y": 227,
+        "Width": 358,
+        "Height": 32
+      },
+      {
+        "Name": "EngineMemoryText",
+        "fits": true,
+        "X": 252,
+        "Y": 265,
+        "Width": 358,
+        "Height": 18
+      },
+      {
+        "Name": "OptimizeMemoryButton",
+        "fits": true,
+        "X": 252,
+        "Y": 299,
+        "Width": 152,
+        "Height": 33
+      },
+      {
+        "Name": "ModelSizeText",
+        "fits": true,
+        "X": 643,
+        "Y": 227,
+        "Width": 349,
+        "Height": 32
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "recognition-contrast-min",
+    "sha256": "F9D76D6B89FD61991A6D0C115922E30419E1FD2E7899DCD8755E7DC6B9A1744C",
+    "width": 760,
+    "height": 560,
+    "fits": false,
+    "overflow": [
+      "CorrectionFrom",
+      "CorrectionTo",
+      "RememberCorrection",
+      "ForgetCorrection",
+      "CorrectionStatus"
+    ],
+    "controls": [
+      {
+        "Name": "RuntimeProfileText",
+        "fits": true,
+        "X": 252,
+        "Y": 145,
+        "Width": 452,
+        "Height": 18
+      },
+      {
+        "Name": "FormattingModeCombo",
+        "fits": true,
+        "X": 252,
+        "Y": 173,
+        "Width": 452,
+        "Height": 38
+      },
+      {
+        "Name": "LastTimingText",
+        "fits": true,
+        "X": 252,
+        "Y": 249,
+        "Width": 452,
+        "Height": 18
+      },
+      {
+        "Name": "ContextualTermsCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 336,
+        "Width": 452,
+        "Height": 34
+      },
+      {
+        "Name": "SpeechPunctuationCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 370,
+        "Width": 452,
+        "Height": 34
+      },
+      {
+        "Name": "StructureCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 404,
+        "Width": 452,
+        "Height": 34
+      },
+      {
+        "Name": "VoiceCommandsCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 438,
+        "Width": 452,
+        "Height": 34
+      },
+      {
+        "Name": "CorrectionFrom",
+        "fits": false,
+        "X": 252,
+        "Y": 593,
+        "Width": 220,
+        "Height": 51
+      },
+      {
+        "Name": "CorrectionTo",
+        "fits": false,
+        "X": 484,
+        "Y": 593,
+        "Width": 220,
+        "Height": 51
+      },
+      {
+        "Name": "RememberCorrection",
+        "fits": false,
+        "X": 252,
+        "Y": 656,
+        "Width": 116,
+        "Height": 37
+      },
+      {
+        "Name": "ForgetCorrection",
+        "fits": false,
+        "X": 384,
+        "Y": 656,
+        "Width": 90,
+        "Height": 37
+      },
+      {
+        "Name": "CorrectionStatus",
+        "fits": false,
+        "X": 252,
+        "Y": 701,
+        "Width": 452,
+        "Height": 18
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "recognition-dark",
+    "sha256": "3A5B984B8977E6DA9AE1B9971BF4EAA62D07484DB4826296F72B51E77E18097C",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "RuntimeProfileText",
+        "fits": true,
+        "X": 252,
+        "Y": 145,
+        "Width": 740,
+        "Height": 18
+      },
+      {
+        "Name": "FormattingModeCombo",
+        "fits": true,
+        "X": 252,
+        "Y": 173,
+        "Width": 740,
+        "Height": 38
+      },
+      {
+        "Name": "LastTimingText",
+        "fits": true,
+        "X": 252,
+        "Y": 249,
+        "Width": 740,
+        "Height": 18
+      },
+      {
+        "Name": "ContextualTermsCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 336,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "SpeechPunctuationCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 370,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "StructureCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 404,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "VoiceCommandsCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 438,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "CorrectionFrom",
+        "fits": true,
+        "X": 252,
+        "Y": 593,
+        "Width": 364,
+        "Height": 51
+      },
+      {
+        "Name": "CorrectionTo",
+        "fits": true,
+        "X": 628,
+        "Y": 593,
+        "Width": 364,
+        "Height": 51
+      },
+      {
+        "Name": "RememberCorrection",
+        "fits": true,
+        "X": 252,
+        "Y": 656,
+        "Width": 116,
+        "Height": 37
+      },
+      {
+        "Name": "ForgetCorrection",
+        "fits": true,
+        "X": 384,
+        "Y": 656,
+        "Width": 90,
+        "Height": 37
+      },
+      {
+        "Name": "CorrectionStatus",
+        "fits": true,
+        "X": 252,
+        "Y": 701,
+        "Width": 740,
+        "Height": 18
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "recognition-light",
+    "sha256": "5FFCEAFC84B20891D5C6F4A0E9668A69310C66588213992144105DBA742F452D",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "RuntimeProfileText",
+        "fits": true,
+        "X": 252,
+        "Y": 145,
+        "Width": 740,
+        "Height": 18
+      },
+      {
+        "Name": "FormattingModeCombo",
+        "fits": true,
+        "X": 252,
+        "Y": 173,
+        "Width": 740,
+        "Height": 38
+      },
+      {
+        "Name": "LastTimingText",
+        "fits": true,
+        "X": 252,
+        "Y": 249,
+        "Width": 740,
+        "Height": 18
+      },
+      {
+        "Name": "ContextualTermsCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 336,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "SpeechPunctuationCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 370,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "StructureCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 404,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "VoiceCommandsCheck",
+        "fits": true,
+        "X": 252,
+        "Y": 438,
+        "Width": 740,
+        "Height": 34
+      },
+      {
+        "Name": "CorrectionFrom",
+        "fits": true,
+        "X": 252,
+        "Y": 593,
+        "Width": 364,
+        "Height": 51
+      },
+      {
+        "Name": "CorrectionTo",
+        "fits": true,
+        "X": 628,
+        "Y": 593,
+        "Width": 364,
+        "Height": 51
+      },
+      {
+        "Name": "RememberCorrection",
+        "fits": true,
+        "X": 252,
+        "Y": 656,
+        "Width": 116,
+        "Height": 37
+      },
+      {
+        "Name": "ForgetCorrection",
+        "fits": true,
+        "X": 384,
+        "Y": 656,
+        "Width": 90,
+        "Height": 37
+      },
+      {
+        "Name": "CorrectionStatus",
+        "fits": true,
+        "X": 252,
+        "Y": 701,
+        "Width": 740,
+        "Height": 18
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "text-filled-contrast-min",
+    "sha256": "265313A3CE9974F06CE909B8467732B5E79BC7D112784370AD9EAB1BA6BEEDC8",
+    "width": 760,
+    "height": 560,
+    "fits": false,
+    "overflow": [
+      "PunctuateTextButton",
+      "CorrectTextButton"
+    ],
+    "controls": [
+      {
+        "Name": "OpenAudioButton",
+        "fits": true,
+        "X": 252,
+        "Y": 175,
+        "Width": 132,
+        "Height": 37
+      },
+      {
+        "Name": "CancelTextButton",
+        "fits": true,
+        "X": 392,
+        "Y": 175,
+        "Width": 97,
+        "Height": 37
+      },
+      {
+        "Name": "ClearTextButton",
+        "fits": true,
+        "X": 497,
+        "Y": 175,
+        "Width": 94,
+        "Height": 37
+      },
+      {
+        "Name": "TextWorkStatus",
+        "fits": true,
+        "X": 252,
+        "Y": 265,
+        "Width": 452,
+        "Height": 18
+      },
+      {
+        "Name": "CopySourceButton",
+        "fits": true,
+        "X": 349,
+        "Y": 327,
+        "Width": 101,
+        "Height": 38
+      },
+      {
+        "Name": "EditorTextBox",
+        "fits": true,
+        "X": 252,
+        "Y": 373,
+        "Width": 198,
+        "Height": 163
+      },
+      {
+        "Name": "PunctuateTextButton",
+        "fits": false,
+        "X": 252,
+        "Y": 548,
+        "Width": 102,
+        "Height": 37
+      },
+      {
+        "Name": "CorrectTextButton",
+        "fits": false,
+        "X": 252,
+        "Y": 593,
+        "Width": 164,
+        "Height": 37
+      },
+      {
+        "Name": "EditorResultBox",
+        "fits": true,
+        "X": 506,
+        "Y": 373,
+        "Width": 198,
+        "Height": 163
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "text-filled-dark",
+    "sha256": "CA6C8C81FB32DB1E27A3525B394C39CD0133A583AE7B460FFB51172BF1BF03B0",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "OpenAudioButton",
+        "fits": true,
+        "X": 252,
+        "Y": 175,
+        "Width": 132,
+        "Height": 37
+      },
+      {
+        "Name": "CancelTextButton",
+        "fits": true,
+        "X": 392,
+        "Y": 175,
+        "Width": 97,
+        "Height": 37
+      },
+      {
+        "Name": "ClearTextButton",
+        "fits": true,
+        "X": 497,
+        "Y": 175,
+        "Width": 94,
+        "Height": 37
+      },
+      {
+        "Name": "TextWorkStatus",
+        "fits": true,
+        "X": 252,
+        "Y": 220,
+        "Width": 740,
+        "Height": 18
+      },
+      {
+        "Name": "CopySourceButton",
+        "fits": true,
+        "X": 493,
+        "Y": 282,
+        "Width": 101,
+        "Height": 33
+      },
+      {
+        "Name": "EditorTextBox",
+        "fits": true,
+        "X": 252,
+        "Y": 323,
+        "Width": 342,
+        "Height": 334
+      },
+      {
+        "Name": "PunctuateTextButton",
+        "fits": true,
+        "X": 252,
+        "Y": 669,
+        "Width": 102,
+        "Height": 37
+      },
+      {
+        "Name": "CorrectTextButton",
+        "fits": true,
+        "X": 362,
+        "Y": 669,
+        "Width": 164,
+        "Height": 37
+      },
+      {
+        "Name": "EditorResultBox",
+        "fits": true,
+        "X": 650,
+        "Y": 323,
+        "Width": 342,
+        "Height": 334
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "image": "text-filled-light",
+    "sha256": "484DF8D44D56BD7C427314EA20180B4076EB69A12FDF51B2A3D2B775092F7D81",
+    "width": 1040,
+    "height": 760,
+    "fits": true,
+    "overflow": [],
+    "controls": [
+      {
+        "Name": "OpenAudioButton",
+        "fits": true,
+        "X": 252,
+        "Y": 175,
+        "Width": 132,
+        "Height": 37
+      },
+      {
+        "Name": "CancelTextButton",
+        "fits": true,
+        "X": 392,
+        "Y": 175,
+        "Width": 97,
+        "Height": 37
+      },
+      {
+        "Name": "ClearTextButton",
+        "fits": true,
+        "X": 497,
+        "Y": 175,
+        "Width": 94,
+        "Height": 37
+      },
+      {
+        "Name": "TextWorkStatus",
+        "fits": true,
+        "X": 252,
+        "Y": 220,
+        "Width": 740,
+        "Height": 18
+      },
+      {
+        "Name": "CopySourceButton",
+        "fits": true,
+        "X": 493,
+        "Y": 282,
+        "Width": 101,
+        "Height": 33
+      },
+      {
+        "Name": "EditorTextBox",
+        "fits": true,
+        "X": 252,
+        "Y": 323,
+        "Width": 342,
+        "Height": 334
+      },
+      {
+        "Name": "PunctuateTextButton",
+        "fits": true,
+        "X": 252,
+        "Y": 669,
+        "Width": 102,
+        "Height": 37
+      },
+      {
+        "Name": "CorrectTextButton",
+        "fits": true,
+        "X": 362,
+        "Y": 669,
+        "Width": 164,
+        "Height": 37
+      },
+      {
+        "Name": "EditorResultBox",
+        "fits": true,
+        "X": 650,
+        "Y": 323,
+        "Width": 342,
+        "Height": 334
+      }
+    ]
+  }
+]

@@ -41,8 +41,10 @@ internal sealed class GigaAmV4Inference : IDisposable
         string rawVocabularyPath,
         string formattedVocabularyPath,
         int threads,
-        Action? prepareText = null)
+        Action? prepareText = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         _rawVocabulary = LoadVocabulary(rawVocabularyPath);
         _formattedVocabulary = LoadVocabulary(formattedVocabularyPath);
 
@@ -53,12 +55,6 @@ internal sealed class GigaAmV4Inference : IDisposable
         // На профиле с шестью потоками энкодера четыре потока декодера
         // компенсируют стоимость повторного планирования. Графы идут последовательно.
         var decoderThreads = GigaAmV4Models.GetDecoderThreads(threads);
-        using var encoderOptions = CreateSessionOptions(threads, allowShortSpin: threads > 1);
-        // Длина каждой фразы своя. Не сохраняем в сессии энкодера отдельный
-        // план размещения промежуточных тензоров для каждого размера входа.
-        encoderOptions.EnableMemoryPattern = false;
-        using var decoderOptions = CreateSessionOptions(decoderThreads, allowShortSpin: decoderThreads > 1);
-        using var frontendOptions = CreateSessionOptions(1, allowShortSpin: false);
 
         InferenceSession? frontend = null;
         InferenceSession? encoder = null;
@@ -74,18 +70,21 @@ internal sealed class GigaAmV4Inference : IDisposable
                 InferenceSession? localDecoder = null;
                 try
                 {
-                    localFrontend = new InferenceSession(frontendPath, frontendOptions);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    localFrontend = CreateSession(frontendPath, 1);
                     CheckPort(localFrontend.InputMetadata, FrontendInputs[0], typeof(float), -1, -1);
                     CheckPort(localFrontend.InputMetadata, FrontendInputs[1], typeof(long), -1);
                     CheckPort(localFrontend.OutputMetadata, FrontendOutputs[0], typeof(float), -1, MelBands, -1);
                     CheckPort(localFrontend.OutputMetadata, FrontendOutputs[1], typeof(long), -1);
 
-                    localDecoder = new InferenceSession(decoderPath, decoderOptions);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    localDecoder = CreateSession(decoderPath, decoderThreads);
                     CheckPort(localDecoder.InputMetadata, DecoderInputs[0], typeof(float), HeadCount, -1, -1, HeadWidth);
                     CheckPort(localDecoder.InputMetadata, DecoderInputs[1], typeof(long), -1);
                     // При экспорте ось двух голов Loop получила динамическую размерность.
                     CheckPort(localDecoder.OutputMetadata, DecoderOutputs[0], typeof(long), -1, -1, -1);
 
+                    cancellationToken.ThrowIfCancellationRequested();
                     // Share the existing startup task while the much larger encoder is loading.
                     try { prepareText?.Invoke(); }
                     catch (Exception error) when (error is not (OutOfMemoryException or OperationCanceledException))
@@ -101,15 +100,18 @@ internal sealed class GigaAmV4Inference : IDisposable
                     localFrontend?.Dispose();
                     throw;
                 }
-            });
+            }, cancellationToken);
 
-            encoder = new InferenceSession(encoderPath, encoderOptions);
+            cancellationToken.ThrowIfCancellationRequested();
+            // Для каждой длины входа энкодер иначе сохраняет отдельный план размещения тензоров.
+            encoder = CreateSession(encoderPath, threads, enableMemoryPattern: false);
             CheckPort(encoder.InputMetadata, EncoderInputs[0], typeof(float), -1, MelBands, -1);
             CheckPort(encoder.InputMetadata, EncoderInputs[1], typeof(long), -1);
             CheckPort(encoder.OutputMetadata, EncoderOutputs[0], typeof(float), HeadCount, -1, -1, HeadWidth);
             CheckPort(encoder.OutputMetadata, EncoderOutputs[1], typeof(long), -1);
 
             (frontend, decoder) = auxTask.GetAwaiter().GetResult();
+            cancellationToken.ThrowIfCancellationRequested();
 
             _frontend = frontend;
             _encoder = encoder;
@@ -118,7 +120,7 @@ internal sealed class GigaAmV4Inference : IDisposable
         catch
         {
             // Гарантируем, что фоновая задача завершена и все созданные ею сессии освобождены
-            // до выхода из блока using SessionOptions.
+            // до выхода из конструктора.
             if (auxTask is not null)
             {
                 try
@@ -136,16 +138,17 @@ internal sealed class GigaAmV4Inference : IDisposable
         }
     }
 
-    private static SessionOptions CreateSessionOptions(int intraOpThreads, bool allowShortSpin)
+    private static InferenceSession CreateSession(string path, int intraOpThreads, bool enableMemoryPattern = true)
     {
-        var options = new SessionOptions
-        {
-            IntraOpNumThreads = Math.Max(1, intraOpThreads),
-            InterOpNumThreads = 1,
-            ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
-            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
-        };
-        if (allowShortSpin)
+        // Сессия копирует настройки при создании. Освобождаем их сразу,
+        // в том числе при ошибке установки параметров или загрузки графа.
+        using var options = new SessionOptions();
+        options.IntraOpNumThreads = Math.Max(1, intraOpThreads);
+        options.InterOpNumThreads = 1;
+        options.ExecutionMode = ExecutionMode.ORT_SEQUENTIAL;
+        options.GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL;
+        options.EnableMemoryPattern = enableMemoryPattern;
+        if (intraOpThreads > 1)
         {
             options.AddSessionConfigEntry("session.intra_op.allow_spinning", "1");
             // 150 мкс держит барьеры Zapformer горячими без пробуждений ОС и усыпляет потоки сразу после фразы (0% idle CPU).
@@ -157,7 +160,7 @@ internal sealed class GigaAmV4Inference : IDisposable
         }
         options.AddSessionConfigEntry("session.use_env_allocators", "1");
         options.AddSessionConfigEntry("session.set_denormal_as_zero", "1");
-        return options;
+        return new InferenceSession(path, options);
     }
 
     // На длинных фрагментах (>= 5 с) возвращаем свободные блоки препроцессора
@@ -196,29 +199,7 @@ internal sealed class GigaAmV4Inference : IDisposable
             }, (runOptions, compactOptions))
             : default;
 
-        // Входной граф только читает PCM. OrtValue удерживает исходный срез до конца Run.
-        using var waveform = OrtValue.CreateTensorValueFromMemory(
-            OrtMemoryInfo.DefaultInstance, MemoryMarshal.AsMemory(samples), [1, samples.Length]);
-        using var sampleCount = OrtValue.CreateTensorValueFromMemory(new long[] { samples.Length }, [1]);
-
-        // OrtValue передаёт результаты между графами без копирования тензоров в управляемую память.
-        // При отмене runOptions.Terminate = true заставляет ONNX Runtime бросить OnnxRuntimeException —
-        // переводим его в OperationCanceledException, чтобы отмена не выглядела как ошибка распознавания.
-        using var features = RunCancellable(
-            _frontend, acousticOptions, FrontendInputs, [waveform, sampleCount], FrontendOutputs, cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var featureShape = features.First().GetTensorTypeAndShape().Shape;
-        var featureLength = features.Last().GetTensorDataAsSpan<long>();
-        var expectedFrames = (samples.Length - WindowSamples) / HopSamples + 1;
-        if (featureShape[0] != 1 || featureShape[2] != expectedFrames
-            || featureLength.Length != 1 || featureLength[0] != expectedFrames)
-        {
-            throw new InvalidDataException("Несовместимый результат препроцессора GigaAM v4.");
-        }
-
-        using var encoded = RunCancellable(
-            _encoder, acousticOptions, EncoderInputs, features, EncoderOutputs, cancellationToken);
+        using var encoded = Encode(samples, acousticOptions, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
         using var decoded = RunCancellable(
@@ -248,6 +229,36 @@ internal sealed class GigaAmV4Inference : IDisposable
             }
         }
         return (raw, formatted);
+    }
+
+    private IDisposableReadOnlyCollection<OrtValue> Encode(
+        ReadOnlyMemory<float> samples, RunOptions options, CancellationToken cancellationToken)
+    {
+        // Закрепляем PCM только на время препроцессора. Признаки передаём
+        // энкодеру без копирования и освобождаем до запуска декодера.
+        IDisposableReadOnlyCollection<OrtValue> features;
+        using (var waveform = OrtValue.CreateTensorValueFromMemory(
+                   OrtMemoryInfo.DefaultInstance, MemoryMarshal.AsMemory(samples), [1, samples.Length]))
+        using (var sampleCount = OrtValue.CreateTensorValueFromMemory(new long[] { samples.Length }, [1]))
+        {
+            features = RunCancellable(
+                _frontend, options, FrontendInputs, [waveform, sampleCount], FrontendOutputs, cancellationToken);
+        }
+
+        using (features)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var featureShape = features.First().GetTensorTypeAndShape().Shape;
+            var featureLength = features.Last().GetTensorDataAsSpan<long>();
+            var expectedFrames = (samples.Length - WindowSamples) / HopSamples + 1;
+            if (featureShape[0] != 1 || featureShape[2] != expectedFrames
+                || featureLength.Length != 1 || featureLength[0] != expectedFrames)
+            {
+                throw new InvalidDataException("Несовместимый результат препроцессора GigaAM v4.");
+            }
+
+            return RunCancellable(_encoder, options, EncoderInputs, features, EncoderOutputs, cancellationToken);
+        }
     }
 
     private const int OuterSilencePadSamples = 2_560; // 160 мс при 16 кГц

@@ -1,0 +1,1208 @@
+[
+  {
+    "variant": "base",
+    "run": 0,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 1036.209,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 46.3725,
+          "reportedMs": 41.8501,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 35.8122,
+          "reportedMs": 35.3974,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 35.5354,
+          "reportedMs": 35.0857,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 34.2235,
+          "reportedMs": 33.7344,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "base",
+    "run": 1,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 1053.5116,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 42.2584,
+          "reportedMs": 37.6257,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 35.4308,
+          "reportedMs": 35.0141,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 33.1564,
+          "reportedMs": 32.8136,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 34.6502,
+          "reportedMs": 34.23,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "base",
+    "run": 2,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 965.6212,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 37.1068,
+          "reportedMs": 32.558,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 30.4659,
+          "reportedMs": 30.0408,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 27.7859,
+          "reportedMs": 27.4281,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 37.8207,
+          "reportedMs": 37.4436,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "base",
+    "run": 3,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 909.3086,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 34.1627,
+          "reportedMs": 29.6324,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 27.0641,
+          "reportedMs": 26.6455,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 25.7076,
+          "reportedMs": 25.3698,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 26.3754,
+          "reportedMs": 26.0579,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "base",
+    "run": 4,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 900.521,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 35.0382,
+          "reportedMs": 30.8035,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 28.8718,
+          "reportedMs": 28.4543,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 36.479,
+          "reportedMs": 36.0133,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 28.0346,
+          "reportedMs": 27.5354,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "base",
+    "run": 5,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 968.9852,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 43.7747,
+          "reportedMs": 39.5308,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 30.7646,
+          "reportedMs": 30.3451,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 26.2951,
+          "reportedMs": 25.9467,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 25.5742,
+          "reportedMs": 25.2395,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "base",
+    "run": 6,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 1084.4017,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 46.7135,
+          "reportedMs": 41.3639,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 37.7589,
+          "reportedMs": 37.3422,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 32.5033,
+          "reportedMs": 32.1392,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 28.6466,
+          "reportedMs": 28.273,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "base",
+    "run": 7,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 918.9505,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 38.1511,
+          "reportedMs": 33.2156,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 26.7651,
+          "reportedMs": 26.2254,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 27.9606,
+          "reportedMs": 27.6271,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 30.1641,
+          "reportedMs": 29.8441,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "base",
+    "run": 8,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 941.8857,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 40.0554,
+          "reportedMs": 35.7443,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 32.3326,
+          "reportedMs": 31.8179,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 30.995,
+          "reportedMs": 30.5871,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 36.8413,
+          "reportedMs": 36.4498,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "new",
+    "run": 0,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 1008.1965,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 44.2482,
+          "reportedMs": 39.3863,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 35.8428,
+          "reportedMs": 35.427,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 34.2891,
+          "reportedMs": 33.931,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 33.3185,
+          "reportedMs": 32.9479,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "new",
+    "run": 1,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 973.336,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 44.8219,
+          "reportedMs": 40.2647,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 33.5934,
+          "reportedMs": 33.1915,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 35.6289,
+          "reportedMs": 35.2683,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 35.7746,
+          "reportedMs": 35.3879,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "new",
+    "run": 2,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 899.7674,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 34.9459,
+          "reportedMs": 30.7135,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 26.4986,
+          "reportedMs": 25.8751,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 26.4893,
+          "reportedMs": 26.1529,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 27.2979,
+          "reportedMs": 26.9852,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "new",
+    "run": 3,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 925.4806,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 49.1987,
+          "reportedMs": 44.6797,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 34.0641,
+          "reportedMs": 33.644,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 27.8229,
+          "reportedMs": 27.3846,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 28.4648,
+          "reportedMs": 28.0444,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "new",
+    "run": 4,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 918.7068,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 34.4793,
+          "reportedMs": 30.3823,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 29.5377,
+          "reportedMs": 29.0711,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 29.8649,
+          "reportedMs": 29.5001,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 25.6109,
+          "reportedMs": 25.2529,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "new",
+    "run": 5,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 896.5009,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 43.4108,
+          "reportedMs": 39.2798,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 33.0439,
+          "reportedMs": 32.6594,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 28.455,
+          "reportedMs": 27.9541,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 25.6685,
+          "reportedMs": 25.1782,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "new",
+    "run": 6,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 936.751,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 41.3837,
+          "reportedMs": 36.9348,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 29.7106,
+          "reportedMs": 29.2711,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 35.1939,
+          "reportedMs": 34.7431,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 38.7519,
+          "reportedMs": 38.2932,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "new",
+    "run": 7,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 912.3778,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 41.8089,
+          "reportedMs": 37.5703,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 28.0713,
+          "reportedMs": 27.693,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 26.6187,
+          "reportedMs": 26.2945,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 25.9134,
+          "reportedMs": 25.6008,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  },
+  {
+    "variant": "new",
+    "run": 8,
+    "check": {
+      "passed": true,
+      "scorePostProcessing": false,
+      "vocabularyVersion": "11",
+      "profile": "Русский и английский · GigaAM v4 · офлайн",
+      "warmupMs": 904.974,
+      "audioSeconds": 4.34375,
+      "runs": [
+        {
+          "index": 0,
+          "elapsedMs": 34.4861,
+          "reportedMs": 29.9456,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 1,
+          "elapsedMs": 26.3219,
+          "reportedMs": 25.9117,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 2,
+          "elapsedMs": 27.12,
+          "reportedMs": 26.7609,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        },
+        {
+          "index": 3,
+          "elapsedMs": 27.0327,
+          "reportedMs": 26.5998,
+          "ReferenceWords": 7,
+          "WordErrors": 0,
+          "WordErrorRate": 0,
+          "Length": 44,
+          "processedWordErrors": 0,
+          "processedWordErrorRate": 0,
+          "expectedEntityCount": 0,
+          "matchedEntityCount": 0
+        }
+      ],
+      "note": "Explicit audio/reference fixture only. No claim about private speech or end-to-end delivery. No transcript persisted."
+    }
+  }
+]

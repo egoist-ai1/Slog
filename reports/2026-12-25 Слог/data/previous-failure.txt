@@ -1,0 +1,5 @@
+[xUnit.net 00:00:08.72]     Egoist.Voice.Tests.BuiltInVocabularyTests.Canonical_latin_casing_is_repaired_without_translation(input: "playstation", expected: "PlayStation") [FAIL]
+  Не пройден Egoist.Voice.Tests.BuiltInVocabularyTests.Canonical_latin_casing_is_repaired_without_translation(input: "playstation", expected: "PlayStation") [1 s]
+Expected: "PlayStation"
+Actual:   "playstation"
+Не пройден!: не пройдено     1, пройдено  2049, пропущено     0, всего  2050, длительность 27 s. - Egoist.Voice.Tests.dll (net8.0)

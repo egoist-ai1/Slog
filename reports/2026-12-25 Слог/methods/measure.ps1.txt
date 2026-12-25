@@ -1,0 +1,48 @@
+param($name,$dir,[int]$runs=5,[int]$iters=30,[string]$task="all")
+Set-Location -LiteralPath '<PROJECT>'
+$py="$env:LOCALAPPDATA\Programs\EgoistPython\Scripts\python.exe";$prev="$env:TEMP\slog-release-383";$qa="$env:TEMP\slog-chatgpt-383";$w="$env:TEMP\slog-rework-1225";$stable=Join-Path (Get-Location).Path 'artifacts\slog-383';$a=Join-Path (Get-Location).Path 'artifacts\rework-1225';$stage="$stable\release\stage";$install="$env:LOCALAPPDATA\Programs\Egoist Voice Compact";$rep=Join-Path (Get-Location).Path 'reports\2026-12-25 Слог';$root=(Get-Location).Path;
+$ErrorActionPreference='Stop'
+
+$exe=Join-Path $dir 'Egoist.Voice.exe'
+$dst="$w\$name"
+if(!(Test-Path -LiteralPath $dst)){New-Item -ItemType Directory -Path $dst|Out-Null}
+$env:EGOIST_VOICE_MODELS_ROOT="$stage\Models"
+$sample="$prev\clean-release\input\synthetic-russian.wav"
+$reference="$prev\clean-release\input\synthetic-reference.txt"
+function Invoke-VoiceSample([string]$id,[string[]]$paramsIn,[string]$file){
+    $env:EGOIST_VOICE_DATA_ROOT="$dst\profile-$id";$env:EGOISTVOICE_LOG_DIRECTORY="$dst\logs-$id"
+    $pi=[Diagnostics.ProcessStartInfo]::new($exe);$pi.WorkingDirectory=$dir;$pi.UseShellExecute=$false;$pi.CreateNoWindow=$true;$pi.WindowStyle='Hidden'
+    foreach($v in $paramsIn){$pi.ArgumentList.Add($v)}
+    $timer=[Diagnostics.Stopwatch]::StartNew();$proc=[Diagnostics.Process]::Start($pi)
+    $peak=0;$priv=0;$handles=0;$firstFile=0
+    try{
+      do{
+        if(!$firstFile -and [IO.File]::Exists($file)){$firstFile=$timer.Elapsed.TotalMilliseconds}
+        try{$proc.Refresh();$peak=[Math]::Max([long]$peak,[long]$proc.PeakWorkingSet64);$priv=[Math]::Max([long]$priv,[long]$proc.PrivateMemorySize64);$handles=[Math]::Max($handles,$proc.HandleCount)}catch{}
+        if($timer.Elapsed.TotalSeconds -gt 95){$proc.Kill();throw "Timeout $id"}
+      }while(!$proc.WaitForExit(15))
+      $ms=$timer.Elapsed.TotalMilliseconds
+      if($proc.ExitCode -ne 0 -or !(Test-Path -LiteralPath $file)){throw "$id failed $($proc.ExitCode)"}
+      [pscustomobject]@{id=$id;wallMs=[Math]::Round($ms,2);fileMs=[Math]::Round($(if($firstFile){$firstFile}else{$ms}),2);peakWS=$peak;peakPrivate=$priv;handles=$handles}
+    }finally{$proc.Dispose()}
+}
+if($task -in 'all','perf'){
+    $rows=foreach($i in 0..$runs){
+      $f="$dst\check$i.json";$z=Invoke-VoiceSample "check$i" @('--local-asr-check',$sample,$reference,$f) $f;$m=Get-Content -LiteralPath $f -Raw|ConvertFrom-Json
+      if(!$m.passed){throw 'ASR control'}
+      $stress="$dst\stress$i.txt";$s=Invoke-VoiceSample "stress$i" @('--stress-benchmark',$sample,$stress,[string]$iters) $stress
+      $v=@{};foreach($l in Get-Content -LiteralPath $stress){if($l -match '^([A-Za-z0-9]+)=(.*)'){$v[$matches[1]]=$matches[2].Replace(',','.')}}
+      if((Get-Content -LiteralPath $stress -First 1) -ne 'PASS'){throw 'Unstable result'}
+      $screen="$dst\start$i.png";$y=Invoke-VoiceSample "start$i" @('--render-settings-preview',$screen,'general-dark') $screen
+      [pscustomobject]@{run=$i;warmupMs=$m.warmupMs;errors=($m.runs.WordErrors|Measure-Object -Sum).Sum;test=$z;stress=$s;result=$v;window=$y}
+    }
+    $rows|ConvertTo-Json -Depth 6 |Set-Content -LiteralPath "$dst\bench.json"
+    $rows |ForEach-Object {"$($_.run) warm=$([int]$_.warmupMs) p50=$($_.result.p50Ms) p95=$($_.result.p95Ms) peak=$([int]($_.stress.peakWS/1MB)) ui=$([int]$_.window.fileMs)"}
+}
+if($task -in 'all','screens','quick'){
+  $modes=@('general','feedback','recognition','models','text-filled','appearance','history-filled')
+  $themes=if($task -eq 'quick'){@('dark')}else{@('dark','light','contrast-min')}
+  $shots=foreach($theme in $themes){foreach($page in $modes){$mode="$page-$theme";$file="$dst\$mode.png"; Invoke-VoiceSample $mode @('--render-settings-preview',$file,$mode) $file}}
+  $shots|ConvertTo-Json|Set-Content -LiteralPath "$dst\shots.json"
+  "screenshots=$($shots.Count)"
+}

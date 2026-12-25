@@ -1,0 +1,8 @@
+  Пропущен Egoist.Voice.Tests.ModelManagerTests.Restarts_download_when_server_returns_mismatched_content_range [1 ms]
+  Пропущен Egoist.Voice.Tests.ModelManagerTests.Removes_unsupported_legacy_model_directories [1 ms]
+  Пропущен Egoist.Voice.Tests.ModelManagerTests.Preserves_all_components_of_current_model_set_and_removes_superseded_versions [1 ms]
+  Пропущен Egoist.Voice.Tests.ModelManagerTests.Rejects_bad_checksum_and_removes_corrupt_partial [1 ms]
+  Пропущен Egoist.Voice.Tests.ModelManagerTests.Downloads_verifies_and_reports_model [1 ms]
+  Пропущен Egoist.Voice.Tests.ModelManagerTests.Resumes_partial_download_with_http_range [1 ms]
+  Пропущен Egoist.Voice.Tests.ModelManagerTests.Retries_transient_download_failures_and_keeps_partial_file [1 ms]
+Пройден!   : не пройдено     0, пройдено  2048, пропущено     7, всего  2055, длительность 24 s. - Egoist.Voice.Tests.dll (net8.0)

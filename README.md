@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/banner.png" alt="Слог — локальная диктовка на русском для Windows" width="100%">
   <p>
-    <a href="https://github.com/egoist-ai1/Slog/releases/download/v3.8.3/Slog-Setup-3.8.3-win-x64.exe"><strong>Скачать Слог 3.8.3 для Windows x64</strong></a> ·
+    <a href="https://github.com/egoist-ai1/Slog/releases/download/v3.8.4/Slog-Setup-3.8.4-win-x64.exe"><strong>Скачать Слог 3.8.4 для Windows x64</strong></a> ·
     <a href="CHANGELOG.md">История изменений</a> ·
     <a href="docs/DESIGN.md">Дизайн-система</a> ·
     Windows 10/11 x64 · <a href="LICENSE">MIT</a>
@@ -25,11 +25,11 @@
 - **Автозапуск и микрофон**: «Запускать вместе с Windows» включается в настройках. Если звуковая служба при загрузке Windows ещё не готова, Слог ждёт и подключается сам; микрофон тоже подключается, когда появляется устройство.
 - **Словарь** названий и терминов с защитой от ложных замен, голосовые команды («запятая», «новая строка»), нормализация чисел.
 
-## Что изменилось в 3.8.3
+## Что изменилось в 3.8.4
 
-После отпускания боковой кнопки Слог быстрее завершает диктовку. Если во время проверки Windows на мгновение показывает контейнер вместо редактора, Слог ещё раз сверяет исходное поле. Второй раз нажимать кнопку для этого не нужно.
+Слог различает завершение исходного клика и новый выбор поля. При быстром старте диктовки он сверяет редактор под курсором с полем ввода. После краткого сброса фокуса он проверяет исходное поле ещё раз. Если вы перешли в другое окно или поле, Слог не возвращает фокус принудительно.
 
-При задержках звукового драйвера Слог точнее определяет конец фразы. Защита от вставки в другое поле и в парольные формы сохранена.
+Обновлены настройки, обработка пауз и форматирование. Словарь готовит правила для отдельных слов по мере необходимости. Распознавание по-прежнему работает локально.
 
 ### Термины и личные исправления
 
@@ -43,11 +43,11 @@
 
 ## Установка
 
-1. Скачайте [Slog-Setup-3.8.3-win-x64.exe](https://github.com/egoist-ai1/Slog/releases/download/v3.8.3/Slog-Setup-3.8.3-win-x64.exe). Приложение, .NET и модели уже внутри.
+1. Скачайте [Slog-Setup-3.8.4-win-x64.exe](https://github.com/egoist-ai1/Slog/releases/download/v3.8.4/Slog-Setup-3.8.4-win-x64.exe). Приложение, .NET и модели уже внутри.
 2. Запустите установщик. Он не требует прав администратора и обновляет предыдущую установку, сохраняя настройки.
 3. Поставьте курсор в поле ввода, удерживайте **Mouse 5** (или **Ctrl + Alt + Space**), говорите, отпустите.
 
-Установщик не подписан сертификатом, поэтому Windows SmartScreen может показать предупреждение. Контрольная сумма SHA-256 указана на [странице релиза](https://github.com/egoist-ai1/Slog/releases/tag/v3.8.3).
+Установщик не подписан сертификатом, поэтому Windows SmartScreen может показать предупреждение. Контрольная сумма SHA-256 указана на [странице релиза](https://github.com/egoist-ai1/Slog/releases/tag/v3.8.4).
 
 ## Требования
 
@@ -95,11 +95,11 @@ dotnet build .\Egoist.Voice.sln -c Release
 dotnet test  .\Egoist.Voice.sln -c Release
 # Подготовить файлы для Inno Setup и собрать один установщик
 dotnet tool restore
-pwsh .\scripts\Build-CompactPortable.ps1 -OutputDirectory .\artifacts\slog-3.8.3\stage
-pwsh .\scripts\Build-CompactInstaller.ps1 -StagingDirectory .\artifacts\slog-3.8.3\stage -Build
+pwsh .\scripts\Build-CompactPortable.ps1 -OutputDirectory .\artifacts\slog-3.8.4\stage
+pwsh .\scripts\Build-CompactInstaller.ps1 -StagingDirectory .\artifacts\slog-3.8.4\stage -Build
 ```
 
-Для сборки нужны пять файлов GigaAM v4 (255 762 990 байт) в `artifacts/models/Speech/` или в каталоге через `-InstalledModelsRoot`. Точные пути и хеши определяет `Core/GigaAmV4Models.cs`. Путь к промежуточному каталогу `stage` должен быть новым. Для установки нужен только файл `Slog-Setup-3.8.3-win-x64.exe`.
+Для сборки нужны пять файлов GigaAM v4 (255 762 990 байт) в `artifacts/models/Speech/` или в каталоге через `-InstalledModelsRoot`. Точные пути и хеши определяет `Core/GigaAmV4Models.cs`. Путь к промежуточному каталогу `stage` должен быть новым. Для установки нужен только файл `Slog-Setup-3.8.4-win-x64.exe`.
 
 Сравнение конфигураций распознавания на своих записях: `Egoist.Voice.exe --asr-eval <папка корпуса> <out.json>` и `scripts/eval-asr.py`.
 

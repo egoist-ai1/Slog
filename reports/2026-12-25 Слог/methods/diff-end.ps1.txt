@@ -1,0 +1,43 @@
+Set-Location -LiteralPath '<PROJECT>'
+$py="$env:LOCALAPPDATA\Programs\EgoistPython\Scripts\python.exe";$prev="$env:TEMP\slog-release-383";$qa="$env:TEMP\slog-chatgpt-383";$w="$env:TEMP\slog-rework-1225";$stable=Join-Path (Get-Location).Path 'artifacts\slog-383';$a=Join-Path (Get-Location).Path 'artifacts\rework-1225';$stage="$stable\release\stage";$install="$env:LOCALAPPDATA\Programs\Egoist Voice Compact";$rep=Join-Path (Get-Location).Path 'reports\2026-12-25 Слог';$root=(Get-Location).Path;
+$ErrorActionPreference='Stop'
+
+$ErrorActionPreference = 'Stop'
+$source = @'
+using System;
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Text;
+public static class Comparison {
+    static Func<string,bool,string> Load(string path) {
+        var ctx = new AssemblyLoadContext(path, true);
+        var type = ctx.LoadFromAssemblyPath(path).GetType("Egoist.Voice.Core.DictationLayout");
+        var method = type.GetMethod("Apply", BindingFlags.NonPublic | BindingFlags.Static);
+        return (Func<string,bool,string>)method.CreateDelegate(typeof(Func<string,bool,string>));
+    }
+    public static string Check(string baseline, string final) {
+        var old = Load(baseline);
+        var next = Load(final);
+        var random = new Random(3803);
+        string[] fragments = { "Сохрани файл", "проверь копию", "Открой папку", "Пров… проверь почту", "после этого удали запись", "не отправляй фото", "Я хотел… я хотел", "Что касается дел", "Отдельно отмечу", "Отдельно скажу", "Отдельно добавлю", "Подводя итог", "В заключение", "Во-первых, файл", "Во-вторых, копия", "Я думаю, что", "и", "в", new string('а', 99), "донесение", "единица", "сочетание", "все решения", "имя.файла", "данные — —", "ключ\tзначение", "файл\\путь", "…", "●", "тест", "Я хо... я хотел", "abc", "𝔄", "ё", "Ѣ", "2", "закрой документ" };
+        string[] separators = { ". ", ".   ", ", ", ",   ", "?", "! ", "!", ".", ",", "  ", "\n", "\r\n", "!", " ", "  .  ", "?? ", " ; ", "  .   ", ":\u00a0", " ..." };
+        for (int i = 0; i < 20000; i++) {
+            var s = new StringBuilder();
+            int count = random.Next(1, 35);
+            for (int j = 0; j < count; j++) {
+                if (j > 0) s.Append(separators[random.Next(separators.Length)]);
+                s.Append(fragments[random.Next(fragments.Length)]);
+            }
+            var text = s.ToString();
+            foreach (var clean in new[] { true, false }) {
+                var expected = old(text, clean);
+                var actual = next(text, clean);
+                if (expected != actual) throw new Exception("Mismatch iteration " + i + " " + clean + ": " + text + "\n" + expected + "\n" + actual);
+            }
+        }
+        return "40,000 identical formatter results";
+    }
+}
+'@
+Add-Type -TypeDefinition $source -ReferencedAssemblies @('System.Runtime.Loader','System.Runtime','System.Text.Encoding','System.Private.CoreLib')
+[Comparison]::Check("$stage\Egoist.Voice.dll","$a\accepted\Egoist.Voice.dll")

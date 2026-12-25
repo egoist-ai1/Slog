@@ -36,6 +36,7 @@ public sealed class MousePushToTalkService : IDisposable
     private const int WhMouseLl = 14;
     private const int WmMouseMove = 0x0200;
     private const int WmLeftButtonDown = 0x0201;
+    private const int WmLeftButtonUp = 0x0202;
     private const int WmRightButtonDown = 0x0204;
     private const int WmMouseWheel = 0x020A;
     private const int WmMouseHWheel = 0x020E;
@@ -64,6 +65,7 @@ public sealed class MousePushToTalkService : IDisposable
     private LowLevelMouseProc? _callback;
     private ForegroundApplicationMonitor? _foreground;
     private FieldFocusWatch? _pressWatch;
+    private uint? _stationaryClick;
     private FieldFocusWatch? _releasedPointer;
     private long _pointerUntil;
     // Предыдущее окно сторожа шло при игре на переднем плане (захват границы окна).
@@ -485,11 +487,23 @@ public sealed class MousePushToTalkService : IDisposable
             message is not (WmMiddleButtonDown or WmMiddleButtonUp or WmXButtonDown or WmXButtonUp))
         {
             Volatile.Write(ref _lastHookTick, Environment.TickCount64);
+            if (code >= 0 && !_disposed && data != 0)
+            {
+                if (message == WmLeftButtonDown)
+                    _stationaryClick = unchecked((uint)Marshal.ReadInt32(data, MouseTimeOffset));
+                else if (message is WmMouseMove or WmRightButtonDown or WmMouseWheel or WmMouseHWheel)
+                    _stationaryClick = null;
+            }
             if (code >= 0 && !_disposed && (_pressWatch ?? _releasedPointer) is { } watch)
             {
                 if (_pressWatch is null && (watch.PointerFinished || _lastHookTick >= _pointerUntil))
                     _releasedPointer = null;
                 else if (message is WmLeftButtonDown or WmRightButtonDown) watch.NoteAction();
+                else if (message == WmLeftButtonUp && data != 0)
+                {
+                    var up = Marshal.PtrToStructure<MsllHookStruct>(data);
+                    watch.NoteLeftRelease(up.Point.X, up.Point.Y, up.Time);
+                }
                 else if (message is WmMouseMove or WmMouseWheel or WmMouseHWheel && data != 0)
                     watch.NoteMovement(unchecked((uint)Marshal.ReadInt32(data, MouseTimeOffset)));
             }
@@ -552,7 +566,7 @@ public sealed class MousePushToTalkService : IDisposable
                     var injected = (input.Flags & LlmhfInjected) != 0;
                     if (down)
                     {
-                        if (_heldButtons.Any || HandleDown(timestamp, injected, input.Time))
+                        if (_heldButtons.Any || HandleDown(timestamp, injected, input.Time, input.Point))
                         {
                             _pressWatch?.NoteTrigger(input.Time);
                             _heldButtons.Press(button);
@@ -587,7 +601,7 @@ public sealed class MousePushToTalkService : IDisposable
         return CallNextHookEx(_hook, code, message, data);
     }
 
-    private bool HandleDown(long timestamp, bool injected, uint tick)
+    private bool HandleDown(long timestamp, bool injected, uint tick, Point point)
     {
         // Созревшее, но не подтверждённое таймером отпускание фиксируем до разбора нового нажатия.
         if (_debounce.TryCommitRelease(timestamp, out var committed))
@@ -615,7 +629,11 @@ public sealed class MousePushToTalkService : IDisposable
                 // постановки в очередь WPF и снимается здесь же на потоке Win32.
                 uint child = 0;
                 if (target.Focus != 0) GameForegroundPolicy.GetWindowThreadProcessId(target.Focus, out child);
-                _pressWatch = new FieldFocusWatch(target.Process, target.Window, childProcess: child, nativeMessageLoop: true);
+                PressClick? click = _stationaryClick is { } down && unchecked(tick - down) <= 200
+                    ? new PressClick(point.X, point.Y, down, tick) : null;
+                _stationaryClick = null;
+                _pressWatch = new FieldFocusWatch(target.Process, target.Window, childProcess: child,
+                    nativeMessageLoop: true, click: click);
                 _pressWatch.NoteTrigger(tick);
                 // Отпускание само заменяет метку последнего ввода.
                 // Проверка меток не требует опроса UIA.

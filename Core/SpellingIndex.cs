@@ -44,9 +44,11 @@ internal sealed class SpellingIndex
         if (checkKey && text.Length > 8192)
         {
             if (checkInlineCode || !text.Contains('\n')) return text;
-            return string.Join('\n', text.Split('\n').Select(line => Apply(line, allow)));
+            return ApplyLines(text, allow);
         }
         StringBuilder? result = null;
+        var firstStart = -1;
+        Entry firstEntry = default;
         var copied = 0;
         var codeDelimiterLength = 0;
         for (var i = 0; i <= text.Length - _prefix; i++)
@@ -76,23 +78,52 @@ internal sealed class SpellingIndex
                     (allow != null && !allow(text, i, entry))) continue;
                 if (!rest[..length].SequenceEqual(entry.Written))
                 {
-                    result ??= new StringBuilder(text.Length + 16);
-                    result.Append(text, copied, i - copied);
-                    if (entry.MatchCase && char.IsUpper(rest[0]))
+                    if (firstStart < 0)
                     {
-                        if (rest[..length].IndexOfAnyInRange('а', 'я') < 0 && !rest[..length].Contains('ё'))
-                            result.Append(entry.Written.ToUpperInvariant());
-                        else
-                            result.Append(char.ToUpperInvariant(entry.Written[0])).Append(entry.Written.AsSpan(1));
+                        firstStart = i;
+                        firstEntry = entry;
                     }
                     else
-                        result.Append(entry.Written);
+                    {
+                        if (result is null)
+                        {
+                            result = new StringBuilder(text.Length + 16).Append(text.AsSpan(0, firstStart));
+                            AppendReplacement(result, text.AsSpan(firstStart), firstEntry);
+                        }
+                        result.Append(text, copied, i - copied);
+                        AppendReplacement(result, rest, entry);
+                    }
                     copied = i + length;
                 }
                 i += length - 1;
                 break;
             }
         }
-        return result == null ? text : result.Append(text, copied, text.Length - copied).ToString();
+        if (firstStart < 0) return text;
+        if (result is not null) return result.Append(text.AsSpan(copied)).ToString();
+        if (!firstEntry.MatchCase || !char.IsUpper(text[firstStart]))
+            return string.Concat(text.AsSpan(0, firstStart), firstEntry.Written, text.AsSpan(copied));
+
+        result = new StringBuilder(text.Length + 16).Append(text.AsSpan(0, firstStart));
+        AppendReplacement(result, text.AsSpan(firstStart), firstEntry);
+        return result.Append(text.AsSpan(copied)).ToString();
     }
+
+    private static void AppendReplacement(StringBuilder result, ReadOnlySpan<char> rest, Entry entry)
+    {
+        if (!entry.MatchCase || !char.IsUpper(rest[0]))
+        {
+            result.Append(entry.Written);
+            return;
+        }
+        var spoken = rest[..entry.Spoken.Length];
+        if (spoken.IndexOfAnyInRange('а', 'я') < 0 && !spoken.Contains('ё'))
+            result.Append(entry.Written.ToUpperInvariant());
+        else
+            result.Append(char.ToUpperInvariant(entry.Written[0])).Append(entry.Written.AsSpan(1));
+    }
+
+    // Замыкание нужно только для длинного структурированного текста.
+    private string ApplyLines(string text, Func<string, int, Entry, bool>? allow) =>
+        string.Join('\n', text.Split('\n').Select(line => Apply(line, allow)));
 }

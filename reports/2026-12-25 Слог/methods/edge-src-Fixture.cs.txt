@@ -1,0 +1,186 @@
+using System.IO;
+using Application = System.Windows.Application;
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Threading;
+using Egoist.Voice.Core;
+using Egoist.Voice.Services;
+
+namespace Egoist.Voice.Tests;
+public sealed class CaptureWindowDispatcher:IDisposable
+{
+    private readonly Dispatcher _dispatcher;
+    private readonly Thread _thread;
+    public CaptureWindowDispatcher()
+    {
+        var ready=new TaskCompletionSource<Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _thread=new Thread(()=>
+        {
+            try
+            {
+                var dispatcher = Dispatcher.CurrentDispatcher;
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+
+                var app = new CaptureTestApplication { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                app.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Egoist.Voice;component/Themes/Dark.xaml", UriKind.Absolute)
+                });
+                app.Resources["UiFont"] = new System.Windows.Media.FontFamily("Segoe UI Variable Text, Segoe UI");
+                app.Resources["AppPopupAnimation"] = System.Windows.Controls.Primitives.PopupAnimation.Fade;
+                ready.TrySetResult(dispatcher);
+                Dispatcher.Run();
+            }
+            catch(Exception e){ready.TrySetException(e);}
+        }){IsBackground=true};_thread.SetApartmentState(ApartmentState.STA);_thread.Start();_dispatcher=ready.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+    }
+    public Task RunAsync(Func<Task> action)=>_dispatcher.InvokeAsync(action).Task.Unwrap().WaitAsync(TimeSpan.FromSeconds(110));
+    public void Dispose(){_dispatcher.BeginInvokeShutdown(DispatcherPriority.Send);if(!_thread.Join(TimeSpan.FromSeconds(5)))throw new TimeoutException("Own WPF dispatcher did not terminate");}
+}
+
+// Test Application never starts Voice, registers hotkeys, opens a device or loads models.
+internal sealed class CaptureTestApplication : Application
+{
+    protected override void OnStartup(StartupEventArgs e) { }
+}
+
+internal sealed class WindowFixture:IAsyncDisposable
+{
+    private readonly string? _previousDataRoot;
+    private readonly string _root;
+    private readonly CancelKeyWatcher cancel=new(); private readonly AppThemeService _theme;
+    internal ControlledCapture Capture {get;}=new();
+    internal FakeWindowTranscription Transcription {get;}=new();
+    internal DictationSettingsService Settings {get;}
+    internal MainWindow Window {get;}
+    internal nint Foreground {get;set;}=1234;
+    internal int ForegroundReads {get;private set;}
+    internal WindowFixture(Action<ControlledCapture>? configure = null, bool paused = false, bool? initialReducedMotion = null,
+        DictationDeliveryService? delivery = null, FieldInspector? inspect = null)
+    {
+        configure?.Invoke(Capture);
+        _root=Path.Combine(Environment.GetEnvironmentVariable("EGOIST_VOICE_TEST_ROOT")??Path.GetTempPath(),"voice-window-tests",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(_root);
+        _previousDataRoot=Environment.GetEnvironmentVariable("EGOIST_VOICE_DATA_ROOT");Environment.SetEnvironmentVariable("EGOIST_VOICE_DATA_ROOT",_root);
+        Settings=new(_root);Settings.Save(DictationSettings.Default with{SaveRecentRecordings=false, SoundFeedback=false, Theme=AppTheme.Dark, IsCapturePaused=paused});
+        _theme=new AppThemeService();
+        // testhost owns Application.ResourceAssembly; use the exact preinstalled Voice palette
+        // and prime its existing-state bookkeeping. Theme loading is outside this capture test.
+        typeof(AppThemeService).GetField("_activeDictionary", BindingFlags.Instance|BindingFlags.NonPublic)!
+            .SetValue(_theme, Application.Current.Resources.MergedDictionaries[0]);
+        typeof(AppThemeService).GetProperty(nameof(AppThemeService.EffectiveTheme))!
+            .SetValue(_theme, SystemParameters.HighContrast ? EffectiveAppTheme.HighContrast : EffectiveAppTheme.Dark);
+        typeof(AppThemeService).GetProperty(nameof(AppThemeService.ReducedMotion))!
+            .SetValue(_theme, !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast);
+        if (initialReducedMotion is { } reducedMotion)
+        {
+            // Simulate the initial Windows presentation notification inside this isolated test
+            // process. No registry or OS animation preference is changed.
+            _theme.ThemeChanged += (_, args) =>
+            {
+                typeof(AppThemeChangedEventArgs).GetProperty(nameof(AppThemeChangedEventArgs.ReducedMotion))!
+                    .SetValue(args, reducedMotion);
+                typeof(AppThemeService).GetProperty(nameof(AppThemeService.ReducedMotion))!
+                    .SetValue(_theme, reducedMotion);
+            };
+        }
+        Window=new(Capture,Transcription,delivery??new(new ClipboardService(),new TextInsertionService()),new FakeWindowModels(),Settings,new RecentRecordingHistoryService(Path.Combine(_root,"history")),_theme,
+            new MainWindowInteractionHooks(NativeMethods.GetForegroundWindow,cancel.Arm,cancel.Disarm,()=>true,inspect)); typeof(MainWindow).GetField("_cancelKey",BindingFlags.NonPublic|BindingFlags.Instance)!.SetValue(Window,cancel);
+        Window.ShowActivated=false;Window.Left=-20000;Window.Top=-20000;
+    }
+    internal async Task ReadyAsync()
+    {
+        var method=typeof(MainWindow).GetMethod("RefreshCaptureDevicesAsync");if(method is not null)await (Task)method.Invoke(Window,null)!;
+    }
+    internal void Press(PushToTalkSource source)=>typeof(MainWindow).GetMethod("BeginPushToTalk",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(Window,[source,System.Diagnostics.Stopwatch.GetTimestamp()]);
+    internal Task ReleaseAsync(PushToTalkSource source)=>(Task)typeof(MainWindow).GetMethod("EndPushToTalkAsync",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(Window,[source,System.Diagnostics.Stopwatch.GetTimestamp()])!;
+    internal Task CancelAsync()=>(Task)typeof(MainWindow).GetMethod("CancelDictationAsync",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(Window,null)!;
+    public async ValueTask DisposeAsync()
+    {
+        try{var method=typeof(MainWindow).GetMethod("ShutdownAsync");if(method is not null)await (Task)method.Invoke(Window,null)!;else Window.Dispose();Window.Hide();Window.Close();_theme.Dispose();}
+        finally{Environment.SetEnvironmentVariable("EGOIST_VOICE_DATA_ROOT",_previousDataRoot);}
+    }
+}
+
+internal sealed class ControlledCapture:IAudioCaptureService
+{
+    internal sealed class Gate
+    {
+        internal TaskCompletionSource Entered {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal ManualResetEventSlim Release {get;}=new();
+        internal int ThreadId;
+    }
+    private readonly ConcurrentDictionary<string,Gate> _gates=new();
+    private readonly object _stateGate=new();
+    private int _concurrent;
+    internal List<string> Calls {get;}=[];
+    internal ConcurrentBag<int> NativeThreads {get;}=[];
+    internal int MaximumConcurrentOperations {get;private set;}
+    internal int StartCount,StopCount,CancelCount,PauseCount,SelectCount,DisposeCount,StateReads,DeviceReads,SuppressCount;
+    internal bool Active,Paused,Transient,FailNextStart;
+    internal bool ReturnSpeech;
+    internal long LastPressTimestamp, LastReleaseTimestamp;
+    private string? _selected;
+    public event EventHandler<float>? LevelChanged { add { } remove { } }
+    public event EventHandler<VoiceTimbreLevel>? TimbreChanged { add { } remove { } }
+    public event EventHandler<AudioCaptureStateChangedEventArgs>? StateChanged;
+    public event EventHandler<float[]>? SamplesAvailable { add { } remove { } }
+    internal Gate Block(string operation){var gate=new Gate();if(!_gates.TryAdd(operation,gate))throw new InvalidOperationException();return gate;}
+    private void Native(string operation)
+    {
+        var concurrent=Interlocked.Increment(ref _concurrent);lock(_stateGate){MaximumConcurrentOperations=Math.Max(MaximumConcurrentOperations,concurrent);Calls.Add(operation);}NativeThreads.Add(Environment.CurrentManagedThreadId);
+        try{if(_gates.TryRemove(operation,out var gate)){gate.ThreadId=Environment.CurrentManagedThreadId;gate.Entered.TrySetResult();if(!gate.Release.Wait(TimeSpan.FromSeconds(5)))throw new TimeoutException("Fake device deadline");}}
+        finally{Interlocked.Decrement(ref _concurrent);}
+    }
+    public AudioCaptureState GetState(){Interlocked.Increment(ref StateReads);Native("state");return new(_selected,"Fake",Paused,!Paused,true){IsTransientlyUnavailable=Transient};}
+    public IReadOnlyList<MicrophoneDeviceInfo> GetCaptureDevices(){Interlocked.Increment(ref DeviceReads);Native("devices");return[new("test","Fake",true),new("other","Other",false)];}
+    internal void EmitState(bool activeTakeCancelled = false) => StateChanged?.Invoke(this,
+        new AudioCaptureStateChangedEventArgs(GetState(), AudioCaptureChangeKind.InventoryChanged, activeTakeCancelled, null));
+    internal int TailCapCount;
+    internal long LastTailCap;
+    public void CapTail(long pressTimestamp){Interlocked.Increment(ref TailCapCount);LastTailCap=pressTimestamp;}
+    internal Func<AudioCaptureResult>? Feed;
+    internal long ActualStart;
+    public void Start(long pressTimestamp){ActualStart=System.Diagnostics.Stopwatch.GetTimestamp();LastPressTimestamp=pressTimestamp;Start();}
+    public Task<AudioCaptureResult> StopAsync(long releaseTimestamp,CancellationToken token){LastReleaseTimestamp=releaseTimestamp;return Feed is null?StopAsync(token):Task.FromResult(Feed());}
+    public void Start(){Interlocked.Increment(ref StartCount);Native("start");if(FailNextStart){FailNextStart=false;Paused=true;Transient=true;throw new MicrophoneUnavailableException("Fake unavailable");}Active=true;Paused=false;Transient=false;}
+    public void SelectCaptureDevice(string? id){Interlocked.Increment(ref SelectCount);Native("select");_selected=id;Active=false;}
+    public void PauseMonitoring(){Interlocked.Increment(ref PauseCount);Native("pause");Paused=true;Transient=false;Active=false;}
+    public void ResumeMonitoring(){Native("resume");Paused=false;Transient=false;}
+    public void SuppressFeedbackAudio(TimeSpan d)=>Interlocked.Increment(ref SuppressCount);
+    public Task<AudioCaptureResult> StopAsync(CancellationToken token){Interlocked.Increment(ref StopCount);Native("stop");token.ThrowIfCancellationRequested();Active=false;return Task.FromResult(ReturnSpeech?new AudioCaptureResult(null,[0.1f],16000,true,TimeSpan.FromSeconds(1),TimeSpan.FromSeconds(1),-20):new AudioCaptureResult(null,[],16000,false,TimeSpan.Zero,TimeSpan.Zero,-96));}
+    public Task<string?> CancelAsync(){Interlocked.Increment(ref CancelCount);Native("cancel");Active=false;return Task.FromResult<string?>(null);}
+    public void Dispose(){Interlocked.Increment(ref DisposeCount);Native("dispose");Active=false;}
+}
+internal sealed class FakeWindowTranscription:ITranscriptionService,ISampleTranscriptionService
+{
+    internal Func<int,CancellationToken,Task<string>>? SampleHandler;
+    internal float[]? Received;
+    internal int SampleCalls;
+    public async Task<TranscriptionResult> TranscribeSamplesAsync(float[] samples,int rate,CancellationToken token)
+    {
+        var call=Interlocked.Increment(ref SampleCalls);
+        Received=samples;
+        if(SampleHandler is null)throw new InvalidOperationException("No real audio decode permitted");
+        return new TranscriptionResult(await SampleHandler(call,token),TimeSpan.Zero);
+    }
+    internal int TranscribeCount,DisposeCount;
+    internal bool DelayWarmup, WarmupTerminated, DisposedDuringWarmup;
+    internal TaskCompletionSource WarmupEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public async Task WarmUpAsync(IProgress<ModelProgress>? p,CancellationToken token)
+    {
+        if (!DelayWarmup) return;
+        WarmupEntered.TrySetResult();
+        try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+        finally { WarmupTerminated = true; }
+    }
+    public Task<TranscriptionResult> TranscribeAsync(string path,IProgress<ModelProgress>? p,CancellationToken token){TranscribeCount++;throw new InvalidOperationException("No real audio decode permitted");}
+    public void Dispose() { DisposedDuringWarmup = DelayWarmup && !WarmupTerminated; DisposeCount++; }
+}
+internal sealed class FakeWindowModels:IModelManager
+{
+    public event EventHandler<ModelTransferProgress>? ProgressChanged { add { } remove { } }
+    public IReadOnlyList<ModelDescriptor> RequiredModels=>[];public bool AreAllModelsReady=>true;public ModelTransferProgress? CurrentProgress=>null;
+    public Task<string> EnsureModelAsync(ModelDescriptor d,IProgress<ModelTransferProgress>? p,CancellationToken token)=>throw new InvalidOperationException("No real model bytes permitted");
+    public Task DownloadRequiredModelsAsync(CancellationToken token)=>throw new InvalidOperationException("No download permitted");public void Dispose(){}
+}

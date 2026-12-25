@@ -201,11 +201,11 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
     private static int? RemainingCapacity(nint focus)
     {
         if (SendMessageTimeout(focus, EmGetLimitText, 0, 0, AbortIfHung, TimeoutMs, out var limit) == 0)
-            return 0;
+            return DictationField.CapacityUnavailable;
         if (limit <= 0 || limit >= int.MaxValue) return null;
         if (SendMessageTimeout(focus, WmGetTextLength, 0, 0, AbortIfHung, TimeoutMs, out var length) == 0 ||
             length < 0 || length > int.MaxValue)
-            return 0;
+            return DictationField.CapacityUnavailable;
         var selected = 0;
         if (length is > 0 and <= ushort.MaxValue &&
             SendMessageTimeout(focus, EmGetSel, 0, 0, AbortIfHung, TimeoutMs, out var range) != 0)

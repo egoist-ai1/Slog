@@ -1,0 +1,62 @@
+param([string]$name="final",[int]$runs=8,[int]$iters=40)
+Set-Location -LiteralPath '<PROJECT>'
+$py="$env:LOCALAPPDATA\Programs\EgoistPython\Scripts\python.exe";$prev="$env:TEMP\slog-release-383";$qa="$env:TEMP\slog-chatgpt-383";$w="$env:TEMP\slog-rework-1225";$stable=Join-Path (Get-Location).Path 'artifacts\slog-383';$a=Join-Path (Get-Location).Path 'artifacts\rework-1225';$stage="$stable\release\stage";$install="$env:LOCALAPPDATA\Programs\Egoist Voice Compact";$rep=Join-Path (Get-Location).Path 'reports\2026-12-25 Слог';$root=(Get-Location).Path;
+$ErrorActionPreference='Stop'
+
+$env:EGOIST_VOICE_MODELS_ROOT="$stage\Models"
+$sample="$prev\clean-release\input\synthetic-russian.wav"
+$reference="$prev\clean-release\input\synthetic-reference.txt"
+function Invoke-VoiceSample([string]$id,[string[]]$paramsIn,[string]$file){
+    $env:EGOIST_VOICE_DATA_ROOT="$dst\profile-$id";$env:EGOISTVOICE_LOG_DIRECTORY="$dst\logs-$id"
+    $pi=[Diagnostics.ProcessStartInfo]::new($exe);$pi.WorkingDirectory=$dir;$pi.UseShellExecute=$false;$pi.CreateNoWindow=$true;$pi.WindowStyle='Hidden'
+    foreach($v in $paramsIn){$pi.ArgumentList.Add($v)}
+    $timer=[Diagnostics.Stopwatch]::StartNew();$proc=[Diagnostics.Process]::Start($pi)
+    $peak=0;$priv=0;$handles=0;$firstFile=0
+    try{
+      do{
+        if(!$firstFile -and [IO.File]::Exists($file)){$firstFile=$timer.Elapsed.TotalMilliseconds}
+        try{$proc.Refresh();$peak=[Math]::Max([long]$peak,[long]$proc.PeakWorkingSet64);$priv=[Math]::Max([long]$priv,[long]$proc.PrivateMemorySize64);$handles=[Math]::Max($handles,$proc.HandleCount)}catch{}
+        if($timer.Elapsed.TotalSeconds -gt 95){$proc.Kill();throw "Timeout $id"}
+      }while(!$proc.WaitForExit(15))
+      $ms=$timer.Elapsed.TotalMilliseconds
+      if($proc.ExitCode -ne 0 -or !(Test-Path -LiteralPath $file)){throw "$id failed $($proc.ExitCode)"}
+      [pscustomobject]@{id=$id;wallMs=[Math]::Round($ms,2);fileMs=[Math]::Round($(if($firstFile){$firstFile}else{$ms}),2);peakWS=$peak;peakPrivate=$priv;handles=$handles}
+    }finally{$proc.Dispose()}
+}
+
+$group="$w\paired-$name"
+if(Test-Path -LiteralPath $group){throw 'Use a new label'}
+foreach($variant in 'base','new'){
+    $dir=if($variant -eq 'base'){$stage}else{"$a\$name"}
+    $output="$group\$variant";$build="$output\panel"
+    if(!(Test-Path -LiteralPath $output)){New-Item -Path $output -ItemType Directory|Out-Null}
+Copy-Item -LiteralPath "$w\Program.cs" -Destination "$w\panel\Program.cs" -Force
+dotnet publish "$w\panel\Check.csproj" -c Release -r win-x64 --self-contained true "-p:Stage=$dir" -o $build --nologo > "$output\panel-build.log"
+if($LASTEXITCODE){Get-Content -LiteralPath "$output\panel-build.log" -Tail 5;exit 1}
+Get-ChildItem -LiteralPath $dir -File -Filter '*.dll'|Copy-Item -Destination $build -Force
+
+    if((Get-FileHash -LiteralPath "$dir\Egoist.Voice.dll").Hash -ne (Get-FileHash -LiteralPath "$build\Egoist.Voice.dll").Hash){throw 'wrong build'}
+}
+$rows=foreach($i in 0..$runs){
+    $order=if($i%2 -eq 0){'new','base'}else{'base','new'}
+    foreach($variant in $order){
+      $dir=if($variant -eq 'base'){$stage}else{"$a\$name"}
+      $output=$dst="$group\$variant";$build="$output\panel";$exe=Join-Path $dir 'Egoist.Voice.exe'
+       $env:EGOIST_VOICE_TEST_ROOT="$output\test-$i";$env:EGOIST_VOICE_DATA_ROOT="$output\test-$i";$env:EGOISTVOICE_LOG_DIRECTORY="$output\plog-$i";$env:EGOIST_VOICE_MODELS_ROOT="$stage\Models"
+ & "$build\Egoist.Voice.Tests.exe" "$output\panel-$i.json" > "$output\panel-$i.log" 2>&1
+ if($LASTEXITCODE){Get-Content -LiteralPath "$output\panel-$i.log" -TotalCount 10;exit 1}
+ $r=Get-Content -LiteralPath "$output\panel-$i.json" -Raw|ConvertFrom-Json
+
+      $env:EGOIST_VOICE_TEST_ROOT=$null
+      $f="$dst\check$i.json";$z=Invoke-VoiceSample "check$i" @('--local-asr-check',$sample,$reference,$f) $f;$m=Get-Content -LiteralPath $f -Raw|ConvertFrom-Json
+      if(!$m.passed){throw 'ASR control'}
+      $stress="$dst\stress$i.txt";$s=Invoke-VoiceSample "stress$i" @('--stress-benchmark',$sample,$stress,[string]$iters) $stress
+      $v=@{};foreach($l in Get-Content -LiteralPath $stress){if($l -match '^([A-Za-z0-9]+)=(.*)'){$v[$matches[1]]=$matches[2].Replace(',','.')}}
+      if((Get-Content -LiteralPath $stress -First 1) -ne 'PASS'){throw 'Unstable result'}
+
+      if($v.textSha256 -ne '1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e' -or $v.iterations -ne $iters){throw 'mismatch'}
+      [pscustomobject]@{variant=$variant;run=$i;warmupMs=$m.warmupMs;errors=($m.runs.WordErrors|Measure-Object -Sum).Sum;processed=($m.runs.processedWordErrors|Measure-Object -Sum).Sum;test=$z;stress=$s;result=$v;panel=$r}
+    }
+}
+$rows|ConvertTo-Json -Depth 8|Set-Content -LiteralPath "$group\bench.json"
+$rows|ForEach-Object {"$($_.run) $($_.variant) warm=$([int]$_.warmupMs) ui=$([int]$_.panel.first) p50=$($_.result.p50Ms) p95=$($_.result.p95Ms) ws=$([int]($_.stress.peakWS/1MB))"}

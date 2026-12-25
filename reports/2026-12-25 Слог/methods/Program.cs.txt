@@ -1,0 +1,49 @@
+using System.IO;
+using System.Diagnostics;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Threading;
+using System.Text.Json;
+namespace Egoist.Voice.Tests;
+static class Program {
+ [STAThread] static int Main(string[] args) {
+   try {
+     using var thread=new CaptureWindowDispatcher();
+     thread.RunAsync(()=>Test(args[0])).GetAwaiter().GetResult();
+     return 0;
+   }catch(Exception e){ Console.WriteLine(e.GetBaseException().ToString());return 1;}
+ }
+ static async Task Test(string path) {
+   await using var fixture=new WindowFixture(paused:true);
+   var clock=Stopwatch.StartNew();
+   var alloc=GC.GetAllocatedBytesForCurrentThread();
+   var panel=new SettingsWindow(fixture.Window,fixture.Settings,()=>{}){DiagnosticPreview=true,ShowActivated=false,ShowInTaskbar=false, WindowStartupLocation=WindowStartupLocation.Manual,Left=-20000,Top=-20000};
+   try{
+     var create=clock.Elapsed.TotalMilliseconds;
+     panel.Show();panel.UpdateLayout();
+     await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+     var first=clock.Elapsed.TotalMilliseconds;
+     var allocated=GC.GetAllocatedBytesForCurrentThread()-alloc;
+     var ticks=new List<double>();
+     var calls=panel.SettingsTabs.Items.Count;
+     for(int i=1;i<=calls*6;i++){
+       clock.Restart();
+       panel.SettingsTabs.SelectedIndex=i%calls;
+       panel.UpdateLayout();
+       await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+       ticks.Add(clock.Elapsed.TotalMilliseconds);
+     }
+     await Task.Delay(400);
+     var method=typeof(SettingsWindow).GetMethod("UpdateControlCenterState",BindingFlags.NonPublic|BindingFlags.Instance)!;
+     var refresh=method.CreateDelegate<Action>(panel);
+     refresh();panel.UpdateLayout();
+     var start=GC.GetAllocatedBytesForCurrentThread();
+     clock.Restart();
+     for(int i=0;i<100;i++){refresh();panel.UpdateLayout();}
+     double steady=clock.Elapsed.TotalMilliseconds;
+     long extra=GC.GetAllocatedBytesForCurrentThread()-start;
+     using var p=Process.GetCurrentProcess();
+     File.WriteAllText(path,JsonSerializer.Serialize(new{create,first,allocated,ticks,steady,extra,ws=p.WorkingSet64,priv=p.PrivateMemorySize64,calls}));
+   }finally {panel.CloseForExit();}
+ }
+}

@@ -1,0 +1,9 @@
+param($name)
+Set-Location -LiteralPath '<PROJECT>'
+$py="$env:LOCALAPPDATA\Programs\EgoistPython\Scripts\python.exe";$prev="$env:TEMP\slog-release-383";$qa="$env:TEMP\slog-chatgpt-383";$w="$env:TEMP\slog-rework-1225";$stable=Join-Path (Get-Location).Path 'artifacts\slog-383';$a=Join-Path (Get-Location).Path 'artifacts\rework-1225';$stage="$stable\release\stage";$install="$env:LOCALAPPDATA\Programs\Egoist Voice Compact";$rep=Join-Path (Get-Location).Path 'reports\2026-12-25 Слог';$root=(Get-Location).Path;
+$ErrorActionPreference='Stop'
+
+$env:DOTNET_PROCESSOR_COUNT=4
+$log="$w\$name-publish.log"
+dotnet publish .\Egoist.Voice.csproj -c Release -r win-x64 --self-contained true '-p:VoiceFlavor=Compact' '-p:PublishReadyToRun=true' -o "$a\$name" --nologo --verbosity minimal -m:1 > $log 2>&1
+$x=$LASTEXITCODE;Get-Content -LiteralPath $log -Tail 12;exit $x

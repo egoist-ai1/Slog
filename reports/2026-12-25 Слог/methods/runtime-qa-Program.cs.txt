@@ -1,0 +1,71 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Egoist.Voice.Services;
+using NAudio.Wave;
+using NAudio.CoreAudioApi;
+using System.Security.Cryptography;
+using System.Text;
+var format = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+var random = new Random(150);
+var packets = Enumerable.Range(0, 100).Select(_ =>
+{
+    var f = new float[1920];
+    for (int i = 0; i < f.Length; i++) f[i] = (float)(random.NextDouble() - 0.5);
+    return MemoryMarshal.AsBytes(f.AsSpan()).ToArray();
+}).ToArray();
+var wave = new Feed(format);
+long time = Stopwatch.Frequency * 10;
+using var capture = new AudioCaptureService(new Catalog(), true, false, null, false, _ => new(wave, null, "a"), () => time);
+var spectrum = new VoiceSpectrumAnalyzer();
+var changes = new List<VoiceTimbreLevel>();
+capture.TimbreChanged += (_, t) => changes.Add(t);
+var events = packets.Select(p => new WaveInEventArgs(p,p.Length)).ToArray();
+var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+void Push(int count) {
+    for(int i=0;i<count;i++) {
+        time += Stopwatch.Frequency/50;
+        wave.Push(events[i%100]);
+    }
+}
+void Measure(string name, int n, Action action) {
+    for(int i=0;i<3;i++) action();
+    var samples = new double[11];
+    var bytes = new long[11];
+    for(int i=0;i<samples.Length;i++) {
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        var clock = Stopwatch.GetTimestamp();
+        action();
+        samples[i] = Stopwatch.GetElapsedTime(clock).TotalMicroseconds/n;
+        bytes[i] = (GC.GetAllocatedBytesForCurrentThread()-start)/n;
+    }
+    Array.Sort(samples);
+    Array.Sort(bytes);
+    Console.WriteLine($"{name} median={samples[5]:F3}us p90={samples[9]:F3}us bytes={bytes[5]}");
+}
+changes.EnsureCapacity(100000);
+Measure("idle",500,()=>Push(500));
+changes.Clear();
+capture.Start();
+Measure("active", 500,()=>Push(500));
+capture.CancelAsync().GetAwaiter().GetResult();
+hash.AppendData(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(changes)));
+changes.Clear();
+Measure("spectrum", 500,()=>{foreach(var i in Enumerable.Range(0,500)) spectrum.Measure(packets[i%100],7680,format);});
+Measure("converter", 1000,()=>{using var c = new StreamingCaptureConverter(format); for(int i=0;i<1000;i++) c.Append(packets[i%100]); var samples = c.Complete(); hash.AppendData(MemoryMarshal.AsBytes(samples.AsSpan()));});
+Measure("short", 100,()=>{for(int i=0;i<100;i++){using var c = new StreamingCaptureConverter(format); for(int j=0;j<25;j++) c.Append(packets[j]); var samples = c.Complete(); hash.AppendData(MemoryMarshal.AsBytes(samples.AsSpan()));}});
+Console.WriteLine("digest="+Convert.ToHexString(hash.GetHashAndReset()));
+sealed class Feed(WaveFormat format) : IWaveIn {
+    public WaveFormat WaveFormat {get;set;}=format;
+    public event EventHandler<WaveInEventArgs>? DataAvailable;
+    public event EventHandler<StoppedEventArgs>? RecordingStopped;
+    public void Push(WaveInEventArgs args) => DataAvailable?.Invoke(this,args);
+    public void StartRecording(){}
+    public void StopRecording(){}
+    public void Dispose(){}
+}
+sealed class Catalog : IMicrophoneDeviceCatalog {
+    public event EventHandler? DevicesChanged;
+    public IReadOnlyList<MicrophoneDeviceInfo> GetActiveDevices()=>[new("a","synthetic",true)];
+    public MMDevice OpenCaptureDevice(string? id)=>throw new InvalidOperationException();
+    public void Dispose(){}
+}

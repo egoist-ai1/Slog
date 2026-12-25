@@ -1,0 +1,47 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using Egoist.Voice.Core;
+using Egoist.Voice.Services;
+
+var options = DictationSettings.Default.ToPostProcessingOptions();
+var processor = new TranscriptPostProcessor(new Lazy<UserDictionary>(() => UserDictionary.BuiltIn), options);
+var samples = new [] {
+    ("short", "Сегодня будет хорошая погода."),
+    ("tech", "Проверь логи подов в кубернетес, запусти докер."),
+    ("mixed", "Открой репозиторй, проверь эмсипи и запусти скрипт на питоне."),
+    ("long", string.Concat(Enumerable.Repeat("Сегодня будет хорошая погода. Мы планируем провести встречу, обсудить задачу и написать письмо. В заключение я расскажу о плане на следующую неделю. ", 24))),
+    ("longtech", string.Concat(Enumerable.Repeat("Проверь логи подов в кубернетес, запусти докер. Открой репозиторй, проверь эмсипи и запусти скрипт на питоне. ", 24))),
+    ("stress", string.Concat(Enumerable.Repeat("Проверь логи подов в кубернетес, запусти докер. Сегодня будет хорошая погода. ", 400)))
+};
+Func<string,string>[] stages = [s => processor.Process(s), TrustedSpellingCorrections.Apply, s => ContextualTerms.Apply(s, true), s => DictationLayout.Apply(s, false)];
+string[] names = ["total", "trusted", "terms", "layout"];
+Console.WriteLine($"Runtime {Environment.Version}. Options {options}");
+foreach (var (label, sample) in samples)
+{
+    var trusted = stages[1](sample);
+    var terms = stages[2](trusted);
+    string[] inputs = [sample, sample, trusted, terms];
+    var count = Math.Clamp(320000 / sample.Length, 10, 5000);
+    for (int i = 0; i < stages.Length; i++)
+    {
+        var run = stages[i];
+        var text = inputs[i];
+        var output = run(text);
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(output)))[..12];
+        for (int j = 0; j < Math.Max(count / 2, 40); j++) run(text);
+        var times = new double[7];
+        var bytes = new long[7];
+        for (int round = 0; round < times.Length; round++)
+        {
+            var allocated = GC.GetAllocatedBytesForCurrentThread();
+            var start = Stopwatch.GetTimestamp();
+            for (int j = 0; j < count; j++) run(text);
+            times[round] = Stopwatch.GetElapsedTime(start).TotalMicroseconds / count;
+            bytes[round] = (GC.GetAllocatedBytesForCurrentThread() - allocated) / count;
+        }
+        Array.Sort(times);
+        Array.Sort(bytes);
+        Console.WriteLine($"{label,-9} {text.Length,6} {names[i],-9} {times[3],9:F2} us {bytes[3],7} B {hash}");
+    }
+}

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using NAudio.Dsp;
 using NAudio.Wave;
 
@@ -37,17 +38,33 @@ internal sealed class VoiceSpectrumAnalyzer
             var length = Math.Clamp(byteCount, 0, bytes.Length);
             // Only the latest transform window is needed, even for an unusually large callback.
             var first = Math.Max(0, length / stride - Size) * stride;
-            for (var offset = first; offset + stride <= length; offset += stride)
+            if (readable.Encoding == WaveFormatEncoding.IeeeFloat && readable.Channels == 2)
             {
-                double mono = 0;
-                for (var channel = 0; channel < readable.Channels; channel++)
+                var stereo = MemoryMarshal.Cast<byte, float>(bytes.AsSpan(first, length - first));
+                for (var index = 0; index + 1 < stereo.Length; index += 2)
                 {
-                    var at = offset + channel * width;
-                    var sample = ReadSample(bytes, at, width, readable.Encoding);
-                    if (double.IsFinite(sample)) mono += Math.Clamp(sample, -1, 1);
+                    var left = stereo[index];
+                    var right = stereo[index + 1];
+                    double mono = float.IsFinite(left) ? Math.Clamp(left, -1f, 1f) : 0;
+                    if (float.IsFinite(right)) mono += Math.Clamp(right, -1f, 1f);
+                    _samples[_position] = (float)(mono * 0.5);
+                    _position = (_position + 1) % Size;
                 }
-                _samples[_position] = (float)(mono / readable.Channels);
-                _position = (_position + 1) % Size;
+            }
+            else
+            {
+                for (var offset = first; offset + stride <= length; offset += stride)
+                {
+                    double mono = 0;
+                    for (var channel = 0; channel < readable.Channels; channel++)
+                    {
+                        var at = offset + channel * width;
+                        var sample = ReadSample(bytes, at, width, readable.Encoding);
+                        if (double.IsFinite(sample)) mono += Math.Clamp(sample, -1, 1);
+                    }
+                    _samples[_position] = (float)(mono / readable.Channels);
+                    _position = (_position + 1) % Size;
+                }
             }
             for (var index = 0; index < Size; index++)
                 _fft[index] = new Complex { X = _samples[(_position + index) % Size] * Window[index] };

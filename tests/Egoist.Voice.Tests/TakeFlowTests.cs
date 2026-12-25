@@ -835,6 +835,108 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         Assert.Equal(1, probes);
     });
 
+    [Fact]
+    public Task Release_of_a_stationary_click_can_finish_after_mouse_ptt_but_drag_or_new_input_cannot() =>
+        dispatcher.RunAsync(() =>
+    {
+        using var source = HiddenFieldWindow();
+        uint tick = 17;
+        using var pointer = new FieldFocusWatch((uint)Environment.ProcessId, source.Handle, () => tick,
+            click: new PressClick(-1700, 400, uint.MaxValue - 23, tick));
+        pointer.NoteLeftRelease(-1700, 400, tick = 66);
+        pointer.CheckHeldInput();
+        Assert.False(pointer.InterveningInput);
+        pointer.NoteLeftRelease(-1680, 400, tick = 80);
+        pointer.CheckHeldInput();
+        Assert.True(pointer.InterveningInput);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData("same", true)]
+    [InlineData("mismatch", false)]
+    [InlineData("late", false)]
+    [InlineData("again", false)]
+    [InlineData("click", false)]
+    public Task Delayed_click_focus_requires_the_same_hit_test_and_one_timely_event(string scenario, bool expected) =>
+        dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        using var pointer = new FieldFocusWatch(pid, source.Handle, () => 100, click: new PressClick(10, 20, 70, 100));
+        using var watch = new FieldFocusWatch(pid, source.Handle, () => 100, pointer: pointer);
+        var field = new DictationField(FieldAccess.Writable, source.Handle, [7, 5])
+        {
+            ProviderProcess = pid, ObservedAt = 200, FocusSampleTick = 180, ClickConfirmed = scenario != "mismatch"
+        };
+        var first = scenario == "late" ? 165u : 100u;
+        pointer.ObserveFocusChange(first, true);
+        watch.ObserveFocusChange(first, true);
+        if (scenario == "again") { pointer.ObserveFocusChange(140, true); watch.ObserveFocusChange(140, true); }
+        if (scenario == "click") pointer.NoteAction();
+        Assert.Equal(expected, !pointer.RejectsOrigin(field));
+        Assert.Equal(expected, await watch.ConfirmInitialAsync(field, false));
+        if (expected)
+        {
+            watch.ObserveFocusChange(250, true);
+            watch.ObserveFocusChange(370, true);
+            watch.NoteRelease(System.Diagnostics.Stopwatch.GetTimestamp());
+            Assert.True(watch.CanResume(field));
+            Assert.Equal(86, watch.RemainingSettleMs(380));
+        }
+    });
+
+    [Theory]
+    [InlineData("same", true)]
+    [InlineData("twice", false)]
+    [InlineData("stale", false)]
+    [InlineData("no-return", false)]
+    [InlineData("long", false)]
+    [InlineData("click", false)]
+    [InlineData("unknown", false)]
+    public Task Queued_editor_blur_and_single_overlay_have_independent_durations(string scenario, bool expected) =>
+        dispatcher.RunAsync(() =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        using var pointer = new FieldFocusWatch(pid, source.Handle, () => 42);
+        using var watch = new FieldFocusWatch(pid, source.Handle, () => 42, pointer: pointer);
+        var field = new DictationField(FieldAccess.Writable, source.Handle, [7, 5])
+            { ProviderProcess = pid, ObservedAt = 100, FocusSampleTick = 100 };
+        watch.NoteSample(field);
+        watch.ObserveFocusChange(120, true);
+        if (scenario != "no-return") watch.ObserveFocusChange(180, scenario != "unknown");
+        if (scenario == "click") pointer.NoteAction();
+        var left = scenario == "stale" ? 2120u : 350u;
+        watch.ObserveForeground(false, left);
+        watch.ObserveFocusChange(left, true);
+        var returned = left + (scenario == "long" ? 230u : 40u);
+        watch.ObserveForeground(true, returned);
+        watch.ObserveFocusChange(returned, true);
+        if (scenario == "twice") { watch.ObserveForeground(false, 400); watch.ObserveForeground(true, 420); }
+        watch.NoteRelease(System.Diagnostics.Stopwatch.GetTimestamp());
+        Assert.Equal(expected, watch.CanResume(field));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Pending_return_uses_only_the_unspent_settle_time_and_keeps_ambiguity() =>
+        dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        using var watch = new FieldFocusWatch((uint)Environment.ProcessId, source.Handle, () => 42u);
+        Assert.Equal(0, watch.RemainingSettleMs(12));
+        watch.ObserveFocusChange(uint.MaxValue - 19, true);
+        watch.NoteRelease(System.Diagnostics.Stopwatch.GetTimestamp());
+        Assert.Equal(76, watch.RemainingSettleMs(0));
+        Assert.Equal(0, watch.RemainingSettleMs(76));
+        Assert.Equal(0, watch.RemainingSettleMs(300));
+        watch.ObserveFocusChange(15, false);
+        Assert.Equal(0, watch.RemainingSettleMs(16));
+        Assert.True(watch.Changed);
+        await Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData("motion", true)]
     [InlineData("click", false)]

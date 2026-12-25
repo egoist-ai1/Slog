@@ -448,6 +448,24 @@ public sealed class DictationDeliveryServiceTests
     }
 
     [Fact]
+    public async Task Missing_native_capacity_is_rechecked_before_writing_and_again_before_inserting()
+    {
+        var field = new DictationField(FieldAccess.Writable, 7) { ProviderProcess = 17 };
+        var clipboard = new FakeClipboard();
+        var insertion = new FakeInsertion();
+        var service = new DictationDeliveryService(clipboard, insertion) { ReadInputTick = () => 42 };
+        var probes = 0;
+        var missing = field with { RemainingCharacters = DictationField.CapacityUnavailable };
+        Assert.False(missing.Accepts("123"));
+        var result = await service.DeliverToFieldAsync("123", 42, field, () => true, CancellationToken.None,
+            _ => Task.FromResult(++probes % 2 == 1 ? missing : field with { RemainingCharacters = 3 }));
+        Assert.Equal(DictationDeliveryStatus.Inserted, result.Status);
+        Assert.Equal(4, probes);
+        Assert.Single(insertion.Values);
+        Assert.Single(clipboard.Values);
+    }
+
+    [Fact]
     public async Task A_reduced_limit_after_copy_leaves_the_complete_original_for_manual_paste()
     {
         var field = new DictationField(FieldAccess.Writable, 7, SingleLine: true, DigitsOnly: true)

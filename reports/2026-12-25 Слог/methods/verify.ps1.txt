@@ -1,0 +1,3 @@
+Set-Location -LiteralPath '<PROJECT>'
+$w=$PSScriptRoot
+$ErrorActionPreference='Stop';foreach($flavor in 'Compact','Full'){$log="$w\$flavor.log";$b="$w\$flavor-build.log";dotnet build .\Egoist.Voice.sln -c Release "-p:VoiceFlavor=$flavor" --nologo > $b 2>&1;$x=$LASTEXITCODE;Get-Content -LiteralPath $b -Tail 6;if($x){exit $x};dotnet test .\Egoist.Voice.sln --no-build -c Release "-p:VoiceFlavor=$flavor" --blame-hang-timeout 90s --results-directory "$w\results" > $log 2>&1; $x=$LASTEXITCODE;Get-Content -LiteralPath $log -Tail 2;if($x){Select-String -LiteralPath $log -Pattern 'Expected|Actual|Не пройден |Exception :|Failed |error ' |Select-Object -First 16 -ExpandProperty Line;exit $x}}

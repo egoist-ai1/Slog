@@ -7,6 +7,7 @@ internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, i
 {
     private readonly int _threads = Math.Clamp(threads ?? GigaAmV4Models.GetDefaultThreads(Environment.ProcessorCount), 1, 12);
     private readonly SemaphoreSlim _initialization = new(1, 1);
+    private readonly SemaphoreSlim _decodeQueue = new(1, 1);
     private readonly object _inferenceLock = new();
     private GigaAmV4Inference? _inference;
     private volatile bool _disposed;
@@ -27,6 +28,7 @@ internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, i
             var paths = new Dictionary<ModelDescriptor, string>();
             foreach (var model in GigaAmV4Models.Create())
             {
+                ObjectDisposedException.ThrowIf(_disposed, this);
                 var modelProgress = progress is null ? null : new Progress<ModelTransferProgress>(
                     value => progress.Report(new ModelProgress(value.ModelName, value.OverallPercentage)));
                 paths.Add(model, await modelManager.EnsureModelAsync(model, modelProgress, cancellationToken)
@@ -42,11 +44,15 @@ internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, i
 
     private void Initialize(Dictionary<ModelDescriptor, string> paths, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var inference = new GigaAmV4Inference(paths[GigaAmV4Models.Frontend], paths[GigaAmV4Models.Encoder],
             paths[GigaAmV4Models.Decoder], paths[GigaAmV4Models.RawVocabulary], paths[GigaAmV4Models.FormattedVocabulary],
-            _threads, RussianSpeechQualityService.PrepareTextProcessing);
+            _threads, RussianSpeechQualityService.PrepareTextProcessing, cancellationToken);
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_disposed, this);
             // Негромкий синтетический сигнал прогревает все три графа без доступа к микрофону.
             var probe = new float[1600];
             for (var index = 0; index < probe.Length; index++) probe[index] = 0.03f * MathF.Sin(index * 0.16f);
@@ -71,17 +77,30 @@ internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, i
         ReadOnlyMemory<float> samples, bool format, CancellationToken cancellationToken) =>
         DecodeAsync(samples, format, contextualTerms: false, cancellationToken);
 
-    public Task<(string Raw, string Formatted)> DecodeAsync(
-        ReadOnlyMemory<float> samples, bool format, bool contextualTerms, CancellationToken cancellationToken) => Task.Run(() =>
+    public async Task<(string Raw, string Formatted)> DecodeAsync(
+        ReadOnlyMemory<float> samples, bool format, bool contextualTerms, CancellationToken cancellationToken)
     {
-        lock (_inferenceLock)
+        // Очередь ждёт асинхронно. Отменённая фраза освобождает свой буфер,
+        // даже если предыдущая ещё выполняется внутри ONNX Runtime.
+        await _decodeQueue.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            var inference = _inference ?? throw new InvalidOperationException("Модель GigaAM v4 ещё не готова.");
-            return inference.Decode(samples, format, cancellationToken, contextualTerms);
+            return await Task.Run(() =>
+            {
+                lock (_inferenceLock)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    ObjectDisposedException.ThrowIf(_disposed, this);
+                    var inference = _inference ?? throw new InvalidOperationException("Модель GigaAM v4 ещё не готова.");
+                    return inference.Decode(samples, format, cancellationToken, contextualTerms);
+                }
+            }, cancellationToken).ConfigureAwait(false);
         }
-    }, cancellationToken);
+        finally
+        {
+            _decodeQueue.Release();
+        }
+    }
 
     public async Task<TranscriptionResult> TranscribeSamplesAsync(
         float[] samples, int sampleRate, CancellationToken cancellationToken)

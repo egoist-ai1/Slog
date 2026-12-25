@@ -68,6 +68,10 @@ public sealed class BuiltInVocabularyTests
     [InlineData("anthropic", "Anthropic")]
     [InlineData("github", "GitHub")]
     [InlineData("playstation", "PlayStation")]
+    [InlineData("pLaYsTaTiOn", "PlayStation")]
+    [InlineData("profile/playstation", "profile/playstation")]
+    [InlineData("playstation.exe", "playstation.exe")]
+    [InlineData("user@playstation.net", "user@playstation.net")]
     [InlineData("powershell", "PowerShell")]
     public void Canonical_latin_casing_is_repaired_without_translation(string input, string expected) =>
         Assert.Equal(expected, UserDictionary.BuiltIn.Apply(input));

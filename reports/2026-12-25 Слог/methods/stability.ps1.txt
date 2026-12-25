@@ -1,0 +1,35 @@
+Set-Location -LiteralPath '<PROJECT>'
+$py="$env:LOCALAPPDATA\Programs\EgoistPython\Scripts\python.exe";$prev="$env:TEMP\slog-release-383";$qa="$env:TEMP\slog-chatgpt-383";$w="$env:TEMP\slog-rework-1225";$stable=Join-Path (Get-Location).Path 'artifacts\slog-383';$a=Join-Path (Get-Location).Path 'artifacts\rework-1225';$stage="$stable\release\stage";$install="$env:LOCALAPPDATA\Programs\Egoist Voice Compact";$rep=Join-Path (Get-Location).Path 'reports\2026-12-25 Слог';$root=(Get-Location).Path;
+$ErrorActionPreference='Stop'
+
+$name="stability"
+$dir="$a\accepted"
+$exe=Join-Path $dir 'Egoist.Voice.exe'
+$dst="$w\$name"
+if(!(Test-Path -LiteralPath $dst)){New-Item -ItemType Directory -Path $dst|Out-Null}
+$env:EGOIST_VOICE_MODELS_ROOT="$stage\Models"
+$sample="$prev\clean-release\input\synthetic-russian.wav"
+$reference="$prev\clean-release\input\synthetic-reference.txt"
+function Invoke-VoiceSample([string]$id,[string[]]$paramsIn,[string]$file){
+    $env:EGOIST_VOICE_DATA_ROOT="$dst\profile-$id";$env:EGOISTVOICE_LOG_DIRECTORY="$dst\logs-$id"
+    $pi=[Diagnostics.ProcessStartInfo]::new($exe);$pi.WorkingDirectory=$dir;$pi.UseShellExecute=$false;$pi.CreateNoWindow=$true;$pi.WindowStyle='Hidden'
+    foreach($v in $paramsIn){$pi.ArgumentList.Add($v)}
+    $timer=[Diagnostics.Stopwatch]::StartNew();$proc=[Diagnostics.Process]::Start($pi)
+    $peak=0;$priv=0;$handles=0;$firstFile=0
+    try{
+      do{
+        if(!$firstFile -and [IO.File]::Exists($file)){$firstFile=$timer.Elapsed.TotalMilliseconds}
+        try{$proc.Refresh();$peak=[Math]::Max([long]$peak,[long]$proc.PeakWorkingSet64);$priv=[Math]::Max([long]$priv,[long]$proc.PrivateMemorySize64);$handles=[Math]::Max($handles,$proc.HandleCount)}catch{}
+        if($timer.Elapsed.TotalSeconds -gt 95){$proc.Kill();throw "Timeout $id"}
+      }while(!$proc.WaitForExit(15))
+      $ms=$timer.Elapsed.TotalMilliseconds
+      if($proc.ExitCode -ne 0 -or !(Test-Path -LiteralPath $file)){throw "$id failed $($proc.ExitCode)"}
+      [pscustomobject]@{id=$id;wallMs=[Math]::Round($ms,2);fileMs=[Math]::Round($(if($firstFile){$firstFile}else{$ms}),2);peakWS=$peak;peakPrivate=$priv;handles=$handles}
+    }finally{$proc.Dispose()}
+}
+
+$file="$dst\stress200.txt"
+$results=Invoke-VoiceSample "stress200" @('--stress-benchmark',$sample,$file,'200') $file
+if((Get-Content -LiteralPath $file -First 1) -ne 'PASS'){throw 'Stress failed'}
+$results|ConvertTo-Json|Set-Content -LiteralPath "$dst\run.json"
+Get-Content -LiteralPath $file

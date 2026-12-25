@@ -92,7 +92,7 @@ public sealed partial class UserDictionary
     /// <summary>Truly empty. Used by tests and by the disabled path, not as a default.</summary>
     public static UserDictionary Empty { get; } = new([]);
 
-    private static UserDictionary? _builtIn;
+    private static readonly Lazy<UserDictionary> BuiltInDictionary = new(() => FromTerms(BuiltInVocabulary.Terms));
 
     /// <summary>
     /// What the application ships with. This is the default the pipeline uses when the user has no
@@ -105,7 +105,7 @@ public sealed partial class UserDictionary
     /// a value — and would throw inside a type initializer, which surfaces as an unrelated error
     /// everywhere the type is touched.
     /// </remarks>
-    public static UserDictionary BuiltIn => _builtIn ??= FromTerms(BuiltInVocabulary.Terms);
+    public static UserDictionary BuiltIn => BuiltInDictionary.Value;
 
     public int Count => _terms.Count;
 
@@ -147,17 +147,11 @@ public sealed partial class UserDictionary
                 {
                     // A timeout, because this runs after every dictation: catastrophic backtracking
                     // in somebody's own rule would otherwise hang the pipeline outright.
-                    compiled.Add(new CompiledTerm(
+                    compiled.Add(new CompiledTerm(term, null,
                         new Regex(
                             term.Pattern,
                             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-                            PatternTimeout),
-                        term.Written,
-                        null,
-                        null,
-                        null,
-                        term.Profiles,
-                        term.BlockWhenTextContains));
+                            PatternTimeout)));
                 }
                 catch (ArgumentException)
                 {
@@ -173,15 +167,7 @@ public sealed partial class UserDictionary
                     continue;
                 }
 
-                compiled.Add(new CompiledTerm(
-                    BuildRegex(spoken, term.WholeWord),
-                    term.Written,
-                    Fold(spoken),
-                    DedupKey(spoken),
-                    SearchNeedle(spoken),
-                    term.Profiles,
-                    term.BlockWhenTextContains,
-                    term.WholeWord));
+                compiled.Add(new CompiledTerm(term, spoken, null));
             }
         }
 
@@ -277,7 +263,23 @@ public sealed partial class UserDictionary
             return text;
         }
 
+        // A single Latin name that only needs case repair must not depend on
+        // the regex time budget while Windows is busy. Custom patterns have
+        // no literal key. Keep the normal matcher for phrases, paths and code.
+        if (term.DedupKey is { } key && text.Length == key.Length &&
+            text.Equals(key, StringComparison.OrdinalIgnoreCase) &&
+            text.Equals(term.Written, StringComparison.OrdinalIgnoreCase) &&
+            IsLatinName(text) && IsLatinName(key) && IsLatinName(term.Written))
+            return term.Written;
+
         return ReplaceMatches(text, term);
+    }
+
+    private static bool IsLatinName(string text)
+    {
+        foreach (var ch in text)
+            if (!char.IsAsciiLetter(ch)) return false;
+        return true;
     }
 
     // Создаём делегат замены только для прошедших предварительную проверку правил.
@@ -385,16 +387,28 @@ public sealed partial class UserDictionary
         return separator > 0 ? spoken[..separator] : spoken;
     }
 
-    private sealed record CompiledTerm(
-        Regex Expression,
-        string Written,
-        string? Literal,
-        string? DedupKey,
-        string? SearchNeedle,
-        EntityProfile Profiles,
-        IReadOnlyList<string>? BlockWhenTextContains,
-        bool RequireProseBoundary = false)
+    private sealed class CompiledTerm(DictionaryTerm definition, string? spoken, Regex? expression)
     {
+        private Regex? _expression = expression;
+        private readonly string? _spoken = spoken;
+
+        public string Written => definition.Written;
+        public EntityProfile Profiles => definition.Profiles;
+        public IReadOnlyList<string>? BlockWhenTextContains => definition.BlockWhenTextContains;
+        public bool RequireProseBoundary => _spoken is not null && definition.WholeWord;
+        public string? Literal { get; } = spoken is null ? null : Fold(spoken);
+        public string? DedupKey { get; } = spoken is null ? null : UserDictionary.DedupKey(spoken);
+        public string? SearchNeedle { get; } = spoken is null ? null : UserDictionary.SearchNeedle(spoken);
         public int SortLength => Literal?.Length ?? int.MaxValue;
+
+        // Пользовательские шаблоны уже проверены при загрузке. Для буквальных форм
+        // строим выражение после проверки профиля, исключений и наличия слова в тексте.
+        public Regex Expression => Volatile.Read(ref _expression) ?? BuildExpression();
+
+        private Regex BuildExpression()
+        {
+            var built = BuildRegex(_spoken!, definition.WholeWord);
+            return Interlocked.CompareExchange(ref _expression, built, null) ?? built;
+        }
     }
 }

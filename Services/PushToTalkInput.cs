@@ -47,7 +47,7 @@ internal readonly record struct PressTarget(nint Window, uint Process, nint Focu
 
     internal bool Matches(nint window, uint process, nint focus) =>
         Window != 0 && Process != 0 && Window == window && Process == process && Focus == focus &&
-        QueueWatch is null or { Available: true, Changed: false };
+        QueueWatch is null or { Available: true, Changed: false } or { Available: true, PendingClick: true };
 }
 
 public sealed class PushToTalkEventArgs : EventArgs

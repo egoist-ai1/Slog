@@ -13,7 +13,7 @@ public partial class MainWindow
     private bool _textModelStartupAllowed;
     private bool _previousAutoQwen;
     private DictationSettings _currentTextSettings = DictationSettings.Default;
-    public string LastOperationSummary { get; private set; } = "Время обработки появится после первой диктовки.";
+    public string LastOperationSummary { get; private set; } = "Диктовок пока нет";
 
     public string LocalQwenStatus => _localQwen?.Status ?? "Локальная Qwen выключена.";
     public bool CanStartLocalQwen => LocalQwenHost.IsInstalled;

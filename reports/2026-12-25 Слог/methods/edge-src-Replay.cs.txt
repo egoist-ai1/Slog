@@ -1,0 +1,33 @@
+using Egoist.Voice.Services;
+using System.Runtime.InteropServices;
+using System.Diagnostics;
+using System.IO;
+namespace Egoist.Voice.Tests;
+static class Replay {
+    internal static AudioCaptureResult Run(string file,float gain,out bool exact){
+        var bytes=File.ReadAllBytes(file);
+        int data=bytes.AsSpan().IndexOf("data"u8);
+        var pcm=MemoryMarshal.Cast<byte,short>(bytes.AsSpan(data+8,BitConverter.ToInt32(bytes,data+4)));
+        int a=0,b=pcm.Length;while(a<b&&pcm[a]==0)a++;while(b>a&&pcm[b-1]==0)b--;
+        var speech=new float[b-a];
+        for(int j=0;j<speech.Length;j++)speech[j]=pcm[j+a]*gain/32768f;
+        const int onset=6080,press=8000,packet=320;
+        var feed=new float[onset+speech.Length+16000];speech.CopyTo(feed,onset);
+        int release=onset+speech.Length-3360;
+        var fmt=NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(16000,1);
+        long T(int pos)=>Stopwatch.Frequency*2+(long)pos*Stopwatch.Frequency/16000;
+        var ring=new CaptureSessionBuffer(2*fmt.AverageBytesPerSecond,fmt.BlockAlign,fmt);
+        for(int j=0;j+packet<=feed.Length;j+=packet){
+            var piece=feed.AsSpan(j,packet);
+            var silent=true;foreach(var value in piece)if(Math.Abs(value)>0.00008f){silent=false;break;}
+            ring.Append(MemoryMarshal.AsBytes(piece),T(j+packet),silent);
+            if(j+packet==press+4800)ring.Begin(4096,T(press),AudioCaptureService.PreRollDuration);
+            if(j+packet>release&&ring.IsTailComplete(T(release),AudioCaptureService.ReleaseTailMinimum,AudioCaptureService.ReleaseTailSilence,AudioCaptureService.ReleaseTailMaximum))break;
+        }
+        using var complete=ring.Complete();
+        var samples=complete.Convert(fmt);
+        exact=samples.Length>=onset+speech.Length && samples.AsSpan(onset,speech.Length).SequenceEqual(speech);
+        var vad=AudioCaptureService.Analyze(samples,complete.PreRollBytes/4);
+        return new AudioCaptureResult(null,samples,16000,vad.HasSpeech,vad.Duration,vad.DetectedSpeech,vad.PeakDecibels);
+    }
+}

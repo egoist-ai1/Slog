@@ -1,0 +1,41 @@
+Set-Location -LiteralPath '<PROJECT>'
+$py="$env:LOCALAPPDATA\Programs\EgoistPython\Scripts\python.exe";$prev="$env:TEMP\slog-release-383";$qa="$env:TEMP\slog-chatgpt-383";$w="$env:TEMP\slog-rework-1225";$stable=Join-Path (Get-Location).Path 'artifacts\slog-383';$a=Join-Path (Get-Location).Path 'artifacts\rework-1225';$stage="$stable\release\stage";$install="$env:LOCALAPPDATA\Programs\Egoist Voice Compact";$rep=Join-Path (Get-Location).Path 'reports\2026-12-25 Слог';$root=(Get-Location).Path;
+$ErrorActionPreference='Stop'
+
+$dest="$w\releasechecks"
+foreach($s in 'audio','format'){
+  $src=if($s -eq 'audio'){"$w\runtime-qa"}else{"$w\format-qa"}
+  $proj="$dest\$s"
+  New-Item -ItemType Directory -Path $proj|Out-Null
+  Copy-Item -LiteralPath "$src\Program.cs" -Destination $proj
+  $ct=Get-Content -LiteralPath "$w\panel\Check.csproj" -Raw
+  $ct.Replace('<Reference Include="NAudio.Core">','<Reference Include="NAudio.Wasapi"><HintPath>$(Stage)/NAudio.Wasapi.dll</HintPath></Reference><Reference Include="NAudio.Core">')|Set-Content -LiteralPath "$proj\Check.csproj"
+  foreach($v in 'base','new'){
+    $dir=if($v -eq 'base'){$stage}else{"$a\accepted"}
+    dotnet publish "$proj\Check.csproj" -c Release -r win-x64 --self-contained true "-p:Stage=$dir" -o "$proj\$v" --nologo > "$proj\$v.log" 2>&1
+    if($LASTEXITCODE){Get-Content -LiteralPath "$proj\$v.log" -Tail 8;exit 1}
+    Get-ChildItem -LiteralPath $dir -File -Filter '*.dll'|Copy-Item -Destination "$proj\$v" -Force
+    if((Get-FileHash -LiteralPath "$proj\$v\Egoist.Voice.dll").Hash -ne (Get-FileHash -LiteralPath "$dir\Egoist.Voice.dll").Hash){throw 'Wrong library'}
+  }
+}
+$env:EGOIST_VOICE_DATA_ROOT="$dest\profile";$env:EGOISTVOICE_LOG_DIRECTORY="$dest\logs"
+$env:DOTNET_TieredCompilation='0'
+foreach($s in 'audio','format'){
+ $proj="$dest\$s"
+ foreach($i in 1..4){
+   $list=if($i%2){'base','new'}else{'new','base'}
+   foreach($v in $list){
+      & "$proj\$v\Egoist.Voice.Tests.exe" > "$proj\$v-$i.txt" 2>&1
+      if($LASTEXITCODE){Get-Content -LiteralPath "$proj\$v-$i.txt" -Tail 4;exit 3}
+      $line=Get-Content -LiteralPath "$proj\$v-$i.txt"
+      "$s $v $i $($line[1])"
+   }
+   if($s -eq 'audio'){
+     if((Get-Content -LiteralPath "$proj\base-$i.txt" -Tail 1) -ne (Get-Content -LiteralPath "$proj\new-$i.txt" -Tail 1)){throw 'Audio mismatch'}
+   }else{
+     $setA=Get-Content -LiteralPath "$proj\base-$i.txt"|Select-Object -Skip 1|ForEach-Object {($_ -split ' ')[-1]}
+     $setB=Get-Content -LiteralPath "$proj\new-$i.txt"|Select-Object -Skip 1|ForEach-Object {($_ -split ' ')[-1]}
+     if(($setA -join ',') -ne ($setB -join ',')){throw 'Formatting mismatch'}
+   }
+ }
+}

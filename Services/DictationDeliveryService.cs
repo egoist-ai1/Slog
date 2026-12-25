@@ -210,13 +210,18 @@ public sealed class DictationDeliveryService(
             var current = await ConfirmAsync(cancellationToken).ConfigureAwait(false);
             // Chromium при перерисовке может на один кадр вернуть Group
             // вместо Edit. Группа никогда не становится целью вставки.
-            if (current.Access != FieldAccess.ReadOnly || manualReason is not null ||
-                current.ControlTypeId != System.Windows.Automation.ControlType.Group.Id ||
-                origin.ControlTypeId != System.Windows.Automation.ControlType.Edit.Id ||
-                origin.Access != FieldAccess.Writable || origin.RuntimeId is not { Length: > 0 } ||
-                origin.ProviderProcess == 0 || current.ProviderProcess != origin.ProviderProcess ||
-                origin.Focus == 0 || current.Focus != origin.Focus || origin.FocusSampleTick is null ||
-                origin.ObservedAt <= 0 || stillFocused?.Invoke() != true)
+            var transientGroup = current.Access == FieldAccess.ReadOnly &&
+                current.ControlTypeId == System.Windows.Automation.ControlType.Group.Id &&
+                origin.ControlTypeId == System.Windows.Automation.ControlType.Edit.Id &&
+                origin.RuntimeId is { Length: > 0 } && origin.FocusSampleTick is not null && origin.ObservedAt > 0;
+            // У нативного поля под нагрузкой может истечь первый тайм-аут
+            // чтения лимита. Повторяем только проверку, никогда саму вставку.
+            var missingCapacity = current.Access == FieldAccess.Writable && origin.RuntimeId is null &&
+                current.RemainingCharacters == DictationField.CapacityUnavailable && origin.IsSameField(current);
+            if ((!transientGroup && !missingCapacity) || manualReason is not null ||
+                origin.Access != FieldAccess.Writable || origin.ProviderProcess == 0 ||
+                current.ProviderProcess != origin.ProviderProcess || origin.Focus == 0 ||
+                current.Focus != origin.Focus || stillFocused?.Invoke() != true)
                 return current;
 
             // Повтор делит с первым запросом один бюджет подтверждения.

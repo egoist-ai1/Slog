@@ -17,6 +17,10 @@
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
+      <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="Themes/SettingsNavigation.xaml" />
+        </ResourceDictionary.MergedDictionaries>
         <!-- Образцы тем для плиток «Внешний вид»: фиксированы, не зависят от текущей темы -->
         <SolidColorBrush x:Key="ThemePreviewDarkBack" Color="#141416" />
         <SolidColorBrush x:Key="ThemePreviewDarkLine" Color="#323235" />
@@ -45,8 +49,8 @@
             <Setter Property="TextElement.Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
             <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="16" />
             <Setter Property="Padding" Value="20,16" />
             <Setter Property="Margin" Value="0,0,0,12" />
         </Style>
@@ -104,11 +108,11 @@
             <Setter Property="Margin" Value="8,0,0,0" />
         </Style>
         <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Background" Value="{DynamicResource AppTextPrimaryBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource AppBackgroundBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AppTextPrimaryBrush}" />
+            <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AppAccentTextBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="MinWidth" Value="144" />
+            <Setter Property="MinWidth" Value="116" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -127,7 +131,7 @@
                                 <Setter TargetName="PrimaryShell" Property="Opacity" Value="0.76" />
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="PrimaryShell" Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+                                <Setter TargetName="PrimaryShell" Property="BorderBrush" Value="{DynamicResource AppTextPrimaryBrush}" />
                                 <Setter TargetName="PrimaryShell" Property="BorderThickness" Value="2" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
@@ -139,6 +143,16 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+        <Style x:Key="PauseAction" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Style.Triggers>
+                <Trigger Property="Content" Value="Возобновить">
+                    <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource AppAccentTextBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource CompactButton}">
             <Setter Property="Foreground" Value="{DynamicResource AppDangerBrush}" />
@@ -293,52 +307,6 @@
                     </Setter>
                 </Trigger>
             </Style.Triggers>
-        </Style>
-        <Style TargetType="CheckBox">
-            <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
-            <Setter Property="FontSize" Value="13.5" />
-            <Setter Property="Margin" Value="0,5" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="CheckBox">
-                        <Grid Background="Transparent" SnapsToDevicePixels="True">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Border x:Name="Box" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5"
-                                    Background="{DynamicResource AppControlBrush}"
-                                    BorderBrush="{DynamicResource AppBorderStrongBrush}" VerticalAlignment="Center">
-                                <TextBlock x:Name="Mark" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
-                                           Foreground="{DynamicResource AppAccentTextBrush}" Visibility="Collapsed"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <ContentPresenter Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center"
-                                              RecognizesAccessKey="True" />
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Box" Property="Background" Value="{DynamicResource AppAccentBrush}" />
-                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
-                                <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AppTextPrimaryBrush}" />
-                                <Setter TargetName="Box" Property="BorderThickness" Value="2" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Foreground" Value="{DynamicResource AppTextDisabledBrush}" />
-                                <Setter TargetName="Box" Property="Opacity" Value="0.5" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
         </Style>
         <Style x:Key="SliderThumb" TargetType="Thumb">
             <Setter Property="Width" Value="16" />
@@ -553,35 +521,6 @@
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style TargetType="TabItem">
-            <Setter Property="Padding" Value="12,8" />
-            <Setter Property="Width" Value="152" />
-            <Setter Property="MinHeight" Value="36" />
-            <Setter Property="FocusVisualStyle" Value="{StaticResource SettingsFocusVisual}" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="Tab" Background="Transparent" Padding="{TemplateBinding Padding}"
-                                TextElement.Foreground="{DynamicResource AppTextMutedBrush}"
-                                Margin="0,0,0,4" CornerRadius="6">
-                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Tab" Property="Background" Value="{DynamicResource AppControlHoverBrush}" />
-                                <Setter TargetName="Tab" Property="TextElement.Foreground" Value="{DynamicResource AppSelectionTextBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Tab" Property="TextElement.Foreground" Value="{DynamicResource AppSelectionTextBrush}" />
-                                <Setter TargetName="Tab" Property="Background" Value="{DynamicResource AppSelectionBrush}" />
-                                <Setter TargetName="Tab" Property="TextElement.FontWeight" Value="SemiBold" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
         <Style TargetType="ProgressBar">
             <Setter Property="Height" Value="10" />
             <Setter Property="Background" Value="{DynamicResource AppMeterTrackBrush}" />
@@ -599,6 +538,7 @@
                 </Setter.Value>
             </Setter>
         </Style>
+      </ResourceDictionary>
     </Window.Resources>
 
     <Grid SizeChanged="RootGrid_OnSizeChanged">
@@ -607,13 +547,8 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" Background="{DynamicResource AppTitleBarBrush}" MouseLeftButtonDown="TitleBar_OnMouseLeftButtonDown">
-            <StackPanel Margin="14,0" Orientation="Horizontal" VerticalAlignment="Center">
-                <Image Source="assets/EgoistVoice.png" Width="16" Height="16" Margin="0,0,8,0"
-                       RenderOptions.BitmapScalingMode="HighQuality" />
-                <TextBlock Text="Слог" FontSize="12" FontWeight="SemiBold"
-                           Foreground="{DynamicResource AppIconBrush}" />
-            </StackPanel>
+        <Border Grid.RowSpan="2" Background="{DynamicResource AppSurfaceBrush}" Width="204" HorizontalAlignment="Left" />
+        <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_OnMouseLeftButtonDown">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Content="&#xE921;" Style="{StaticResource TitleBarButton}"
                         Click="MinimizeButton_OnClick" ToolTip="Свернуть"
@@ -627,56 +562,66 @@
             </StackPanel>
         </Grid>
 
-        <Grid x:Name="SettingsContent" Grid.Row="1" Margin="24,18,24,20">
+        <Grid x:Name="SettingsContent" Grid.Row="1" Margin="0,0,0,12">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
+                <RowDefinition Height="72" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Grid Margin="0,0,0,18">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="Настройки" FontSize="28" FontWeight="SemiBold"
-                           AutomationProperties.HeadingLevel="Level1" VerticalAlignment="Center" />
-                <Border Grid.Column="1" Background="{DynamicResource AppSurfaceBrush}"
-                        CornerRadius="16" Padding="12,6" MaxWidth="296" VerticalAlignment="Center">
-                    <DockPanel>
-                        <Ellipse x:Name="VoiceStatusDot" Width="6" Height="6" Margin="0,0,8,0"
-                                 Fill="{DynamicResource AppSuccessBrush}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="VoiceStatusText" Text="Готово к диктовке" FontSize="13"
-                                   FontWeight="SemiBold" VerticalAlignment="Center"
-                                   AutomationProperties.LiveSetting="Polite" />
-                    </DockPanel>
-                </Border>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="{StaticResource SettingsRailWidth}" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Margin="24,0,0,12" VerticalAlignment="Center">
+                <Image Source="assets/EgoistVoice.png" Width="32" Height="32" Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                <TextBlock Text="Слог" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </StackPanel>
+            <Grid Grid.Column="1" Margin="28,0,28,12">
+                <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <TextBlock FontSize="28" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Text" Value="{Binding SelectedItem.Header, ElementName=SettingsTabs}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsSelected, ElementName=GeneralTab}" Value="True">
+                                    <Setter Property="Text" Value="Диктовка" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <DockPanel Grid.Column="1" VerticalAlignment="Center" MaxWidth="230">
+                    <Ellipse x:Name="VoiceStatusDot" Width="7" Height="7" Margin="12,0,8,0"
+                             Fill="{DynamicResource AppSuccessBrush}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="VoiceStatusText" Style="{StaticResource Hint}" VerticalAlignment="Center"
+                               AutomationProperties.LiveSetting="Polite" />
+                </DockPanel>
             </Grid>
 
-            <TabControl x:Name="SettingsTabs" Grid.Row="1" TabStripPlacement="Left"
+            <TabControl x:Name="SettingsTabs" Grid.Row="1" Grid.ColumnSpan="2" TabStripPlacement="Left"
                         Background="Transparent" BorderThickness="0" Padding="0"
                         SelectionChanged="SettingsTabs_OnSelectionChanged">
                 <TabControl.Template>
                     <ControlTemplate TargetType="TabControl">
                         <Grid KeyboardNavigation.TabNavigation="Local">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="{StaticResource SettingsRailWidth}" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Border Background="{DynamicResource AppSurfaceBrush}" CornerRadius="12"
-                                    Padding="8,8,8,4" VerticalAlignment="Top">
-                                <TabPanel x:Name="HeaderPanel" IsItemsHost="True"
-                                          KeyboardNavigation.TabIndex="0"
-                                          KeyboardNavigation.DirectionalNavigation="Cycle" />
-                            </Border>
-                            <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Column="1"
+                            <TabPanel x:Name="HeaderPanel" Margin="12,0" VerticalAlignment="Top" IsItemsHost="True"
+                                      KeyboardNavigation.TabIndex="0" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                            <StackPanel VerticalAlignment="Bottom" Margin="24,0,12,14">
+                                <TextBlock Text="Автосохранение" Style="{StaticResource Hint}" />
+                                <TextBlock Text="Esc · Скрыть в трей" Style="{StaticResource Hint}" Margin="0,4,0,0" />
+                            </StackPanel>
+                            <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Column="1" Margin="28,0,24,0"
                                               ContentSource="SelectedContent" KeyboardNavigation.TabIndex="1"
                                               SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
                         </Grid>
                     </ControlTemplate>
                 </TabControl.Template>
-                <TabItem x:Name="GeneralTab" Header="Главная">
+                <TabItem x:Name="GeneralTab" Tag="&#xE80F;" Header="Главная">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <Border Padding="18,2,4,0">
+                    <Border Padding="0,0,4,0">
                         <StackPanel>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
@@ -686,23 +631,23 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Margin="0,0,20,0">
-                                        <TextBlock x:Name="VoiceStateTitle" Text="Готово к диктовке" Style="{StaticResource SectionTitle}" />
+                                        <TextBlock x:Name="VoiceStateTitle" FontSize="19" Text="Готово к диктовке" Style="{StaticResource SectionTitle}" />
                                         <TextBlock x:Name="VoiceStateDetail" Text="Нажмите кнопку запуска или используйте назначенное сочетание."
                                                    Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                         <Button x:Name="GeneralPauseButton" Content="Приостановить" Margin="0,0,8,0"
-                                                MinWidth="124" Padding="12,8"
+                                                MinWidth="124" Padding="12,8" Style="{StaticResource PauseAction}"
                                                 Click="PauseButton_OnClick" AutomationProperties.Name="Приостановить микрофон" />
                                         <Button x:Name="StartStopButton" Content="Начать"
                                                 Style="{StaticResource PrimaryButton}" Click="StartStopButton_OnClick"
                                                 AutomationProperties.Name="Начать диктовку" />
                                     </StackPanel>
                                 </Grid>
-                                <ItemsControl x:Name="ReadinessItems" Margin="0,10,0,0" Focusable="False">
+                                <ItemsControl x:Name="ReadinessItems" Margin="0,16,0,0" Focusable="False">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,1,0,0" Padding="0,7">
+                                            <Border BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,1,0,0" Padding="0,10">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto" />
@@ -785,7 +730,7 @@
                                                Margin="0,0,14,0" VerticalAlignment="Center" />
                                     <TextBlock x:Name="GeneralLastDictationText" Grid.Column="1" Style="{StaticResource Hint}"
                                                Margin="0,0,16,0" VerticalAlignment="Center"
-                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                               TextWrapping="Wrap"
                                                AutomationProperties.LiveSetting="Polite" />
                                     <Button Grid.Column="2" Content="Все записи" Style="{StaticResource CompactButton}" Margin="0"
                                             VerticalAlignment="Center" Click="AllRecordingsButton_OnClick"
@@ -800,19 +745,19 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="Поведение приложения" Style="{StaticResource SectionTitle}"
+                                        <TextBlock Text="Приложение" Style="{StaticResource SectionTitle}"
                                                    VerticalAlignment="Center" />
                                         <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                            <Button Content="Открыть словарь" Style="{StaticResource CompactButton}"
+                                            <Button Content="Словарь" Style="{StaticResource CompactButton}"
                                                     Click="OpenDictionaryButton_OnClick" AutomationProperties.Name="Открыть пользовательский словарь" />
-                                            <Button x:Name="ExitButton" Content="Выйти из приложения" Style="{StaticResource DangerButton}"
+                                            <Button x:Name="ExitButton" Content="Выйти" Style="{StaticResource DangerButton}"
                                                     Click="ExitButton_OnClick" AutomationProperties.Name="Выйти из Слог" />
                                         </StackPanel>
                                     </Grid>
                                     <CheckBox x:Name="AutostartCheck" Content="Запускать вместе с Windows"
                                               Checked="Autostart_OnChanged" Unchecked="Autostart_OnChanged"
                                               AutomationProperties.Name="Запускать вместе с Windows" />
-                                    <CheckBox x:Name="RestoreClipboardCheck" Content="Возвращать содержимое буфера обмена"
+                                    <CheckBox x:Name="RestoreClipboardCheck" Content="Восстанавливать буфер после вставки"
                                               Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
                                     <CheckBox x:Name="NotificationsCheck" Content="Показывать только важные уведомления"
                                               Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged"
@@ -825,14 +770,14 @@
                     </ScrollViewer>
                 </TabItem>
 
-                <TabItem x:Name="AudioTab" Header="Аудио">
+                <TabItem x:Name="AudioTab" Tag="&#xE720;" Header="Аудио">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <Border Padding="18,2,4,0">
+                    <Border Padding="0,0,4,0">
                         <StackPanel>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Микрофон" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock Text="Системный вариант следует за устройством по умолчанию Windows. Выбранный вручную микрофон не подменяется другим при отключении."
+                                    <TextBlock Text="По умолчанию используется устройство Windows."
                                                Style="{StaticResource Hint}" Margin="0,0,0,12" />
                                     <ComboBox x:Name="MicrophoneCombo" SelectionChanged="MicrophoneCombo_OnSelectionChanged"
                                               AutomationProperties.Name="Микрофон" />
@@ -849,8 +794,8 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Margin="0,0,24,0">
-                                        <TextBlock Text="Живой уровень" Style="{StaticResource SectionTitle}" />
-                                        <TextBlock Text="Говорите обычным голосом. Звук не записывается и не сохраняется для этого индикатора."
+                                        <TextBlock Text="Уровень звука" Style="{StaticResource SectionTitle}" />
+                                        <TextBlock Text="Проверка уровня не сохраняет звук."
                                                    Style="{StaticResource Hint}" Margin="0,0,0,14" />
                                         <ProgressBar x:Name="LevelMeter" Minimum="0" Maximum="100" Value="0"
                                                      AutomationProperties.Name="Уровень микрофона" />
@@ -867,7 +812,7 @@
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Звуковые сигналы" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock Text="Короткие сигналы подтверждают начало, остановку и ошибку. В запись они не попадают."
+                                    <TextBlock Text="Сигналы начала, остановки и ошибки не попадают в запись."
                                                Style="{StaticResource Hint}" Margin="0,0,0,6" />
                                     <CheckBox x:Name="SoundCheck" Content="Использовать звуковые сигналы"
                                               Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged"
@@ -907,13 +852,13 @@
                     </ScrollViewer>
                 </TabItem>
 
-                <TabItem x:Name="RecognitionTab" Header="Распознавание">
+                <TabItem x:Name="RecognitionTab" Tag="&#xE8C1;" Header="Распознавание">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <Border Padding="18,2,4,0">
+                    <Border Padding="0,0,4,0">
                         <StackPanel>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
-                                    <TextBlock Text="Как оформить диктовку" Style="{StaticResource SectionTitle}" />
+                                    <TextBlock Text="Оформление" Style="{StaticResource SectionTitle}" />
                                     <DockPanel Margin="0,0,0,10"><Button x:Name="ConfigureTextModelButton" DockPanel.Dock="Right" Content="Настроить Qwen" Click="OpenModelsTab_OnClick" Style="{StaticResource CompactButton}" /><TextBlock x:Name="RuntimeProfileText" Style="{StaticResource Hint}" VerticalAlignment="Center" /></DockPanel>
                                     <ComboBox x:Name="FormattingModeCombo" SelectionChanged="FormattingMode_OnChanged"
                                               AutomationProperties.Name="Режим оформления диктовки">
@@ -921,7 +866,7 @@
                                         <ComboBoxItem Content="Словарь и голосовые команды" Tag="fast" />
                                         <ComboBoxItem x:Name="QwenFormattingOption" Content="Qwen · пунктуация и абзацы" Tag="qwen" />
                                     </ComboBox>
-                                    <TextBlock Text="Дословный режим сохраняет повторы. Со словарём доступны голосовые команды и удаление явных обрывов в начале фразы."
+                                    <TextBlock Text="Голосовые команды доступны в режиме «Словарь»."
                                                Style="{StaticResource Hint}" Margin="0,10,0,0" TextWrapping="Wrap" />
                                     <TextBlock x:Name="LastTimingText" Style="{StaticResource Hint}" Margin="0,10,0,0" />
                                 </StackPanel>
@@ -929,13 +874,10 @@
 
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
-                                    <TextBlock Text="Распознавание и вставка" Style="{StaticResource SectionTitle}" />
-                                    <CheckBox x:Name="ContextualTermsCheck" Content="Уточнять написание терминов по контексту"
+                                    <TextBlock Text="Обработка речи" Style="{StaticResource SectionTitle}" />
+                                    <CheckBox x:Name="ContextualTermsCheck" Content="Уточнять термины по контексту" ToolTip="Например, «версия Python» и «питон в террариуме»."
                                               Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
-                                    <TextBlock Text="Например, «версия Python» и «питон в террариуме»." Style="{StaticResource Hint}" Margin="24,-2,0,6" />
-                                    <CheckBox x:Name="SpeechPunctuationCheck" Content="Пунктуация по речи" Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
-                                    <TextBlock Text="Модель расставляет знаки препинания и заглавные буквы по речи. Числа пишутся цифрами."
-                                               Style="{StaticResource Hint}" Margin="24,-2,0,4" TextWrapping="Wrap" />
+                                    <CheckBox x:Name="SpeechPunctuationCheck" Content="Расставлять знаки препинания по речи" ToolTip="Заглавные буквы и пунктуация по речи. Числа пишутся цифрами." Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
                                     <CheckBox x:Name="StructureCheck" Content="Разделять фразы, абзацы и списки"
                                               Checked="GeneralSetting_OnChanged" Unchecked="GeneralSetting_OnChanged" />
                                     <CheckBox x:Name="UnloadIdleFormatterCheck" Content="Выгружать модель пунктуации при простое"
@@ -950,7 +892,7 @@
                             <Border x:Name="CorrectionsCard" Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Мои исправления" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock Text="Укажите слово или короткую фразу из результата. Слог запомнит только эту замену на этом компьютере и применит её в обоих режимах."
+                                    <TextBlock Text="Замены хранятся на этом компьютере и работают в обоих режимах."
                                                Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,12" />
                                     <ComboBox x:Name="CorrectionList" SelectionChanged="CorrectionSelected"
                                               AutomationProperties.Name="Сохранённые исправления" Margin="0,0,0,10" />
@@ -966,7 +908,7 @@
                                         </StackPanel>
                                     </Grid>
                                     <WrapPanel Margin="0,12,0,0">
-                                        <Button x:Name="RememberCorrection" Content="Запомнить" Click="RememberCorrection_Click" Style="{StaticResource CompactButton}" Margin="0,0,8,0" />
+                                        <Button x:Name="RememberCorrection" Content="Запомнить" Click="RememberCorrection_Click" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" />
                                         <Button x:Name="ForgetCorrection" Content="Забыть" Click="ForgetCorrection_Click" Style="{StaticResource CompactButton}" IsEnabled="False" />
                                     </WrapPanel>
                                     <TextBlock x:Name="CorrectionStatus" Style="{StaticResource Hint}" Margin="0,8,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
@@ -999,33 +941,45 @@
                     </ScrollViewer>
                 </TabItem>
 
-                <TabItem x:Name="ModelsTab" Header="Модели">
+                <TabItem x:Name="ModelsTab" Tag="&#xE950;" Header="Модели">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <Border Padding="18,2,4,0">
+                    <Border Padding="0,0,4,0">
                         <StackPanel>
                             <Border Style="{StaticResource Card}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel>
-                                        <TextBlock Text="Модели распознавания" Style="{StaticResource SectionTitle}" />
-                                        <TextBlock x:Name="RecognitionModelStatusText" Text="GigaAM v4"
-                                                   Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
-                                        <TextBlock x:Name="MemoryUsageText" Text="Память процесса: измерение…"
-                                                   Typography.NumeralAlignment="Tabular"
-                                                   Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button x:Name="OptimizeMemoryButton" Content="Разгрузить память"
-                                                AutomationProperties.Name="Разгрузить память приложения"
-                                                Style="{StaticResource CompactButton}" Click="OptimizeMemoryButton_OnClick" />
-                                        <Button x:Name="ShowModelDownloadsButton" Content="Показать загрузку"
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0">
+                                        <Button x:Name="ShowModelDownloadsButton" Content="Загрузка"
                                                 Style="{StaticResource CompactButton}" Click="ShowModelDownloadsButton_OnClick" />
                                         <Button x:Name="RetryModelDownloadsButton" Content="Повторить"
                                                 Style="{StaticResource CompactButton}" Click="RetryModelDownloadsButton_OnClick" />
                                     </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="Распознавание речи" Style="{StaticResource SectionTitle}" />
+                                        <TextBlock x:Name="RecognitionModelStatusText" Text="GigaAM v4"
+                                                   Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Память приложения" Style="{StaticResource Hint}" />
+                                        <TextBlock x:Name="MemoryUsageText" FontSize="24" FontWeight="SemiBold" Margin="0,2,0,6"
+                                                   Typography.NumeralAlignment="Tabular" />
+                                        <TextBlock x:Name="EngineMemoryText" Style="{StaticResource Hint}" TextWrapping="Wrap" />
+                                        <Button x:Name="OptimizeMemoryButton" Content="Освободить память" HorizontalAlignment="Left"
+                                                AutomationProperties.Name="Разгрузить память приложения" Margin="0,16,0,0"
+                                                Style="{StaticResource CompactButton}" Click="OptimizeMemoryButton_OnClick" />
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Padding="20,0,0,0" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource AppBorderBrush}">
+                                        <StackPanel>
+                                            <TextBlock Text="Размер модели" Style="{StaticResource Hint}" />
+                                            <TextBlock x:Name="ModelSizeText" FontSize="24" FontWeight="SemiBold" Margin="0,2,0,6"
+                                                       Typography.NumeralAlignment="Tabular" />
+                                            <TextBlock Text="GigaAM v4 · русский и английский" Style="{StaticResource Hint}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Border>
                                 </Grid>
                             </Border>
                             <Border x:Name="TextEditorModelCard" Style="{StaticResource Card}">
@@ -1040,7 +994,7 @@
                                                   Checked="AutoQwen_OnChanged" Unchecked="AutoQwen_OnChanged" />
                                     </DockPanel>
                                     <TextBlock x:Name="LocalQwenStatusText" Style="{StaticResource Hint}" Margin="0,8,0,4" />
-                                    <TextBlock Text="Qwen остаётся в памяти до закрытия Слога. В режиме «Дословно» автозапуск отключён."
+                                    <TextBlock Text="Qwen остаётся в памяти до закрытия Слога. В режиме «Дословно» автозапуск выключен."
                                                Style="{StaticResource Hint}" Margin="0,0,0,14" />
                                     <TextBlock Text="Адрес локального сервера" Style="{StaticResource Hint}" Margin="0,0,0,5" />
                                     <DockPanel>
@@ -1061,22 +1015,22 @@
                     </ScrollViewer>
                 </TabItem>
 
-                <TabItem x:Name="TextTab" Header="Текст">
+                <TabItem x:Name="TextTab" Tag="&#xE8A5;" Header="Текст">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <Grid Margin="18,0,4,0" Grid.IsSharedSizeScope="True" MinHeight="566"
+                    <Grid Margin="0,0,4,0" Grid.IsSharedSizeScope="True" MinHeight="586"
                           Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                             <Border Grid.Row="0" Grid.ColumnSpan="2" Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Текст и аудио" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock Text="Откройте аудиофайл или вставьте текст. Слог обрабатывает длинные записи по частям на этом компьютере."
+                                    <TextBlock Text="Длинные записи обрабатываются по частям на этом компьютере."
                                                Style="{StaticResource Hint}" Margin="0,0,0,12" />
                                     <WrapPanel>
-                                        <Button x:Name="OpenAudioButton" Content="Открыть аудио" Click="OpenAudio_OnClick" Margin="0,0,8,8" />
+                                        <Button x:Name="OpenAudioButton" Content="Открыть аудио" Style="{StaticResource PrimaryButton}" Click="OpenAudio_OnClick" Margin="0,0,8,8" />
                                         <Button x:Name="CancelTextButton" Content="Отменить" Click="CancelText_OnClick" IsEnabled="False" Margin="0,0,8,8" />
                                         <Button x:Name="ClearTextButton" Content="Очистить" Click="ClearText_OnClick" Margin="0,0,8,8" />
-                                        <Button Content="Запомнить замену…" Click="LearnSelection_Click" Margin="0,0,0,8"
+                                        <Button Content="Запомнить замену" Click="LearnSelection_Click" Margin="0,0,0,8"
                                                 ToolTip="Выделите в тексте слово или фразу, которую нужно исправлять." />
                                     </WrapPanel>
                                     <TextBlock x:Name="TextWorkStatus" Text="WAV, MP3, M4A, FLAC · без загрузки в облако"
@@ -1144,14 +1098,14 @@
                     </ScrollViewer>
                 </TabItem>
 
-                <TabItem x:Name="AppearanceTab" Header="Внешний вид">
+                <TabItem x:Name="AppearanceTab" Tag="&#xE790;" Header="Внешний вид">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <Border Padding="18,2,4,0">
+                    <Border Padding="0,0,4,0">
                         <StackPanel>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Тема" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock Text="Системная тема следует за настройкой приложений Windows. Светлая и тёмная темы фиксируются независимо."
+                                    <TextBlock Text="Системная тема меняется вместе с Windows."
                                                Style="{StaticResource Hint}" Margin="0,0,0,12" />
                                     <ListBox x:Name="ThemeCombo" SelectionChanged="ThemeCombo_OnSelectionChanged"
                                              AutomationProperties.Name="Тема приложения"
@@ -1184,6 +1138,7 @@
                                                                 </Trigger>
                                                                 <Trigger Property="IsSelected" Value="True">
                                                                     <Setter TargetName="Tile" Property="Background" Value="{DynamicResource AppSelectionBrush}" />
+                                                            <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AppSelectionIconBrush}" />
                                                                     <Setter TargetName="Tile" Property="TextElement.Foreground" Value="{DynamicResource AppSelectionTextBrush}" />
                                                                 </Trigger>
                                                             </ControlTemplate.Triggers>
@@ -1260,7 +1215,7 @@
                                     <TextBlock Text="Движение" Style="{StaticResource SectionTitle}" />
                                     <TextBlock x:Name="MotionStatus" Style="{StaticResource Hint}"
                                                AutomationProperties.Name="Состояние анимаций" />
-                                    <TextBlock Text="Слог автоматически упрощает переходы и отключает непрерывные эффекты, когда Windows выключает анимации или включает высокую контрастность."
+                                    <TextBlock Text="При высокой контрастности Windows анимации отключаются."
                                                Style="{StaticResource Hint}" Margin="0,8,0,0" />
                                 </StackPanel>
                             </Border>
@@ -1269,14 +1224,14 @@
                     </ScrollViewer>
                 </TabItem>
 
-                <TabItem x:Name="HistoryTab" Header="История">
+                <TabItem x:Name="HistoryTab" Tag="&#xE81C;" Header="История">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <Border Padding="18,2,4,0">
+                    <Border Padding="0,0,4,0">
                         <StackPanel>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Последние записи" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock Text="Слушайте и распознавайте три последние записи — в том числе после сбоя. «Получить текст» откроет результат в редакторе. Аудио хранится только на этом компьютере."
+                                    <TextBlock Text="Аудио хранится только на этом компьютере. «Получить текст» откроет запись в редакторе."
                                                Style="{StaticResource Hint}" Margin="0,0,0,12" />
                                     <CheckBox x:Name="HistorySaveCheck"
                                               Content="Сохранять три последние записи"
@@ -1378,8 +1333,6 @@
                 </TabItem>
             </TabControl>
 
-            <TextBlock Grid.Row="2" Text="Esc — скрыть в трей · настройки сохраняются автоматически"
-                       Style="{StaticResource Hint}" HorizontalAlignment="Right" Margin="0,12,0,0" />
         </Grid>
     </Grid>
 </Window>

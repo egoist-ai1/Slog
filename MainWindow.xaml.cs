@@ -240,6 +240,8 @@ public partial class MainWindow : Window, IDisposable
         remove => _themeService.ThemeChanged -= value;
     }
 
+    internal ActivationConfiguration CurrentActivationConfiguration => _activationConfiguration;
+
     public ActivationBinding CurrentActivationBinding => _activationConfiguration.Binding;
 
     public KeyboardShortcut? CurrentCustomShortcut => _activationConfiguration.CustomShortcut;

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -8,6 +9,10 @@ internal static partial class DictationLayout
     private const int MaximumCharacters = 32_768;
     private const int MinimumParagraphCharacters = 100;
     private const int MatchTimeoutMs = 100;
+    private static readonly SearchValues<char> LiteralCharacters =
+        SearchValues.Create("\\/@`<>{}=_|[]()\"«»#*\t");
+    private static readonly SearchValues<char> Boundaries = SearchValues.Create(",.!?");
+    private static readonly SearchValues<char> AmbiguousSyntax = SearchValues.Create(".-–—");
     private const string SentenceStart = @"(?:^|(?<=[.!?])[ \t]+)";
     private const string Imperative =
         @"(?:сохрани(?:те)?|перезапусти(?:те)?|открой(?:те)?|закрой(?:те)?|проверь(?:те)?|" +
@@ -22,6 +27,9 @@ internal static partial class DictationLayout
 
         try
         {
+            if (text.AsSpan().IndexOfAny('\r', '\n') < 0)
+                return FormatLine(text, cleanRepetitions);
+
             StringBuilder? result = null;
             var start = 0;
             var written = 0;
@@ -29,7 +37,7 @@ internal static partial class DictationLayout
             {
                 var lineEnd = text.AsSpan(start).IndexOfAny('\r', '\n');
                 var end = lineEnd < 0 ? text.Length : start + lineEnd;
-                var line = start == 0 && end == text.Length ? text : text[start..end];
+                var line = text[start..end];
                 var formatted = FormatLine(line, cleanRepetitions);
                 if (formatted != line)
                 {
@@ -52,10 +60,10 @@ internal static partial class DictationLayout
         if (line.Length == 0 || !char.IsLetter(line[0]) ||
             (line.Length < MinimumParagraphCharacters && !line.Contains(',') &&
                 (!cleanRepetitions || (!line.Contains('…') && !line.Contains("...", StringComparison.Ordinal)))) ||
-            LiteralSyntax().IsMatch(line))
+            HasLiteralSyntax(line))
             return line;
 
-        if (cleanRepetitions)
+        if (cleanRepetitions && (line.Contains('…') || line.Contains("...", StringComparison.Ordinal)))
         {
             line = InterruptedStart().Replace(line, match =>
             {
@@ -79,49 +87,90 @@ internal static partial class DictationLayout
         if (list is not null)
             return list;
 
-        if (line.Contains(',')) line = SeparateRequests(line);
-        if (line.Length < MinimumParagraphCharacters) return line;
+        return FormatBoundaries(line);
+    }
 
+    private static string FormatBoundaries(string line)
+    {
+        // Императив после принятой запятой не может быть вводной фразой абзаца.
+        // Проверяем обе границы за один проход по исходной строке.
+        (int Punctuation, int Next) firstEdit = default;
+        List<(int Punctuation, int Next)>? additionalEdits = null;
+        var length = line.Length;
+        var sentenceStart = 0;
         var paragraphStart = 0;
-        return ParagraphTransition().Replace(line, match =>
+        var remaining = line.AsSpan();
+        while (true)
         {
-            if (match.Index - paragraphStart < MinimumParagraphCharacters)
-                return match.Value;
+            var offset = remaining.IndexOfAny(Boundaries);
+            if (offset < 0) break;
+            var punctuation = line.Length - remaining.Length + offset;
+            remaining = remaining[(offset + 1)..];
+            if (remaining.IsEmpty || remaining[0] != ' ') continue;
+            remaining = remaining.TrimStart(' ');
+            if (remaining.IsEmpty || !char.IsLetter(remaining[0])) continue;
 
-            paragraphStart = match.Index + match.Length;
-            return Environment.NewLine + Environment.NewLine;
+            var next = line.Length - remaining.Length;
+            if (line[punctuation] != ',')
+            {
+                sentenceStart = next;
+                if (punctuation + 1 - paragraphStart < MinimumParagraphCharacters ||
+                    remaining[0] is not ('Ч' or 'О' or 'П' or 'В') ||
+                    !ParagraphTransition().IsMatch(remaining)) continue;
+
+                length += 2 * Environment.NewLine.Length - (next - punctuation - 1);
+                paragraphStart = next;
+            }
+            else
+            {
+                var first = line.AsSpan(sentenceStart, punctuation - sentenceStart);
+                if (!RequestWithObject().IsMatch(first) || DependentClause().IsMatch(first) ||
+                    !FollowingRequest().IsMatch(remaining))
+                    continue;
+                sentenceStart = next;
+            }
+
+            if (firstEdit.Next == 0) firstEdit = (punctuation, next);
+            else (additionalEdits ??= []).Add((punctuation, next));
+        }
+        if (firstEdit.Next == 0) return line;
+
+        // Выделяем только итоговую строку для одиночного изменения.
+        // При нескольких изменениях храним позиции, без копий текста.
+        return string.Create(length, (line, firstEdit, additionalEdits), static (output, state) =>
+        {
+            var copied = 0;
+            WriteBoundary(state.line, ref copied, ref output, state.firstEdit);
+            if (state.additionalEdits is not null)
+                foreach (var edit in state.additionalEdits)
+                    WriteBoundary(state.line, ref copied, ref output, edit);
+            state.line.AsSpan(copied).CopyTo(output);
         });
     }
 
-    private static string SeparateRequests(string line)
+    private static void WriteBoundary(string line, ref int copied, ref Span<char> output,
+        (int Punctuation, int Next) edit)
     {
-        // Проверяем каждую запятую по левому и правому контексту. После
-        // принятой границы следующий императив становится началом предложения.
-        StringBuilder? result = null;
-        var written = 0;
-        var sentenceStart = 0;
-        foreach (var match in ClauseBoundary().EnumerateMatches(line))
+        var prefix = line.AsSpan(copied, edit.Punctuation - copied);
+        prefix.CopyTo(output);
+        output = output[prefix.Length..];
+        if (line[edit.Punctuation] == ',')
         {
-            var next = match.Index + match.Length;
-            if (line[match.Index] != ',')
-            {
-                sentenceStart = next;
-                continue;
-            }
-
-            var first = line.AsSpan(sentenceStart, match.Index - sentenceStart);
-            if (!RequestWithObject().IsMatch(first) || DependentClause().IsMatch(first) ||
-                !FollowingRequest().IsMatch(line.AsSpan(next)))
-                continue;
-
-            result ??= new StringBuilder(line.Length);
-            result.Append(line.AsSpan(written, match.Index - written))
-                .Append('.').Append(line.AsSpan(match.Index + 1, next - match.Index - 1))
-                .Append(char.ToUpperInvariant(line[next]));
-            sentenceStart = next;
-            written = next + 1;
+            var spacing = line.AsSpan(edit.Punctuation + 1, edit.Next - edit.Punctuation - 1);
+            output[0] = '.';
+            spacing.CopyTo(output[1..]);
+            output[spacing.Length + 1] = char.ToUpperInvariant(line[edit.Next]);
+            output = output[(spacing.Length + 2)..];
+            copied = edit.Next + 1;
+            return;
         }
-        return result is null ? line : result.Append(line.AsSpan(written)).ToString();
+
+        output[0] = line[edit.Punctuation];
+        var newline = Environment.NewLine.AsSpan();
+        newline.CopyTo(output[1..]);
+        newline.CopyTo(output[(1 + newline.Length)..]);
+        output = output[(1 + 2 * newline.Length)..];
+        copied = edit.Next;
     }
 
     private static string? FormatList(string line)
@@ -171,9 +220,24 @@ internal static partial class DictationLayout
         : char.ToUpperInvariant(value[0]) + value[1..];
 
     // Явное форматирование, пути, URL, цитаты, операторы и фрагменты кода.
-    [GeneratedRegex("""[\\/@`<>{}=_|\[\]()"«»#*]|[\t]|\p{L}\.\p{L}|\s[-–—]\s[-–—]""",
-        RegexOptions.CultureInvariant, MatchTimeoutMs)]
-    private static partial Regex LiteralSyntax();
+    private static bool HasLiteralSyntax(ReadOnlySpan<char> line)
+    {
+        if (line.IndexOfAny(LiteralCharacters) >= 0) return true;
+        var start = 1;
+        while (start + 1 < line.Length)
+        {
+            var offset = line[start..^1].IndexOfAny(AmbiguousSyntax);
+            if (offset < 0) break;
+            var i = start + offset;
+            start = i + 1;
+            if (line[i] == '.' && char.IsLetter(line[i - 1]) && char.IsLetter(line[i + 1]))
+                return true;
+            if (line[i] is '-' or '–' or '—' && char.IsWhiteSpace(line[i - 1]) &&
+                char.IsWhiteSpace(line[i + 1]) && i + 2 < line.Length && line[i + 2] is '-' or '–' or '—')
+                return true;
+        }
+        return false;
+    }
 
     // Оборванное слово помечено многоточием и непосредственно повторено целиком.
     // Вариант с «я» разрешён только при повторе того же короткого начала.
@@ -187,8 +251,6 @@ internal static partial class DictationLayout
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeoutMs)]
     private static partial Regex ShortWord();
 
-    [GeneratedRegex(@"[,.!?][ ]+(?=\p{L})", RegexOptions.CultureInvariant, MatchTimeoutMs)]
-    private static partial Regex ClauseBoundary();
 
     [GeneratedRegex(@"^(?:(?:затем|после этого)[ ]+)?(?:не[ ]+)?" + Imperative +
         @"[ ]+[\p{L}\p{N} -]{1,120}$",
@@ -213,8 +275,7 @@ internal static partial class DictationLayout
     [GeneratedRegex(@"[.!?][ ]+\p{Lu}", RegexOptions.CultureInvariant, MatchTimeoutMs)]
     private static partial Regex SentenceInsideItem();
 
-    [GeneratedRegex(@"(?<=[.!?])[ ]+(?=(?:Что касается|Отдельно (?:отмечу|скажу|добавлю)|" +
-        @"Подводя итог|В заключение)\b)",
-        RegexOptions.CultureInvariant, MatchTimeoutMs)]
+    [GeneratedRegex(@"^(?:Что касается|Отдельно (?:отмечу|скажу|добавлю)|" +
+        @"Подводя итог|В заключение)\b", RegexOptions.CultureInvariant, MatchTimeoutMs)]
     private static partial Regex ParagraphTransition();
 }

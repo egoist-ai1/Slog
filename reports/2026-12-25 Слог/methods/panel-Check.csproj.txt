@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>Egoist.Voice.Tests</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <SatelliteResourceLanguages>ru;en</SatelliteResourceLanguages>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="NAudio.Core">
+      <HintPath>$(Stage)/NAudio.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="Egoist.Voice">
+      <HintPath>$(Stage)/Egoist.Voice.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

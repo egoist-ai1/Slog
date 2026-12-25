@@ -1,0 +1,41 @@
+<!doctype html><meta charset="utf-8"><title>SLGBOOT</title>
+<input id="a" autofocus><textarea id="b"></textarea><input id="c" type="password">
+<div contenteditable="true" role="textbox" aria-multiline="true" id="d"></div><input id="e" readonly>
+<input id="f" maxlength="3">
+<script>
+const items=[...document.querySelectorAll("input,textarea,div")];
+let focusCount=0, resetCount=0;
+function state(){
+  const mask=items.map(x=>{const v=x.value??x.innerText;return v===''?'0':v==='Slog2026'?'1':'2'}).join('');
+  const joined=items.map(x=>x.value??x.innerText).join(""); let hash=2166136261;
+  for(let n=0;n<joined.length;n++)hash=Math.imul(hash^joined.charCodeAt(n),16777619)>>>0;
+  document.title='SLGCHK-'+(document.activeElement.id||'x')+'-'+mask+'-'+focusCount+'-'+resetCount+'-'+hash;
+}
+addEventListener('focusin',()=>{focusCount++;state()});addEventListener('input',state);
+addEventListener('keydown',e=>{
+  if(!/^F[2-9]$/.test(e.key))return;
+  e.preventDefault();e.stopPropagation();
+  if(e.key==='F8'){
+    items[1].focus(); items[0].focus();
+  }else if(e.key==='F9'){
+    for(const x of items){ if('value' in x)x.value=''; else x.textContent=''; }
+    items[0].focus(); resetCount++;
+  }else items[Number(e.key.slice(1))-2].focus();
+  state();
+});
+items[0].focus();state();
+window.addEventListener('focus', () => {
+  if (resetCount < 1) return;
+  setTimeout(() => {
+    const field = document.activeElement;
+    field.blur();
+    setTimeout(() => field.focus(), 60);
+  }, 340);
+});
+</script>
+
+<script>
+window.addEventListener("focus", () => {
+ const times=[];
+ for (let d of times) setTimeout(()=>{ const t=document.activeElement; t.blur(); setTimeout(()=>t.focus(),65);},d);
+});</script><script>addEventListener("mousedown",e=>{if(resetCount===24){e.preventDefault();focusCount++;state();}});</script>

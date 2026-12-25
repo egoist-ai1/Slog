@@ -1,0 +1,112 @@
+[
+  {
+    "run": "-base-1",
+    "metrics": {
+      "id": "stress200-base-1",
+      "wallMs": 8056.48,
+      "fileMs": 7990.16,
+      "peakWS": 417800192,
+      "peakPrivate": 365928448,
+      "handles": 385
+    },
+    "result": [
+      "PASS",
+      "iterations=200",
+      "coldMs=1180,7",
+      "p50Ms=29,6",
+      "p95Ms=37,4",
+      "maxMs=39,5",
+      "privateBytesDelta=-843776",
+      "handleDelta=3",
+      "textSha256=1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"
+    ]
+  },
+  {
+    "run": "-base-4",
+    "metrics": {
+      "id": "stress200-base-4",
+      "wallMs": 7396.64,
+      "fileMs": 7359.03,
+      "peakWS": 413560832,
+      "peakPrivate": 362393600,
+      "handles": 383
+    },
+    "result": [
+      "PASS",
+      "iterations=200",
+      "coldMs=1032,8",
+      "p50Ms=29,4",
+      "p95Ms=35,6",
+      "maxMs=45,0",
+      "privateBytesDelta=892928",
+      "handleDelta=1",
+      "textSha256=1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"
+    ]
+  },
+  {
+    "run": "-new-2",
+    "metrics": {
+      "id": "stress200-new-2",
+      "wallMs": 7481.65,
+      "fileMs": 7430.95,
+      "peakWS": 415617024,
+      "peakPrivate": 363773952,
+      "handles": 383
+    },
+    "result": [
+      "PASS",
+      "iterations=200",
+      "coldMs=1007,8",
+      "p50Ms=30,1",
+      "p95Ms=34,9",
+      "maxMs=37,5",
+      "privateBytesDelta=917504",
+      "handleDelta=3",
+      "textSha256=1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"
+    ]
+  },
+  {
+    "run": "-new-3",
+    "metrics": {
+      "id": "stress200-new-3",
+      "wallMs": 8020.35,
+      "fileMs": 7973.89,
+      "peakWS": 415379456,
+      "peakPrivate": 364371968,
+      "handles": 383
+    },
+    "result": [
+      "PASS",
+      "iterations=200",
+      "coldMs=1088,5",
+      "p50Ms=32,4",
+      "p95Ms=38,8",
+      "maxMs=43,2",
+      "privateBytesDelta=2404352",
+      "handleDelta=3",
+      "textSha256=1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"
+    ]
+  },
+  {
+    "run": "new-extra",
+    "metrics": {
+      "id": "stress200",
+      "wallMs": 8907.08,
+      "fileMs": 8876.16,
+      "peakWS": 420446208,
+      "peakPrivate": 369434624,
+      "handles": 385
+    },
+    "result": [
+      "PASS",
+      "iterations=200",
+      "coldMs=1247,6",
+      "p50Ms=34,6",
+      "p95Ms=41,6",
+      "maxMs=60,3",
+      "privateBytesDelta=401408",
+      "handleDelta=3",
+      "textSha256=1c6c09808b88df5c397c3600e9e0fdb1525c772f719be2a2d93cb9094be7788e"
+    ]
+  }
+]

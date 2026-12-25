@@ -1,5 +1,13 @@
 # Egoist Voice — application map
 
+## Изменения в 3.8.4
+
+За связь клика с началом диктовки отвечают `MousePushToTalkService`, `FieldFocusWatch`, `PressTarget` и `MainWindow.TextDelivery.cs`. Проверку длины перед вставкой покрывает `DictationDeliveryServiceTests`, отложенную инициализацию словаря — `UserDictionaryLazyMatchingTests`.
+
+Навигация и переключатели находятся в `Themes/SettingsNavigation.xaml`. Состояние окна и статистика памяти — в `SettingsWindow.Status.cs`. Вкладки собраны в `SettingsWindow.xaml`. Проверки — в `SettingsRefreshTests` и `CorrectionPanelTests`. [Сравнение семи страниц](<../reports/2026-12-25 Слог/Сравнение.html>).
+
+По захвату см. `CaptureSessionBuffer`, `StreamingCaptureConverter`, `AudioSignalAnalyzer` и тесты `CaptureIsolationTests`, `StreamingConversionBoundaryTests`. Отмену ожидания движка проверяет `GigaAmV4LifetimeTests`, возвращение фокуса — `TakeFlowTests`.
+
 ## Compact 3.6.0
 
 Границы быстрых нажатий, оценку фона и окончание записи проверяют `Services/AudioCaptureService.cs` и `AudioCaptureServiceTests`. Запись чисел проверяют `Core/RussianNumberNormalizer.cs`, `PostProcessingTests` и `DualHeadRussianSpeechTests`.

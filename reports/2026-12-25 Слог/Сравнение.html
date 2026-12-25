@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Слог · До и после</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#121214;color:#f6f6f3;font:15px/1.45 "Segoe UI Variable", "Segoe UI",sans-serif}
+main{max-width:2232px;margin:0 auto;padding:clamp(18px,3vw,58px)}
+header,nav,section,figcaption{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:clamp(30px,3.2vw,56px);line-height:1.14;font-weight:580;margin:10px 0 6px;letter-spacing:-.045em}
+p{color:#b8b8bd;margin:0}
+small{font:600 12px "Segoe UI", sans-serif;text-transform:uppercase;letter-spacing:.14em;color:#d6fc3b}
+nav{justify-content:flex-start;margin:32px 0 18px;gap:6px;border-top:1px solid #343438;padding-top:20px}
+button,select{font:inherit;background:#212124;border:1px solid #36363b;border-radius:12px;color:inherit;padding:10px 15px;cursor:pointer}
+button:hover,select:hover{background:#323236}
+button[aria-pressed=true]{background:#d6fc3b;color:#101010;border-color:#d6fc3b;font-weight:600}
+button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #e1ff6f;outline-offset:4px}
+section{align-items:start;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(14px,1.5vw,30px)}
+figure{margin:0;min-width:0}
+figcaption{margin:0 2px 11px;font-size:16px;font-weight:560}
+figcaption span{font-size:13px;color:#adadb2;font-weight:400}
+a{color:#d6fc3b;text-underline-offset:4px}
+figure a{display:block;border-radius:15px;overflow:hidden;line-height:0;box-shadow:0 0 0 1px #39393b}
+img{width:100%;height:auto}
+aside{display:flex;align-items:baseline;gap:12px;margin:20px 0;color:#bbbcc0;max-width:1060px}
+aside b{color:#d6fc3b;flex-shrink:0;font-variant-numeric:tabular-nums}
+footer{margin-top:26px;padding-top:18px;border-top:1px solid #353537;color:#a8a8ae;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:13px}
+@media(max-width:900px){section{grid-template-columns:1fr}button,select{padding:8px 11px}nav{margin-top:20px}figcaption{margin-top:8px}}
+</style>
+<main>
+<header><div><small>Слог &nbsp; / &nbsp; Windows</small><h1>До и после</h1><p>7 страниц настроек · 3 режима · 42 снимка</p></div>
+<select aria-label="Тема и размер окна" id="theme"><option value="dark">Тёмная · 1040 × 760</option><option value="light">Светлая · 1040 × 760</option><option value="contrast-min">Контрастная · 760 × 560</option></select></header>
+<nav aria-label="Разделы"><button type="button" data-page="general" aria-pressed="true">Главная</button><button type="button" data-page="feedback" aria-pressed="false">Аудио</button><button type="button" data-page="recognition" aria-pressed="false">Распознавание</button><button type="button" data-page="models" aria-pressed="false">Модели</button><button type="button" data-page="text-filled" aria-pressed="false">Текст</button><button type="button" data-page="appearance" aria-pressed="false">Внешний вид</button><button type="button" data-page="history-filled" aria-pressed="false">История</button></nav>
+<section aria-label="Снимки окна">
+<figure><figcaption>До <span>Версия 3.8.3</span></figcaption><a href="before/general-dark.png" target="_blank"><img src="before/general-dark.png" alt="Главная до изменений"></a></figure>
+<figure><figcaption>После <span>Локальная сборка</span></figcaption><a href="after/general-dark.png" target="_blank"><img src="after/general-dark.png" alt="Главная после изменений"></a></figure>
+</section>
+<aside aria-live="polite"><b id="number"></b><div id="note"></div></aside>
+<footer><span>Нажмите на снимок, чтобы открыть оригинал. Стрелки ← и → переключают страницы.</span><a href="Отчёт.md">Отчёт и методика</a></footer>
+</main>
+<script>
+const modes=document.querySelector('#theme'),buttons=[...document.querySelectorAll('nav button')],pictures=[...document.images];
+const notes=[
+'В заголовке виден статус микрофона. Кнопка возобновления одна, а строка устройства открывает аудионастройки.',
+'Микрофон, шкала уровня и сигналы собраны в три группы. Переключатели выровнены справа.',
+'В стандартном окне теперь видны оба действия личного словаря. При минимальной высоте доступна прокрутка.',
+'Отдельно показаны рабочий набор процесса и размер файлов модели. Превью запускается без прогрева распознавания.',
+'При минимальном размере окно сохраняет читаемую высоту полей. Нижние действия доступны по прокрутке.',
+'Тему можно выбрать по образцу. Смена разделов происходит без переходной анимации.',
+'Сценарий показывает три тестовые записи. История обновляется при открытии страницы.'
+];
+let page=0;
+function show(i){
+ page=(i+buttons.length)%buttons.length;
+ const button=buttons[page],variant=modes.value;
+ buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===page)));
+ pictures.forEach((image,j)=>{
+ const path=(j?'after/':'before/')+button.dataset.page+'-'+variant+'.png';
+ image.alt=button.textContent+(j?' после изменений':' до изменений');
+ image.src=path;image.parentElement.href=path;
+ });
+ document.querySelector('#number').textContent=(page+1)+' / '+buttons.length;
+ document.querySelector('#note').textContent=notes[page];
+}
+buttons.forEach((b,i)=>b.onclick=()=>show(i));
+modes.onchange=()=>show(page);
+document.addEventListener('keydown',e=>{
+ if(e.target===modes||e.altKey||e.ctrlKey||e.metaKey)return;
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();show(page+(e.key==='ArrowRight'?1:-1));buttons[page].focus()}
+});
+show(0);
+</script>
+</html>

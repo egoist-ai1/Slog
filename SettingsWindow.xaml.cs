@@ -4,7 +4,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Egoist.Voice.Controls;
@@ -32,8 +31,6 @@ public partial class SettingsWindow : Window
     private bool _closed;
     private Task? _microphoneRefreshTask;
     private bool _recognitionModelPreviewActive;
-    private FrameworkElement? _pageTransitionElement;
-    private TranslateTransform? _pageTransitionOffset;
     public bool DiagnosticPreview { get; set; }
 
     public SettingsWindow(MainWindow mainWindow, DictationSettingsService settingsService, Action? quit = null)
@@ -85,7 +82,6 @@ public partial class SettingsWindow : Window
             {
                 FlushPendingVolumeSettings();
                 UpdateActivityTimers();
-                StopPageTransition();
                 _textOperation?.Cancel();
                 _recentRecordings.StopPlayback();
                 _mainWindow.ScheduleIdleWorkingSetCheck();
@@ -96,7 +92,6 @@ public partial class SettingsWindow : Window
             UpdateActivityTimers();
             if (WindowState == WindowState.Minimized)
             {
-                StopPageTransition();
                 _mainWindow.ScheduleIdleWorkingSetCheck();
             }
         };
@@ -115,7 +110,6 @@ public partial class SettingsWindow : Window
             _levelTimer.Stop();
             _stateTimer.Stop();
             _textOperation?.Cancel();
-            StopPageTransition();
             _volumeSaveTimer.Stop();
             _mainWindow.AudioCaptureStateChanged -= OnAudioCaptureStateChanged;
             _mainWindow.ThemeChanged -= OnThemeChanged;
@@ -348,7 +342,7 @@ public partial class SettingsWindow : Window
             ContextualTermsCheck.IsChecked = settings.ContextualTerms;
             StructureCheck.IsChecked = settings.StructureDictation;
             StructureCheck.IsEnabled = settings.FormatSpeechPunctuation;
-            if (_corrections == null) LoadCorrections();
+            if (RecognitionTab.IsSelected && _corrections == null) LoadCorrections();
             UnloadIdleFormatterCheck.IsChecked = settings.UnloadFormatterOnIdle;
             var legacyFormattingControls = _mainWindow.CanUnloadSpeechFormatter
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -469,8 +463,7 @@ public partial class SettingsWindow : Window
     {
         try
         {
-            PauseButton.IsEnabled = false;
-            GeneralPauseButton.IsEnabled = false;
+            SetPauseAvailability(false);
             var state = _mainWindow.CurrentAudioCaptureState;
             await _mainWindow.SetMicrophonePausedAsync(!state.IsUserPaused);
             RefreshMicrophones();
@@ -481,8 +474,7 @@ public partial class SettingsWindow : Window
         }
         finally
         {
-            PauseButton.IsEnabled = !_mainWindow.IsCaptureOperationPending;
-            GeneralPauseButton.IsEnabled = !_mainWindow.IsCaptureOperationPending;
+            SetPauseAvailability(!_mainWindow.IsCaptureOperationPending);
             UpdateControlCenterState();
         }
     }
@@ -491,6 +483,7 @@ public partial class SettingsWindow : Window
     {
         try
         {
+            _renderedState = null;
             StartStopButton.IsEnabled = false;
             await _mainWindow.ToggleRecordingAsync();
         }
@@ -646,13 +639,13 @@ public partial class SettingsWindow : Window
             _loading = true;
             try { AutostartCheck.IsChecked = AutostartService.IsEnabled(); }
             finally { _loading = false; }
-            UpdateReadiness();
+            UpdateControlCenterState();
             return;
         }
 
         // Remember the explicit choice so startup restores the entry only while the user wants it.
         _settingsService.Save(_settingsService.Load() with { Autostart = wanted });
-        UpdateReadiness();
+        UpdateControlCenterState();
     }
 
     private void SoundVolumeSlider_OnValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -731,6 +724,7 @@ public partial class SettingsWindow : Window
 
     private void LoadForShow()
     {
+        _renderedState = null;
         _corrections = null;
         LoadGeneralSettings();
         RefreshMicrophones();
@@ -741,62 +735,27 @@ public partial class SettingsWindow : Window
         RequestMicrophoneInventoryRefresh();
     }
 
-    private void StopPageTransition()
-    {
-        if (_pageTransitionElement is not { } content) return;
-        content.BeginAnimation(OpacityProperty, null);
-        _pageTransitionOffset?.BeginAnimation(TranslateTransform.YProperty, null);
-        content.Opacity = 1;
-        content.RenderTransform = Transform.Identity;
-        _pageTransitionElement = null;
-        _pageTransitionOffset = null;
-    }
-
     private void SettingsTabs_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ReferenceEquals(e.Source, SettingsTabs)) return;
         UpdateActivityTimers();
-        StopPageTransition();
-        if (!IsLoaded || SettingsTabs.SelectedItem is not TabItem { Content: FrameworkElement content })
-            return;
-
-        content.Opacity = 1;
-        content.RenderTransform = Transform.Identity;
-        if (_mainWindow.ReducedMotion || !IsVisible || WindowState == WindowState.Minimized)
-            return;
-
-        var offset = new TranslateTransform(0, 6);
-        _pageTransitionElement = content;
-        _pageTransitionOffset = offset;
-        content.RenderTransform = offset;
-        content.Opacity = 0;
-        var easing = Motion.EaseOut();
-        var fade = new DoubleAnimation(0, 1, Motion.Content) { EasingFunction = easing };
-        var slide = new DoubleAnimation(6, 0, Motion.Content) { EasingFunction = easing };
-        Timeline.SetDesiredFrameRate(fade, _mainWindow.MotionFrameRate);
-        Timeline.SetDesiredFrameRate(slide, _mainWindow.MotionFrameRate);
-        slide.Completed += (_, _) =>
-        {
-            if (ReferenceEquals(_pageTransitionElement, content))
-            {
-                StopPageTransition();
-            }
-        };
-        content.BeginAnimation(OpacityProperty, fade);
-        offset.BeginAnimation(TranslateTransform.YProperty, slide);
+        if (!IsLoaded || !IsVisible) return;
+        if (ModelsTab.IsSelected) UpdateMemoryUsageText();
+        else if (RecognitionTab.IsSelected && _corrections == null) LoadCorrections();
+        else if (HistoryTab.IsSelected) RefreshHistory();
     }
 
     private void UpdateAppearanceStatus()
     {
         ThemeStatus.Text = _mainWindow.EffectiveTheme switch
         {
-            EffectiveAppTheme.Light => "Сейчас используется светлая палитра.",
-            EffectiveAppTheme.HighContrast => "Сейчас используется высокая контрастность Windows.",
-            _ => "Сейчас используется тёмная палитра."
+            EffectiveAppTheme.Light => "Светлая тема",
+            EffectiveAppTheme.HighContrast => "Высокая контрастность Windows",
+            _ => "Тёмная тема"
         };
         MotionStatus.Text = _mainWindow.ReducedMotion
-            ? "Упрощённые переходы включены настройками Windows."
-            : "Плавные переходы включены. Непрерывная декоративная анимация не используется.";
+            ? "Анимации ограничены в Windows."
+            : "Анимации разрешены в Windows.";
     }
 
     private static string FormatVolume(double volume) => $"{Math.Round(Math.Clamp(volume, 0, 1) * 100):0}%";
@@ -908,6 +867,9 @@ public partial class SettingsWindow : Window
             return;
         }
 
+        // History may change repeatedly during dictation. Read the latest snapshot
+        // on entry instead of rebuilding controls while the editor is hidden.
+        if (_closed || !IsVisible || !HistoryTab.IsSelected) return;
         var items = _recentRecordings.GetItems();
         var playing = _recentRecordings.PlayingRecordingId;
         HistoryItemsControl.ItemsSource = items.Select(item => HistoryItemPresentation.From(item, playing)).ToArray();
@@ -961,7 +923,7 @@ public partial class SettingsWindow : Window
             _ = Dispatcher.BeginInvoke(() => OnThemeChanged(sender, change));
             return;
         }
-        if (_mainWindow.ReducedMotion) StopPageTransition();
+        _renderedState = null;
         UpdateAppearanceStatus();
         RefreshActivationState();
         // These status brushes are selected in code according to the current microphone state.
@@ -1004,150 +966,12 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void UpdateControlCenterState()
-    {
-        LastTimingText.Text = _mainWindow.LastOperationSummary;
-        GeneralLastDictationText.Text = _mainWindow.LastOperationSummary;
-        if (AutoQwenCheck.IsEnabled) LocalQwenStatusText.Text = _mainWindow.LocalQwenStatus;
-        var state = _mainWindow.CurrentAudioCaptureState;
-        string title;
-        string detail;
-        string? pillText = null;
-        System.Windows.Media.Brush statusBrush;
-
-        if (_mainWindow.IsRecording)
-        {
-            title = "Идёт запись";
-            detail = "Говорите обычным голосом. Нажмите ещё раз, чтобы распознать и вставить текст.";
-            statusBrush = NormalBrush;
-        }
-        else if (_mainWindow.IsProcessing)
-        {
-            title = "Распознаю речь";
-            detail = "Обработка выполняется локально. Окно можно свернуть в трей.";
-            statusBrush = NormalBrush;
-        }
-        else if (!state.IsAvailable)
-        {
-            title = "Микрофон недоступен";
-            detail = "Откройте раздел «Аудио» и выберите доступное устройство.";
-            statusBrush = LoudBrush;
-        }
-        else if (state.IsPaused)
-        {
-            title = "Микрофон приостановлен";
-            detail = "Возобновите микрофон, чтобы использовать кнопку запуска.";
-            statusBrush = LoudBrush;
-        }
-        else if (_mainWindow.ActivationFallbackNotice is { } fallbackNotice)
-        {
-            title = "Работает запасная кнопка";
-            detail = fallbackNotice;
-            statusBrush = LoudBrush;
-            pillText = "Запасная кнопка";
-        }
-        else if (!_mainWindow.IsRecognitionReadyForDisplay)
-        {
-            title = "Модели распознавания не готовы";
-            detail = "Подробности в разделе «Модели».";
-            statusBrush = LoudBrush;
-            pillText = title;
-        }
-        else
-        {
-            title = "Всё готово к диктовке";
-            detail = $"Кнопка запуска: {_mainWindow.CurrentActivationDisplayName}. Проверки ниже пройдены.";
-            statusBrush = SuccessBrush;
-            pillText = "Готово к диктовке";
-        }
-
-        VoiceStateTitle.Text = title;
-        VoiceStateDetail.Text = detail;
-        VoiceStatusText.Text = pillText ?? title;
-        VoiceStatusDot.Fill = statusBrush;
-
-        var canStart = _mainWindow.IsRecording || _mainWindow.CanStartRecording;
-        StartStopButton.IsEnabled = canStart;
-        StartStopButton.Content = _mainWindow.IsRecording ? "Остановить" : "Начать";
-        StartStopButton.SetValue(
-            System.Windows.Automation.AutomationProperties.NameProperty,
-            _mainWindow.IsRecording ? "Остановить диктовку и распознать" : "Начать диктовку");
-
-        GeneralPauseButton.Content = state.IsUserPaused ? "Возобновить" : "Приостановить";
-        GeneralPauseButton.IsEnabled = !_mainWindow.IsCaptureOperationPending;
-        GeneralPauseButton.SetValue(
-            System.Windows.Automation.AutomationProperties.NameProperty,
-            state.IsUserPaused ? "Возобновить микрофон" : "Приостановить микрофон");
-
-        UpdateReadiness();
-        UpdateMemoryUsageText();
-
-        if (!_recognitionModelPreviewActive)
-        {
-            UpdateRecognitionModelState(
-                _mainWindow.IsRecognitionReadyForDisplay,
-                _mainWindow.RecognitionModelProgress);
-        }
-    }
-
-    private string RecognitionStatusLine(RecognitionModelPresentation presentation, bool allModelsReady)
-    {
-        var text = presentation.StatusText;
-        if (VoiceRuntimeProfile.IsPortable && allModelsReady)
-            text = "GigaAM v4 · русский и английский · готово без сети";
-        if (allModelsReady && _mainWindow.IsFormattingParked)
-            text = "Речь в памяти · пунктуация выгружена до следующей диктовки";
-        if (VoiceRuntimeProfile.IsPortable && _mainWindow.IsSpeechFormattingUnavailable)
-            text = "Речь готова · оформление недоступно";
-        return text;
-    }
-
-    // Четыре проверки на «Главной»: то, что мешает диктовке, видно сразу и с действием.
-    private void UpdateReadiness()
-    {
-        if (_readinessPreviewActive) return;
-        var capture = _mainWindow.CurrentAudioCaptureState;
-        var rows = new List<ReadinessRow>(4);
-
-        if (!capture.IsAvailable)
-            rows.Add(new("mic", "Микрофон", "Устройство недоступно. Выберите другое в разделе «Аудио».", true, false, "Выбрать"));
-        else if (capture.IsPaused)
-            rows.Add(new("mic", "Микрофон", $"{capture.DeviceName} · приостановлен", true, false,
-                capture.IsUserPaused ? "Возобновить" : null));
-        else
-            rows.Add(new("mic", "Микрофон", capture.DeviceName, false, false, null));
-
-        var modelsReady = _mainWindow.IsRecognitionReadyForDisplay;
-        var presentation = ModelProgressFormatter.ControlCenter(modelsReady, _mainWindow.RecognitionModelProgress);
-        var formattingDown = _mainWindow.IsSpeechFormattingUnavailable;
-        var modelsProblem = !modelsReady || presentation.IsFailure || formattingDown;
-        rows.Add(new("models", "Распознавание", RecognitionStatusLine(presentation, modelsReady), modelsProblem, false,
-            modelsProblem ? "Подробнее" : null));
-
-        var keyName = _mainWindow.CurrentActivationDisplayName;
-        rows.Add(_mainWindow.ActivationFallbackNotice is { } notice
-            ? new ReadinessRow("key", "Кнопка запуска", $"{keyName} · запасная. {notice}", true, false, "Изменить")
-            : new ReadinessRow("key", "Кнопка запуска", keyName, false, false, "Изменить"));
-
-        rows.Add(AutostartCheck.IsChecked == true
-            ? new ReadinessRow("autostart", "Автозапуск", "Слог включается вместе с Windows", false, false, null)
-            : new ReadinessRow("autostart", "Автозапуск", "Выключен: после перезагрузки Слог не запустится сам", false, true, "Включить"));
-
-        // Строки пересоздаются только при изменении, чтобы не сбрасывать фокус на кнопке.
-        if (_readinessRows is not null && _readinessRows.SequenceEqual(rows)) return;
-        _readinessRows = rows;
-        ReadinessItems.ItemsSource = rows;
-    }
-
-    private List<ReadinessRow>? _readinessRows;
-
     private void ReadinessAction_OnClick(object sender, RoutedEventArgs e)
     {
         switch ((sender as FrameworkElement)?.Tag as string)
         {
             case "mic":
-                if (_mainWindow.CurrentAudioCaptureState.IsAvailable) PauseButton_OnClick(sender, e);
-                else SettingsTabs.SelectedItem = AudioTab;
+                SettingsTabs.SelectedItem = AudioTab;
                 break;
             case "models":
                 SettingsTabs.SelectedItem = ModelsTab;
@@ -1171,38 +995,6 @@ public partial class SettingsWindow : Window
 
     private void AllRecordingsButton_OnClick(object sender, RoutedEventArgs e) =>
         SettingsTabs.SelectedItem = HistoryTab;
-
-    private void UpdateRecognitionModelState(
-        bool allModelsReady,
-        ModelTransferProgress? progress)
-    {
-        var presentation = ModelProgressFormatter.ControlCenter(allModelsReady, progress);
-        RecognitionModelStatusText.Text = RecognitionStatusLine(presentation, allModelsReady);
-        RecognitionModelStatusText.Foreground = presentation.IsFailure ? LoudBrush : MutedBrush;
-        ShowModelDownloadsButton.Visibility = presentation.ShowProgress
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        RetryModelDownloadsButton.Visibility = presentation.CanRetry
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-    }
-
-    private void UpdateMemoryUsageText()
-    {
-        var ramMb = Math.Round(Environment.WorkingSet / (1024d * 1024d));
-        var primaryState = _mainWindow.IsPrimaryEngineLoaded ? "в памяти" : "выгружена";
-        if (!_mainWindow.CanUnloadSpeechFormatter)
-        {
-            MemoryUsageText.Text = $"Память процесса: ~{ramMb:0} МБ · модель: {primaryState}";
-            return;
-        }
-        var formatterState = _mainWindow.IsFormattingEngineLoaded
-            ? "в памяти"
-            : _mainWindow.IsFormattingParked
-                ? "выгружена на простое"
-                : "не загружена";
-        MemoryUsageText.Text = $"Память процесса: ~{ramMb:0} МБ · речь: {primaryState} · пунктуация: {formatterState}";
-    }
 
     private async void OptimizeMemoryButton_OnClick(object sender, RoutedEventArgs e)
     {
@@ -1234,8 +1026,14 @@ public partial class SettingsWindow : Window
         TranslationEngineRefreshButton.IsEnabled = health.State != TranslationEngineHealthState.Checking;
     }
 
+    private void SetPauseAvailability(bool enabled)
+    {
+        PauseButton.IsEnabled = GeneralPauseButton.IsEnabled = enabled;
+    }
+
     private void UpdateAudioState(AudioCaptureState state)
     {
+        SetPauseAvailability(!_mainWindow.IsCaptureOperationPending);
         PauseButton.Content = state.IsUserPaused ? "Возобновить" : "Приостановить";
         PauseButton.SetValue(System.Windows.Automation.AutomationProperties.NameProperty,
             state.IsUserPaused ? "Возобновить микрофон" : "Приостановить микрофон");
@@ -1249,22 +1047,16 @@ public partial class SettingsWindow : Window
                 ? "Устройство недоступно · ожидаю восстановления"
                 : "Устройство недоступно · запись приостановлена";
             MicrophoneStatus.Foreground = LoudBrush;
-            PauseButton.IsEnabled = !_mainWindow.IsCaptureOperationPending;
-            GeneralPauseButton.IsEnabled = !_mainWindow.IsCaptureOperationPending;
         }
         else if (state.IsPaused)
         {
-            MicrophoneStatus.Text = $"{state.DeviceName} · приостановлен";
+            MicrophoneStatus.Text = "Устройство подключено · на паузе";
             MicrophoneStatus.Foreground = MutedBrush;
-            PauseButton.IsEnabled = true;
-            GeneralPauseButton.IsEnabled = true;
         }
         else
         {
             MicrophoneStatus.Text = $"{state.DeviceName} · готов";
             MicrophoneStatus.Foreground = MutedBrush;
-            PauseButton.IsEnabled = true;
-            GeneralPauseButton.IsEnabled = true;
         }
     }
 
@@ -1386,19 +1178,6 @@ public partial class SettingsWindow : Window
         new(ActivationBinding.CustomKeyboard, "Своя клавиша"),
         new(ActivationBinding.CustomMouse, "Кнопки мыши…")
     ];
-
-    private sealed record ReadinessRow(
-        string Id,
-        string Title,
-        string Detail,
-        bool IsProblem,
-        bool IsNeutral,
-        string? ActionText)
-    {
-        public Visibility ActionVisibility => ActionText is null ? Visibility.Collapsed : Visibility.Visible;
-        public Visibility OkVisibility => ActionText is null && !IsProblem ? Visibility.Visible : Visibility.Collapsed;
-        public string ActionAutomationName => $"{ActionText}: {Title}";
-    }
 
     private sealed record HistoryItemPresentation(
         string Id,

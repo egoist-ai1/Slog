@@ -89,10 +89,13 @@ internal readonly record struct DictationField(
 {
     internal long ObservedAt { get; init; }
     internal uint? FocusSampleTick { get; init; }
+    internal bool ClickConfirmed { get; init; }
     internal nint Monitor { get; init; }
     internal uint ProviderProcess { get; init; }
     internal int ControlTypeId { get; init; }
     internal bool ProcessFromWindow { get; init; }
+    // Отличаем неответивший EDIT от заполненного. Обе ситуации запрещают вставку.
+    internal const int CapacityUnavailable = -1;
     internal int? RemainingCharacters { get; init; }
 
     internal bool Accepts(string prepared) =>

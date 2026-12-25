@@ -1,0 +1,281 @@
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Security.Cryptography;
+using System.Windows.Threading;
+using System.Windows.Automation;
+using Egoist.Voice.Services;
+using Egoist.Voice.Core;
+using Clipboard=System.Windows.Clipboard;
+using Keys=System.Windows.Forms.SendKeys;
+namespace Egoist.Voice.Tests;
+
+static class Program {
+    static readonly Dictionary<string,object> Output=new();
+    static readonly List<Dictionary<string,object>> Results=new();
+    static nint hwnd;
+    static string FileName=@"C:\VoiceOutput\edge.json";
+    static string Browser=@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+    static string step="start";
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    static extern int GetWindowText(nint handle, StringBuilder title, int max);
+    delegate bool WindowCallback(nint w,nint arg);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowCallback proc,nint arg);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(nint handle);
+    [DllImport("user32.dll")] static extern int CountClipboardFormats();
+    static string State(nint window) {
+        var title=new StringBuilder(300);
+        GetWindowText(window,title,300);
+        return Regex.Match(title.ToString(),@"SLGCHK-[a-fx]-[012]{6}-\d+-\d+-\d+").Value;
+    }
+    static void Save(){Output["step"]=step;File.WriteAllText(FileName,JsonSerializer.Serialize(Output));}
+    [STAThread] static int Main(string[] args){
+        if(Environment.UserName!="WDAGUtilityAccount" || !Directory.Exists(@"C:\VoiceOutput"))return 11;
+        try{
+            if(args.Contains("screen"))return FullScreen(); var flag=args.Contains("force");
+            FileName=@"C:\VoiceOutput\edge"+(flag?"-force":"")+".json";
+            Output["passed"]=false;Output["results"]=Results;
+            Output["sha256"]=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(ClipboardService).Assembly.Location)));
+            Output["edge"]=FileVersionInfo.GetVersionInfo(Browser).ProductVersion!;
+            Output["forcedAccessibility"]=flag;Save();
+            using var dispatcher=new CaptureWindowDispatcher();
+            dispatcher.RunAsync(()=>Test(flag)).GetAwaiter().GetResult();
+            Output["passed"]=Results.Count==25 && Results.All(x=>x["pass"] is true);
+            step="complete";Save();return Output["passed"] is true ? 0 : 1;
+        }catch(Exception e){
+            Output["exception"]=e.GetBaseException().GetType().Name;
+            Output["location"]=e.GetBaseException().TargetSite?.Name??"none";Save();return 12;
+        }
+    }
+    static async Task Wait(Func<bool> condition, int count=85) {
+        for(int i=0;i<count;i++){ if(condition())return; await Task.Delay(40); }
+        throw new TimeoutException();
+    }
+    static async Task Change(int key){
+        if (NativeMethods.GetForegroundWindow()!=hwnd||State(hwnd)=="") throw new InvalidOperationException();
+        var old=State(hwnd).Split('-');
+        Keys.SendWait("{F"+key+"}");
+        await Wait(()=>{
+            var now=State(hwnd).Split('-');
+            if(now.Length<5)return false;
+            if(key==9)return now[4]!=old[4] && now[1]=="a"&&now[2]=="000000";
+            if(key==8)return now[1]=="a"&&int.Parse(now[3])>=int.Parse(old[3])+2;
+            return now[1][0]=='a'+key-2;
+        });
+        await Task.Delay(100);
+    }
+    static async Task Test(bool force) {
+        step="launch"; Save();
+        var id=Guid.NewGuid().ToString("N");
+        var page=@"C:\test"+id+".html";
+        File.Copy(@"C:\VoiceInput\fields.html",page);
+        var old=new HashSet<nint>();
+        EnumWindows((w,_)=>{if(State(w)!="")old.Add(w);return true;},0);
+        var process=new ProcessStartInfo(Browser){UseShellExecute=false};
+        foreach(var option in new[]{"--no-first-run","--no-default-browser-check","--disable-background-networking","--disable-sync","--user-data-dir=C:\\profile"+id}) process.ArgumentList.Add(option);
+        if(force)process.ArgumentList.Add("--force-renderer-accessibility");
+        process.ArgumentList.Add("--app="+new Uri(page).AbsoluteUri);
+        using var edge=Process.Start(process);
+        await Wait(()=>{
+            EnumWindows((w,_)=>{
+                if(old.Contains(w)||!IsWindowVisible(w)||State(w)=="")return true;
+                GameForegroundPolicy.GetWindowThreadProcessId(w,out var processId);
+                if(Process.GetProcessById((int)processId).ProcessName!="msedge")return true;
+                hwnd=w;return false;
+            },0);return hwnd!=0;
+        },500);
+        step="activate"; Save();NativeMethods.ActivateForDiagnostics(hwnd);
+        await Wait(()=>NativeMethods.GetForegroundWindow()==hwnd);
+        step="init"; Save();
+        var firstChecks=new List<string>();
+        bool stall=false;
+        int round=-1;
+        double inspectMs=0;
+        async Task<DictationField> Inspect(nint w,nint f,CancellationToken t,FieldProbeStage s, FieldFocusWatch? recording){
+            var measuring=Stopwatch.StartNew();
+            var task=MainWindow.InspectFieldAsync(w,f,t,s,recording);
+            if(stall && s==FieldProbeStage.Initial)
+            {
+                _ = Dispatcher.CurrentDispatcher.InvokeAsync(()=>Thread.Sleep(round==4?745:445),DispatcherPriority.Send);
+            }
+            var found=await task;
+            if(s==FieldProbeStage.Initial) inspectMs=measuring.Elapsed.TotalMilliseconds;
+            lock(firstChecks)firstChecks.Add($"{s}-{found.Access}");
+            return found;
+        }
+        await using var fixture=new WindowFixture(inspect:Inspect);
+        await fixture.ReadyAsync();
+        fixture.Capture.ReturnSpeech=true;
+        using var manager=new ModelManager(VoiceRuntimeProfile.Models,@"C:\VoiceInput\Models",allowDownload:false);
+        using var asr=VoiceRuntimeProfile.CreateTranscription(manager);
+        string expected="", spoken="";
+        nint overlay=0;
+        bool temporaryOverlay=false;
+        var file=@"C:\VoiceInput\probe.wav";
+        var reference=File.ReadAllText(@"C:\VoiceInput\ref.txt").Trim();
+        var gain=1f;bool everySample=false;
+        fixture.Capture.Feed=()=>Replay.Run(file,gain,out everySample);
+        var pp=(TranscriptPostProcessor)typeof(MainWindow).GetField("_postProcessor",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(fixture.Window)!;
+        fixture.Transcription.SampleHandler=async (count,token)=>{
+            var recognized=await ((ISampleTranscriptionService)asr).TranscribeSamplesAsync(fixture.Transcription.Received!,16000,token);
+            spoken=recognized.Text;
+            expected=pp.Process(spoken,EntityProfilePolicy.ResolveForWindow(hwnd,spoken,false));
+            if(round==21 || round==22 || round==23){
+                if(round==21){
+                    keybd_event(9,0,0,0);keybd_event(9,0,2,0);
+                    keybd_event(0x10,0,0,0);keybd_event(9,0,0,0);keybd_event(9,0,2,0);keybd_event(0x10,0,2,0);
+                }
+                if(round==22) {keybd_event(0x10,0,0,0);keybd_event(0x10,0,2,0);}
+                for(int n=0;n<12;n++){mouse_event(0x0001u,1,0,0,0);await Task.Delay(3);}
+            }
+            if(temporaryOverlay){
+                NativeMethods.ActivateForDiagnostics(overlay);
+                if(NativeMethods.GetForegroundWindow()!=overlay)throw new InvalidOperationException();
+                _=Task.Run(async ()=>{await Task.Delay(50);NativeMethods.ActivateForDiagnostics(hwnd);});
+            }
+            return spoken;
+        };
+        var pressed=(EventHandler<PushToTalkEventArgs>)typeof(MainWindow).GetMethod("OnMouseHotkeyPressed",BindingFlags.Instance|BindingFlags.NonPublic)!.CreateDelegate(typeof(EventHandler<PushToTalkEventArgs>),fixture.Window);
+        var released=(EventHandler<PushToTalkEventArgs>)typeof(MainWindow).GetMethod("OnMouseHotkeyReleased",BindingFlags.Instance|BindingFlags.NonPublic)!.CreateDelegate(typeof(EventHandler<PushToTalkEventArgs>),fixture.Window);
+        using var mouse=new MousePushToTalkService(MouseSideButton.Mouse4);
+        int down=0,up=0;
+        bool correct=false;
+        mouse.Pressed+=(o,e)=>{down++;correct=e.Target?.Window==hwnd;pressed(o,e);};
+        mouse.Released+=(o,e)=>{up++;released(o,e);};
+        step="launch fullscreen";Save();
+        using var full=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"screen"){UseShellExecute=false})!;
+        try{
+            await Wait(()=>{full.Refresh();return full.MainWindowHandle!=0;},220);
+            var game=full.MainWindowHandle;
+            overlay=game;
+            if(!GameForegroundPolicy.Describe((uint)full.Id).IsGame)throw new InvalidOperationException();
+            NativeMethods.ActivateForDiagnostics(game);
+            await Wait(()=>NativeMethods.GetForegroundWindow()==game);
+            await Task.Delay(250);
+            var r=System.Windows.Forms.Screen.FromHandle(game).Bounds;
+            GetWindowRect(game,out var bounds);
+            Output["fullscreen"]=r.Width==bounds.Right-bounds.Left && r.Height==bounds.Bottom-bounds.Top;
+            Output["classifiedGame"]=true;
+            Click(true);await Task.Delay(140); Click(false);await Task.Delay(220);
+            Output["gamePassThrough"]=down==0&&up==0;
+            if(down!=0||up!=0)throw new InvalidOperationException();
+            int[] order={2,3,5,2,3,5,2,2,2,2,2,5,5,5,5,5,5,5,5,5,5,5,5,5,5};
+            int[] delays={0,0,0,25,50,100,10,0,0,0,0,25,25,25,25,25,25,25,25,25,25,25,25,25,25};
+            for(int i=0;i<order.Length;i++){
+                var field=order[i];
+                if(i!=0){
+                    step="prepare-"+i;Save();
+                    if(NativeMethods.GetForegroundWindow()!=hwnd){NativeMethods.ActivateForDiagnostics(hwnd);await Wait(()=>NativeMethods.GetForegroundWindow()==hwnd);}
+                    await Change(9);if(field!=2)await Change(field);
+                    NativeMethods.ActivateForDiagnostics(game);
+                    await Wait(()=>NativeMethods.GetForegroundWindow()==game);
+                    await Task.Delay(240);
+                }
+                step="switch-"+i;Save();
+                Clipboard.SetText("initial");
+                var prior=down;var priorUp=up;var priorAsr=fixture.Transcription.SampleCalls;
+                correct=false;expected="";spoken="";lock(firstChecks)firstChecks.Clear();
+                var timer=Stopwatch.StartNew();
+                keybd_event(0x12,0,0,0);keybd_event(9,0,0,0);keybd_event(9,0,2,0);keybd_event(0x12,0,2,0);
+                while(NativeMethods.GetForegroundWindow()!=hwnd&&timer.ElapsedMilliseconds<2200)await Task.Delay(1);
+                if(NativeMethods.GetForegroundWindow()!=hwnd){Output["switchFailed"]=i;throw new TimeoutException();}
+                var elapsed=timer.Elapsed.TotalMilliseconds;
+                if(delays[i]>0)await Task.Delay(delays[i]);
+                var gap=timer.Elapsed.TotalMilliseconds-elapsed;
+                gain=(i%2)==0?1f:MathF.Pow(10f,-30f/20f);
+                stall=(i>=3 && i<=5);
+                round=i;
+                everySample=false;
+                Click(true);
+                if(i==4){
+                    var upDuringStall=Task.Run(async ()=>{await Task.Delay(570);Click(false);});
+                    await upDuringStall;
+                }
+                if(i==5) _=Task.Run(async ()=>{await Task.Delay(175);mouse_event(0x0001u,15,10,0,0);});
+                if(i==6){
+                    await Task.Delay(200);
+                    mouse_event(0x0001u,15,10,0,0);
+                }
+                if(i!=4) await Task.Delay(570);
+                if(i>=11){
+                    if(i==13 || i==16 || i==20) mouse_event(0x0800,0,0,120,0);
+                    if(i==14 || i==15 || i==17 || i==19 || i==20) {
+                        await Task.Run(()=>{for(int n=0;n<260;n++){mouse_event(0x0001u,n%2==0?2:-2,1,0,0);Thread.Sleep(2);}});
+                    }
+                    if(i==24){
+                        step="click-in-page";Save();
+                        GetWindowRect(hwnd,out var editor);
+                        System.Windows.Forms.Cursor.Position=new System.Drawing.Point((editor.Left+editor.Right)/2,(editor.Top+editor.Bottom)/2);
+                        await Task.Delay(80);
+                        var beforeClick=State(hwnd).Split('-')[3];
+                        mouse_event(0x2,0,0,0,0);mouse_event(0x4,0,0,0,0);
+                        await Wait(()=>State(hwnd).Split('-') is {Length:>=6} s && s[3]!=beforeClick && s[1]=="d");
+                    } if(i==19) {keybd_event(9,0,0,0);keybd_event(9,0,2,0);await Task.Delay(125);await Change(5);}
+                    await Task.Delay(i==11 ? 2900:850);
+                }
+                var activeTake = (TakeContext?)typeof(MainWindow).GetField("_latestTake",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(fixture.Window);
+                var watch=activeTake?.RecordingFocus;
+                uint? tickBefore=NativeMethods.LastInputTick();
+                var negative=i is (>=8 and <=10) or 19 or 21 or 22 or 24;
+                temporaryOverlay=i==7;
+                if(negative && i<=10)await Change(i==8 ? 3 : i==9 ? 8 : 4);
+                var preState = new {changed=watch?.Changed, tickChanged=NativeMethods.LastInputTick()!=tickBefore, tick=NativeMethods.LastInputTick(), initial=watch==null?null:typeof(FieldFocusWatch).GetField("_initialInput",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(watch)};
+                if(i!=4) Click(false);
+                if(i==18){_=Task.Run(()=>{for(int n=0;n<50;n++){mouse_event(0x0001u,n%2==0?2:-2,0,0,0);Thread.Sleep(2);}});}
+                var dur=Stopwatch.StartNew();
+                int? deliveryMs=null;
+                while(dur.ElapsedMilliseconds<900 && !negative)
+                {
+                    if(State(hwnd).Split('-') is {Length:>=3} statusParts && statusParts[2].Contains('2')){deliveryMs=(int)dur.ElapsedMilliseconds;break;}
+                    await Task.Delay(8);
+                }
+                while((fixture.Window.ActiveTakeCount>0||up==priorUp)&&dur.ElapsedMilliseconds<10000)await Task.Delay(30);
+                await Task.Delay(500);
+                var status=State(hwnd).Split('-');
+                var mask=status.Length>=6?status[2]:"?";
+                var expectedMask="000000".Remove(field-2,1).Insert(field-2,"2");
+                uint hash=2166136261;
+                foreach(char c in expected)hash=unchecked((hash^c)*16777619);
+                bool exact=expected.Length>0 && mask==expectedMask && status[5]==hash.ToString();
+                bool complete=Norm(expected)==Norm(reference);
+                bool initial=Clipboard.ContainsText()&&Clipboard.GetText()=="initial";
+                string[] checks;lock(firstChecks)checks=firstChecks.ToArray();
+                bool ok=everySample&&down==prior+1 && up==priorUp+1 && correct && fixture.Transcription.SampleCalls==priorAsr+1 &&
+                    (negative?mask=="000000" && (i!=10 || initial && checks.Contains("Confirmation-Sensitive")):exact&&complete&&initial);
+                Results.Add(new(){{"case",negative?"switch-field":"same-field"},{"field",field},{"delayMs",Math.Round(gap,1)},{"altTabMs",Math.Round(elapsed,1)},{"down",down-prior},{"up",up-priorUp},{"target",correct},{"calls",fixture.Transcription.SampleCalls-priorAsr},{"checks",checks},{"mask",mask},{"asrWhole",complete},{"exactDelivery",exact},{"clipboardRestored",initial},{"pass",ok}});
+                Results[^1]["samplesMatch"]=everySample;
+                Results[^1]["initialMs"]=Math.Round(inspectMs,1);
+                Results[^1]["deliveryMs"]=deliveryMs;
+                Results[^1]["preState"]=preState;
+                Results[^1]["action"]=activeTake?.QueueFocus?.InterveningInput??false;
+                Results[^1]["postState"]=new {changed=watch?.Changed, ambiguous=watch==null?null:typeof(FieldFocusWatch).GetField("_ambiguous",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(watch),release=watch==null?null:typeof(FieldFocusWatch).GetField("_releaseInput",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(watch)};
+                Results[^1]["focusCount"]=status[3];
+                if(i>=3 && i<=5) Results[^1]["case"]="brief-blur";
+                if(i==6) Results[^1]["case"]="mouse-movement";
+                if(i==7)Results[^1]["case"]="transient-foreground";
+                if(i==9)Results[^1]["case"]="active-A-B-A";
+                if(i==10)Results[^1]["case"]="password";
+                if(i>=11)Results[^1]["case"]=new[]{"passive-triple","passive-double","wheel","moves","moves-double","wheel-double","moves-single","moves-release","tab-back","both","release-tab-back-move","release-key-move","release-only-move","click-same-editor"}[i-11];
+                Results[^1]["db"]=gain<1?-30:0;
+                Results[^1]["captureStartMs"]=Math.Round((fixture.Capture.ActualStart-fixture.Capture.LastPressTimestamp)*1000.0/Stopwatch.Frequency,1);
+                Save();
+            }
+        }finally{if(!full.HasExited)full.CloseMainWindow();}
+    }
+    static string Norm(string s)=>Regex.Replace(s.ToLowerInvariant(),"[^а-яё0-9a-z]+"," ").Trim();
+    [StructLayout(LayoutKind.Sequential)] struct R{ public int Left,Top,Right,Bottom;}
+    [DllImport("user32.dll")]static extern bool GetWindowRect(nint w,out R rect);
+    [DllImport("user32.dll")]static extern void keybd_event(byte key,byte scan,uint flags,nuint extra);
+    [DllImport("user32.dll")]static extern void mouse_event(uint flags,int x,int y,uint data,nuint extra);
+    static void Click(bool down)=>mouse_event(down?0x0080u:0x0100u,0,0,1,0);
+    static int FullScreen(){
+        using var f=new System.Windows.Forms.Form{Text="Slog fullscreen fixture",FormBorderStyle=System.Windows.Forms.FormBorderStyle.None,
+            StartPosition=System.Windows.Forms.FormStartPosition.Manual,Bounds=System.Windows.Forms.Screen.PrimaryScreen!.Bounds,
+            BackColor=System.Drawing.Color.MidnightBlue};
+        System.Windows.Forms.Application.Run(f);return 0;
+    }
+}

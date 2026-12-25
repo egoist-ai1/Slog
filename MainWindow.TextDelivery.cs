@@ -35,9 +35,17 @@ public partial class MainWindow
         if (initial.Access == FieldAccess.Sensitive) return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
         if (!take.HasVerifiedOrigin)
             return new(DictationDeliveryStatus.UnverifiedTarget);
+        var recording = take.RecordingFocus;
+        if (recording is { Changed: true } && recording.CanResume(initial) &&
+            ReferenceEquals(_latestTake, take) && take.QueueFocus?.RejectsOrigin(initial) != true)
+        {
+            var settle = recording.RemainingSettleMs(unchecked((uint)Environment.TickCount));
+            if (settle > 0) await Task.Delay(settle, token);
+        }
+        // Reacquire the actual window after any pending return. The original
+        // subscription stays active throughout the wait and both fresh probes.
         var active = _interactionHooks.CaptureForegroundTarget();
         var focus = GetFocusedChildWindow(active);
-        var recording = take.RecordingFocus;
         // Никакой активации окон. Если на границе доставки ещё висит краткий
         // оверлей, ждём только уже известное поле и только до работы с буфером.
         var waiting = active != take.TargetWindow || focus != initial.Focus;
@@ -67,7 +75,7 @@ public partial class MainWindow
         // любой из двух новых проверок по-прежнему блокирует отправку.
         var resuming = virtualField && (waiting || recording?.Changed == true);
         bool CanResumeNow() => ReferenceEquals(_latestTake, take) &&
-            recording?.CanResume(initial) == true && take.QueueFocus?.Changed != true;
+            recording?.CanResume(initial) == true && take.QueueFocus?.RejectsOrigin(initial) != true;
         var resumeAllowed = resuming && active == take.TargetWindow && focus == initial.Focus && CanResumeNow();
         bool Invalidated(bool stableInput = false) =>
             watch?.Invalidated(initial, stableInput || resumeAllowed) == true;
@@ -122,6 +130,7 @@ public partial class MainWindow
         var result = await FieldChecks.RunAsync(pid, () =>
         {
             if (token.IsCancellationRequested || !MatchesFocus()) return default;
+            var click = stage == FieldProbeStage.Initial ? watch?.Click : null;
             uint? sampleTick = null;
             var field = InspectAutomationField(() =>
             {
@@ -134,7 +143,7 @@ public partial class MainWindow
                     if (element is not null && MatchesFocus()) sampleTick = tick;
                 }
                 return element;
-            }, focus, policy.Method, locate: stage == FieldProbeStage.Initial);
+            }, focus, policy.Method, locate: stage == FieldProbeStage.Initial, click: click);
             if (field.Access == FieldAccess.Sensitive) return field;
             if (stage == FieldProbeStage.Initial)
                 return sampleTick.HasValue ? field with { FocusSampleTick = sampleTick } : default;
@@ -147,7 +156,7 @@ public partial class MainWindow
     }
 
     internal static DictationField InspectAutomationField(Func<AutomationElement?> focused, nint focus, PasteMethod method,
-        bool locate = false)
+        bool locate = false, PressClick? click = null)
     {
         // Запрашиваем метаданные одним вызовом. Текст, выделение и имя поля не запрашиваем.
         var request = new CacheRequest();
@@ -169,14 +178,51 @@ public partial class MainWindow
         var owner = ResolveFieldProcess(element, reported, focus);
         if (owner == 0) return default;
         var writable = IsWritable(element, method);
+        var bounds = locate && element.GetCachedPropertyValue(AutomationElement.BoundingRectangleProperty, true)
+            is System.Windows.Rect rectangle ? rectangle : System.Windows.Rect.Empty;
+        var clicked = false;
+        if (click is { } point && writable && !bounds.IsEmpty && bounds.Width > 0 && bounds.Height > 0 &&
+            (element.Cached.ControlType == ControlType.Edit || element.Cached.ControlType == ControlType.ComboBox))
+        {
+            // UIA и хук мыши используют физические координаты всего рабочего стола.
+            // Отменённый страницей клик не должен отправлять текст старому редактору.
+            var position = new System.Windows.Point(point.X, point.Y);
+            if (!bounds.Contains(position)) return default;
+            // В Chromium первый hit-test после перестройки страницы иногда
+            // возвращает предыдущего соседа. Повторяем только поиск в точке,
+            // не выбираем заново цель и не задерживаем старт аудиозахвата.
+            for (var attempt = 0; attempt < 2 && !clicked; attempt++)
+            {
+                if (attempt != 0) Thread.Sleep(16);
+                var hit = AutomationElement.FromPoint(position);
+                // Текстовый узел может быть дочерним для редактора.
+                // Не переходим через чужой редактор к общему контейнеру.
+                for (var depth = 0; hit is not null && depth < 4; depth++)
+                {
+                    if (hit.GetCachedPropertyValue(AutomationElement.IsPasswordProperty, true) is true)
+                        return new(FieldAccess.Sensitive);
+                    if (hit.GetCachedPropertyValue(AutomationElement.RuntimeIdProperty, true) is int[] hitId &&
+                        id.AsSpan().SequenceEqual(hitId))
+                    {
+                        clicked = true;
+                        break;
+                    }
+                    var type = hit.Cached.ControlType;
+                    if (attempt == 0 || depth == 3 || type == ControlType.Edit ||
+                        type == ControlType.ComboBox || type == ControlType.Document) break;
+                    hit = TreeWalker.RawViewWalker.GetParent(hit, request);
+                }
+            }
+            if (!clicked) return default;
+        }
         // Edit сам по себе не доказывает однострочность, например WPF TextBox умеет оба режима.
         var single = element.Cached.ControlType == ControlType.Edit &&
             element.Cached.ClassName is "SearchBox" or "AutoSuggestBox" or "OmniboxViewViews";
         return new(writable ? FieldAccess.Writable : FieldAccess.ReadOnly, focus, id, single)
         {
             ProviderProcess = owner, ProcessFromWindow = reported == 0, ControlTypeId = element.Cached.ControlType.Id,
-            Monitor = locate && element.GetCachedPropertyValue(AutomationElement.BoundingRectangleProperty, true) is System.Windows.Rect bounds
-                ? NativeMethods.MonitorForBounds(bounds) : 0
+            ClickConfirmed = clicked,
+            Monitor = !bounds.IsEmpty ? NativeMethods.MonitorForBounds(bounds) : 0
         };
     }
 

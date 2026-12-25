@@ -1,0 +1,22 @@
+[
+  {
+    "name": "Egoist.Voice.dll",
+    "sha256": "A4215765D985DD925448ED80A6A3509330CD56DFA6706C19C7342720BF2832D3",
+    "bytes": 4341760
+  },
+  {
+    "name": "Egoist.Voice.dll",
+    "sha256": "B392BA8DB7088A043A206F2765465C22CF2A4C8D648FB998974D183032A4CA3F",
+    "bytes": 4366336
+  },
+  {
+    "name": "synthetic-russian.wav",
+    "sha256": "8E531046ABA874EF28059F73799B79AA25EDEDDCBBED4F38C52490D7A9C8D565",
+    "bytes": 191606
+  },
+  {
+    "name": "probe.wav",
+    "sha256": "5C7DF7EFEB91E43228D9528789ECD5FF61B01300EAEE4E6383BD60A91B9E2DB9",
+    "bytes": 71566
+  }
+]

@@ -4,6 +4,12 @@ using System.Windows.Threading;
 
 namespace Egoist.Voice.Services;
 
+// Только для начального снимка сразу после клика. Не попадает в журнал или историю.
+internal readonly record struct PressClick(int X, int Y, uint Down, uint Press)
+{
+    internal bool Covers(uint time) => unchecked(time - Down) <= unchecked(Press - Down) + 64;
+}
+
 // В Chromium у разных полей часто один HWND. Пока UIA готовит снимок,
 // замечаем смену фокуса в целевом процессе, не запрашивая имя или текст элемента.
 internal sealed class FieldFocusWatch : IDisposable
@@ -30,6 +36,8 @@ internal sealed class FieldFocusWatch : IDisposable
     private long _handoffTick = -1;
     private uint _firstFocusEventTime;
     private uint? _episodeStarted;
+    private uint _latestFocusEvent;
+    private bool _acceptedClick;
     private int _focusVersion;
     private DispatcherTimer? _settle;
     private Func<Task<DictationField>>? _recheck;
@@ -41,9 +49,11 @@ internal sealed class FieldFocusWatch : IDisposable
     private volatile bool _ambiguous;
     private bool _foregroundReturned;
     private const int TransientMs = 220;
+    private const int SettleMs = 96;
 
     internal FieldFocusWatch(uint process, nint target, Func<uint?>? lastInput = null, uint childProcess = 0,
-        bool nativeMessageLoop = false, bool trackForeground = false, FieldFocusWatch? pointer = null)
+        bool nativeMessageLoop = false, bool trackForeground = false, FieldFocusWatch? pointer = null,
+        PressClick? click = null)
     {
         _process = process;
         _trackForeground = trackForeground;
@@ -51,6 +61,7 @@ internal sealed class FieldFocusWatch : IDisposable
         _lastInput = lastInput ?? NativeMethods.LastInputTick;
         _initialInput = _lastInput();
         _pointer = pointer;
+        Click = click ?? pointer?.Click;
         _callback = (_, eventId, hwnd, _, _, _, eventTime) =>
         {
             // Запоздавшее уведомление о переходе до запуска наблюдателя WPF тоже важно.
@@ -78,13 +89,24 @@ internal sealed class FieldFocusWatch : IDisposable
     internal bool Available => !_disposed && _hook != 0 && (_childProcess == 0 || _childHook != 0) &&
         (!_trackForeground || _foregroundHook != 0) && _initialInput.HasValue;
     internal bool Changed => _changed;
+    internal PressClick? Click { get; }
+    internal bool PendingClick => Click is { } click && !_ambiguous && !InterveningInput &&
+        Volatile.Read(ref _focusVersion) == 1 && click.Covers(_firstFocusEventTime);
+    internal bool RejectsOrigin(DictationField field) => Changed && !(field.ClickConfirmed && PendingClick);
     internal int ActionVersion => Volatile.Read(ref _actions);
     internal bool InterveningInput => ActionVersion != 0;
 
     // Соседнее поле может получить и вернуть фокус за один такт Chromium,
-    // без EVENT_OBJECT_FOCUS. Не запоминаем ни клавиши, ни координаты.
+    // без EVENT_OBJECT_FOCUS. Любой следующий клик отменяет подтверждение.
     internal void NoteAction() => Interlocked.Increment(ref _actions);
     internal void NoteTrigger(uint tick) => Volatile.Write(ref _triggerTick, tick);
+    internal void NoteLeftRelease(int x, int y, uint tick)
+    {
+        if (Click is { } click && click.X == x && click.Y == y && unchecked(tick - click.Down) <= 500)
+            NoteMovement(tick);
+        else
+            NoteAction();
+    }
     internal void FinishPointer() => _pointerFinished = true;
     internal bool PointerFinished => _pointerFinished;
 
@@ -105,8 +127,13 @@ internal sealed class FieldFocusWatch : IDisposable
 
     internal void ObserveFocusChange(uint eventTime, bool knownWindow)
     {
-        if (!_changed) _firstFocusEventTime = eventTime;
+        if (!_changed || _acceptedClick)
+        {
+            _firstFocusEventTime = eventTime;
+            _acceptedClick = false;
+        }
         _episodeStarted ??= eventTime;
+        _latestFocusEvent = eventTime;
         _focusVersion++;
         // Время callback может отставать от события, если занят диспетчер.
         var input = _lastInput();
@@ -134,7 +161,7 @@ internal sealed class FieldFocusWatch : IDisposable
             _pointer?.InterveningInput == true) return;
         if (_settle is null)
         {
-            _settle = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(96) };
+            _settle = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(SettleMs) };
             _settle.Tick += RecheckAfterReturn;
         }
         _settle.Stop();
@@ -190,6 +217,13 @@ internal sealed class FieldFocusWatch : IDisposable
         if (!original)
         {
             if (_foregroundReturned) _ambiguous = true;
+            // При занятом диспетчере короткий blur редактора и последующий
+            // оверлей приходят одной пачкой. У окна своя пара границ WinEvent.
+            // Не сбрасываем флаг неоднозначности или первую метку смены поля.
+            if (!_awaySince.HasValue && !_foregroundReturned && _pointer is { InterveningInput: false } &&
+                Volatile.Read(ref _sampleCompleted) > 0 && _episodeStarted is { } start &&
+                _latestFocusEvent != start && unchecked(eventTime - _latestFocusEvent) <= TransientMs)
+                _episodeStarted = eventTime;
             _awaySince ??= eventTime;
         }
         else if (_awaySince is { } left)
@@ -234,7 +268,19 @@ internal sealed class FieldFocusWatch : IDisposable
         Available && !_ambiguous &&
         initial.Access == FieldAccess.Writable && initial.Focus != 0 && initial.ObservedAt > 0 &&
         initial.ProviderProcess != 0 && initial.RuntimeId is { Length: > 0 } &&
-        initial.FocusSampleTick is { } sample && (!_changed || unchecked((int)(_firstFocusEventTime - sample)) > 0);
+        initial.FocusSampleTick is { } sample && (!_changed || _acceptedClick || unchecked((int)(_firstFocusEventTime - sample)) > 0 ||
+            initial.ClickConfirmed && PendingClick);
+
+    // A pending return probe is cancelled on release. Chromium can still
+    // report the document instead of the original editor during that frame.
+    // Wait only for the remainder of the existing grace period. This does
+    // not clear ambiguity, reset the episode or authorize a different field.
+    internal int RemainingSettleMs(uint now)
+    {
+        if (!_episodeStarted.HasValue || _ambiguous || _disposed) return 0;
+        var elapsed = unchecked(now - _latestFocusEvent);
+        return elapsed < SettleMs ? SettleMs - (int)elapsed : 0;
+    }
 
     internal bool CanResume(DictationField initial, bool waiting = false)
     {
@@ -266,6 +312,11 @@ internal sealed class FieldFocusWatch : IDisposable
         // Сначала даём потоку обработать уже ожидающие уведомления Windows.
         await Dispatcher.Yield(DispatcherPriority.Background);
         if (_pointer?.InterveningInput == true) return false;
+        if (field.ClickConfirmed && PendingClick && !_foregroundReturned && !_awaySince.HasValue)
+        {
+            _acceptedClick = true;
+            _episodeStarted = null;
+        }
         if (_releaseInput.HasValue)
             return field.ObservedAt == Volatile.Read(ref _sampleCompleted) && CanResume(field, waiting: true);
         if (!Invalidated(field, delayed)) return true;

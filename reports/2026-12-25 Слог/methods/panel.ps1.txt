@@ -1,0 +1,18 @@
+param($name,$dir,[int]$runs=5)
+Set-Location -LiteralPath '<PROJECT>'
+$py="$env:LOCALAPPDATA\Programs\EgoistPython\Scripts\python.exe";$prev="$env:TEMP\slog-release-383";$qa="$env:TEMP\slog-chatgpt-383";$w="$env:TEMP\slog-rework-1225";$stable=Join-Path (Get-Location).Path 'artifacts\slog-383';$a=Join-Path (Get-Location).Path 'artifacts\rework-1225';$stage="$stable\release\stage";$install="$env:LOCALAPPDATA\Programs\Egoist Voice Compact";$rep=Join-Path (Get-Location).Path 'reports\2026-12-25 Слог';$root=(Get-Location).Path;
+$ErrorActionPreference='Stop'
+
+$output="$w\$name";$build="$output\panel"
+if(!(Test-Path -LiteralPath $output)){New-Item -Path $output -ItemType Directory|Out-Null}
+Copy-Item -LiteralPath "$w\Program.cs" -Destination "$w\panel\Program.cs" -Force
+dotnet publish "$w\panel\Check.csproj" -c Release -r win-x64 --self-contained true "-p:Stage=$dir" -o $build --nologo > "$output\panel-build.log"
+if($LASTEXITCODE){Get-Content -LiteralPath "$output\panel-build.log" -Tail 5;exit 1}
+Get-ChildItem -LiteralPath $dir -File -Filter '*.dll'|Copy-Item -Destination $build -Force
+foreach($i in 0..$runs){
+ $env:EGOIST_VOICE_TEST_ROOT="$output\test-$i";$env:EGOIST_VOICE_DATA_ROOT="$output\test-$i";$env:EGOISTVOICE_LOG_DIRECTORY="$output\plog-$i";$env:EGOIST_VOICE_MODELS_ROOT="$stage\Models"
+ & "$build\Egoist.Voice.Tests.exe" "$output\panel-$i.json" > "$output\panel-$i.log" 2>&1
+ if($LASTEXITCODE){Get-Content -LiteralPath "$output\panel-$i.log" -TotalCount 10;exit 1}
+ $r=Get-Content -LiteralPath "$output\panel-$i.json" -Raw|ConvertFrom-Json
+ "$i create=$([int]$r.create) first=$([int]$r.first) refresh100=$([int]$r.steady) alloc=$($r.extra) pages=$($r.calls)"
+}
