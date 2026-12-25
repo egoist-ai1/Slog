@@ -86,6 +86,16 @@ public partial class MainWindow
             }
         }
         var inspect = _interactionHooks.InspectField ?? InspectFieldAsync;
+        if (active == take.TargetWindow && focus == initial.Focus && recording is { HasPassiveOverlay: true } &&
+            ReferenceEquals(_latestTake, take) && recording.CanResume(initial))
+        {
+            var verified = await recording.VerifyReturnedEditorAsync(initial,
+                () => inspect(active, focus, token, FieldProbeStage.Return), token);
+            if (verified == FieldAccess.Sensitive) return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
+            if (verified != FieldAccess.Writable || !ReferenceEquals(_latestTake, take) ||
+                _interactionHooks.CaptureForegroundTarget() != active || GetFocusedChildWindow(active) != focus)
+                return new(DictationDeliveryStatus.UnverifiedTarget);
+        }
         // Ответ UIA может описывать уже покинутое поле даже при неизменном HWND.
         // Подписка остаётся на потоке окна до завершения вставки, включая повторы.
         GameForegroundPolicy.GetWindowThreadProcessId(active, out var pid);

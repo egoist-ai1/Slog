@@ -949,6 +949,56 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
     });
 
     [Theory]
+    [InlineData("late-event", "Writable", 2)]
+    [InlineData("unready", "Writable", 2)]
+    [InlineData("group", "Writable", 2)]
+    [InlineData("different", "Unknown", 1)]
+    [InlineData("password", "Sensitive", 1)]
+    [InlineData("click", "Unknown", 1)]
+    [InlineData("readonly", "Unknown", 1)]
+    [InlineData("unstable", "Unknown", 2)]
+    public Task Return_probe_requires_quiet_original_editor(string scenario, string expected, int count) =>
+        dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        using var pointer = new FieldFocusWatch(pid, source.Handle, () => 42);
+        using var watch = new FieldFocusWatch(pid, source.Handle, () => 42, trackForeground: true, pointer: pointer);
+        uint now = unchecked((uint)Environment.TickCount);
+        var field = new DictationField(FieldAccess.Writable, source.Handle, [7, 5])
+        {
+            ProviderProcess = pid, ObservedAt = 100, FocusSampleTick = now - 1200,
+            ControlTypeId = System.Windows.Automation.ControlType.Edit.Id
+        };
+        watch.NoteSample(field);
+        watch.NoteReleaseAt(now - 1000);
+        watch.ObserveForeground(false, now - 850, 555);
+        watch.ObserveFocusChange(now - 850, true);
+        watch.ObserveForeground(true, now - 116);
+        watch.ObserveFocusChange(now - 116, true);
+        int calls = 0;
+        Task<DictationField> Probe()
+        {
+            calls++;
+            if (scenario == "unstable" || scenario == "late-event" && calls == 1)
+                watch.ObserveFocusChange(unchecked((uint)Environment.TickCount), true);
+            if (scenario == "click") pointer.NoteAction();
+            return Task.FromResult(scenario switch
+            {
+                "different" => field with { RuntimeId = [7, 6] },
+                "password" => new DictationField(FieldAccess.Sensitive),
+                "readonly" => field with { Access = FieldAccess.ReadOnly },
+                "unready" when calls == 1 => default,
+                "group" when calls == 1 => field with { Access = FieldAccess.ReadOnly,
+                    ControlTypeId = System.Windows.Automation.ControlType.Group.Id },
+                _ => field
+            });
+        }
+        Assert.Equal(expected, (await watch.VerifyReturnedEditorAsync(field, Probe, CancellationToken.None)).ToString());
+        Assert.Equal(count, calls);
+    });
+
+    [Theory]
     [InlineData("same", true)]
     [InlineData("twice", false)]
     [InlineData("stale", false)]

@@ -355,6 +355,36 @@ internal sealed class FieldFocusWatch : IDisposable
         return elapsed < SettleMs ? SettleMs - (int)elapsed : 0;
     }
 
+    // При возврате окна запрос UIA сам может вызвать отложенное событие
+    // фокуса. Дождаться его до создания строгой подписки на время вставки.
+    internal async Task<FieldAccess> VerifyReturnedEditorAsync(DictationField initial,
+        Func<Task<DictationField>> probe, CancellationToken token)
+    {
+        for (int attempt = 0; attempt < 2 && HasPassiveOverlay && CanResume(initial); attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            var version = _focusVersion;
+            var current = await probe();
+            if (current.Access == FieldAccess.Sensitive) return FieldAccess.Sensitive;
+            if (current.Access == FieldAccess.Writable && !initial.IsSameField(current))
+                return FieldAccess.Unknown;
+            if (current.Access == FieldAccess.ReadOnly && current.ControlTypeId != System.Windows.Automation.ControlType.Group.Id &&
+                current.ControlTypeId != System.Windows.Automation.ControlType.Document.Id)
+                return FieldAccess.Unknown;
+
+            // Только после перехвата. При новом событии ждём остаток тишины
+            // от его метки. Вторая попытка не продлевает окно ещё раз.
+            if (attempt == 0) await Task.Delay(16, token);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            if (!CanResume(initial)) return FieldAccess.Unknown;
+            var settle = RemainingSettleMs(unchecked((uint)Environment.TickCount));
+            if (version == _focusVersion && settle == 0 && current.Access == FieldAccess.Writable)
+                return FieldAccess.Writable;
+            if (attempt == 0) await Task.Delay(Math.Max(settle + 16, 80), token);
+        }
+        return FieldAccess.Unknown;
+    }
+
     internal bool CanResume(DictationField initial, bool waiting = false)
     {
         var input = _lastInput();
