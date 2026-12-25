@@ -35,6 +35,22 @@ public partial class MainWindow
         if (initial.Access == FieldAccess.Sensitive) return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
         if (!take.HasVerifiedOrigin)
             return new(DictationDeliveryStatus.UnverifiedTarget);
+        var hadOverlay = take.RecordingFocus?.HasPassiveOverlay == true;
+        var result = await DeliverToOriginAsync(take, initial, text, token);
+        if (!result.MayReconfirm || hadOverlay) return result;
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+        if (take.RecordingFocus is not { HasPassiveOverlay: true } watch ||
+            !ReferenceEquals(_latestTake, take) || !watch.CanResume(initial, waiting: true))
+            return result;
+        // Перехват произошёл внутри первой проверки UIA. Ввод ещё не отправлялся,
+        // а запись в буфер, если она была, уже отменена. Сохранить исходный снимок.
+        token.ThrowIfCancellationRequested();
+        return await DeliverToOriginAsync(take, initial, text, token);
+    }
+
+    private async Task<DictationDeliveryResult> DeliverToOriginAsync(TakeContext take, DictationField initial,
+        string text, CancellationToken token)
+    {
         var recording = take.RecordingFocus;
         if (recording is { Changed: true } && recording.CanResume(initial) &&
             ReferenceEquals(_latestTake, take) && take.QueueFocus?.RejectsOrigin(initial) != true)
@@ -51,12 +67,22 @@ public partial class MainWindow
         var waiting = active != take.TargetWindow || focus != initial.Focus;
         if (waiting && recording?.CanResume(initial, waiting: true) == true && ReferenceEquals(_latestTake, take))
         {
-            for (int i = 0; i < 6 && (active != take.TargetWindow || focus != initial.Focus); i++)
+            for (int i = 0; active != take.TargetWindow || focus != initial.Focus; i++)
             {
+                if (i >= 6 && !recording.CanWaitForOverlay(active, unchecked((uint)Environment.TickCount))) break;
                 await Task.Delay(16, token);
                 active = _interactionHooks.CaptureForegroundTarget();
                 focus = GetFocusedChildWindow(active);
                 if (!recording.CanResume(initial, waiting: true) || !ReferenceEquals(_latestTake, take)) break;
+            }
+            if (active == take.TargetWindow && recording.Changed)
+            {
+                // Сначала обработать WinEvent возврата, затем заново проверить HWND и поле.
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                var settle = recording.RemainingSettleMs(unchecked((uint)Environment.TickCount));
+                if (settle > 0 && recording.CanResume(initial)) await Task.Delay(settle, token);
+                active = _interactionHooks.CaptureForegroundTarget();
+                focus = GetFocusedChildWindow(active);
             }
         }
         var inspect = _interactionHooks.InspectField ?? InspectFieldAsync;

@@ -55,10 +55,13 @@ internal sealed class FieldFocusWatch : IDisposable
     private bool _checking;
     private long _sampleCompleted;
     private uint? _releaseInput;
+    private uint _releasedAt;
     private uint? _awaySince;
+    private nint _passiveWindow;
     private volatile bool _ambiguous;
     private bool _foregroundReturned;
     private const int TransientMs = 220;
+    private const int PassiveReturnMs = 1000;
     private const int SettleMs = 96;
 
     internal FieldFocusWatch(uint process, nint target, Func<uint?>? lastInput = null, uint childProcess = 0,
@@ -80,7 +83,7 @@ internal sealed class FieldFocusWatch : IDisposable
             if (eventId == SystemForeground)
             {
                 if (hwnd == target && !_awaySince.HasValue) return;
-                ObserveForeground(hwnd == target, eventTime);
+                ObserveForeground(hwnd == target, eventTime, hwnd);
             }
             else if (hwnd != 0 && hwnd != target && !IsChild(target, hwnd)) return;
             ObserveFocusChange(eventTime, hwnd != 0);
@@ -255,27 +258,50 @@ internal sealed class FieldFocusWatch : IDisposable
 
     // EVENT_OBJECT_FOCUS одного процесса не видит момент ухода в другое окно.
     // Время события Windows учитывает и задержку очереди диспетчера.
-    internal void ObserveForeground(bool original, uint eventTime)
+    internal void ObserveForeground(bool original, uint eventTime, nint window = 0)
     {
         if (!original)
         {
             if (_foregroundReturned) _ambiguous = true;
+            // Mouse Up подтверждается с задержкой. Сохраним окно-кандидат до
+            // NoteReleaseAt, где сверим время WinEvent с физическим отпусканием.
+            if (_awaySince.HasValue)
+            {
+                if (_passiveWindow != 0 && window != _passiveWindow) _ambiguous = true;
+                return;
+            }
+            if (_trackForeground && !_foregroundReturned && !_ambiguous && !_episodeStarted.HasValue &&
+                _pointer is { InterveningInput: false } && Volatile.Read(ref _sampleCompleted) > 0 &&
+                (!_releaseInput.HasValue || unchecked((int)(eventTime - _releasedAt)) >= 0))
+                _passiveWindow = window;
             // При занятом диспетчере короткий blur редактора и последующий
             // оверлей приходят одной пачкой. У окна своя пара границ WinEvent.
             // Не сбрасываем флаг неоднозначности или первую метку смены поля.
-            if (!_awaySince.HasValue && !_foregroundReturned && _pointer is { InterveningInput: false } &&
+            if (!_foregroundReturned && _pointer is { InterveningInput: false } &&
                 Volatile.Read(ref _sampleCompleted) > 0 && _episodeStarted is { } start &&
                 _latestFocusEvent != start && unchecked(eventTime - _latestFocusEvent) <= TransientMs)
                 _episodeStarted = eventTime;
-            _awaySince ??= eventTime;
+            _awaySince = eventTime;
         }
         else if (_awaySince is { } left)
         {
             _foregroundReturned = true;
-            if (unchecked(eventTime - left) > TransientMs) _ambiguous = true;
+            if (!_releaseInput.HasValue) _passiveWindow = 0;
+            if (unchecked(eventTime - left) > ForegroundBudgetMs) _ambiguous = true;
+            // События редактора при возврате отсчитываются от возврата, без
+            // включения времени показа чужого окна в 220 мс смены поля.
+            if (_passiveWindow != 0 && _episodeStarted == left) _episodeStarted = eventTime;
             _awaySince = null;
         }
     }
+
+    private int ForegroundBudgetMs => HasPassiveOverlay ? PassiveReturnMs : TransientMs;
+    internal bool HasPassiveOverlay => _releaseInput.HasValue && _passiveWindow != 0 && !_ambiguous;
+
+    internal bool CanWaitForOverlay(nint active, uint now) =>
+        HasPassiveOverlay && active == _passiveWindow && _awaySince is { } left &&
+        unchecked(now - left) < PassiveReturnMs && !_disposed &&
+        _pointer is { InterveningInput: false };
 
     // Запоминаем только время готовности метаданных на рабочем потоке.
     // Решение о пригодности поля остаётся за ConfirmInitialAsync в диспетчере.
@@ -294,20 +320,24 @@ internal sealed class FieldFocusWatch : IDisposable
     }
 
     // Только подписка записи. Отпускание PTT само может обновить LastInputInfo.
-    internal void NoteRelease(long releaseTimestamp)
+    internal void NoteRelease(long releaseTimestamp) =>
+        NoteReleaseAt(unchecked((uint)(Environment.TickCount -
+            (long)Stopwatch.GetElapsedTime(releaseTimestamp).TotalMilliseconds)));
+
+    internal void NoteReleaseAt(uint releaseTick)
     {
         StopRechecks();
+        _releasedAt = releaseTick;
+        if (_awaySince is { } left && unchecked((int)(left - releaseTick)) < 0) _passiveWindow = 0;
         _releaseInput = _lastInput();
         if (_releaseInput is not { } input) { _ambiguous = true; return; }
         if (input == _initialInput || _pointer?.IsOwnInput(input) == true) return;
-        var releaseTick = unchecked((uint)(Environment.TickCount -
-            (long)Stopwatch.GetElapsedTime(releaseTimestamp).TotalMilliseconds));
         // GetLastInputInfo и часы записи квантуются по-разному.
         if (Math.Abs((long)unchecked((int)(input - releaseTick))) > 20) _ambiguous = true;
     }
 
     private bool CanKeepSample(DictationField initial, bool waiting) =>
-        (!_awaySince.HasValue || waiting && unchecked((uint)Environment.TickCount - _awaySince.Value) <= TransientMs) &&
+        (!_awaySince.HasValue || waiting && unchecked((uint)Environment.TickCount - _awaySince.Value) <= ForegroundBudgetMs) &&
         Available && !_ambiguous &&
         initial.Access == FieldAccess.Writable && initial.Focus != 0 && initial.ObservedAt > 0 &&
         initial.ProviderProcess != 0 && initial.RuntimeId is { Length: > 0 } &&

@@ -256,8 +256,30 @@ public sealed class DictationDeliveryServiceTests
     }
 
     [Fact]
+    public async Task Overlay_recheck_is_limited_to_unpublished_or_rolled_back_input()
+    {
+        using var pointer = new FieldFocusWatch(0, 0);
+        var field = new DictationField(FieldAccess.Writable, 7, [1, 2]);
+        foreach (var scenario in new[] { "initial", "final", "sensitive", "restore-failed" })
+        {
+            var clipboard = new FakeClipboard { RestoreFailed = scenario == "restore-failed" };
+            var insertion = new FakeInsertion();
+            var service = new DictationDeliveryService(clipboard, insertion);
+            var checks = 0;
+            var result = await service.DeliverToFieldAsync("Текст", 42, field, () => true,
+                CancellationToken.None, _ => Task.FromResult(++checks == 1 && scenario != "initial" ? field :
+                    field with { Access = scenario == "sensitive" ? FieldAccess.Sensitive : FieldAccess.Unknown }),
+                pointer: pointer);
+            Assert.Equal(scenario is "initial" or "final", result.MayReconfirm);
+            Assert.Equal(scenario == "initial" ? 0 : 1, clipboard.Rollbacks);
+            Assert.Empty(insertion.Values);
+        }
+    }
+
+    [Fact]
     public async Task A_failed_insertion_cannot_republish_to_a_new_password_or_unknown_field()
     {
+        using var pointer = new FieldFocusWatch(0, 0);
         foreach (var access in new[] { FieldAccess.Sensitive, FieldAccess.Unknown })
         {
             var field = new DictationField(FieldAccess.Writable, 7, [1, 2], SingleLine: true);
@@ -266,7 +288,8 @@ public sealed class DictationDeliveryServiceTests
             var insertion = new FakeInsertion { Fail = true, Inserting = () => current = field with { Access = access } };
             var service = new DictationDeliveryService(clipboard, insertion);
             var result = await service.DeliverToFieldAsync("А\nБ", 42, field, () => true,
-                CancellationToken.None, _ => Task.FromResult(current));
+                CancellationToken.None, _ => Task.FromResult(current), pointer: pointer);
+            Assert.False(result.MayReconfirm);
             Assert.Equal(access == FieldAccess.Sensitive ? DictationDeliveryStatus.SuppressedForSensitiveTarget
                 : DictationDeliveryStatus.UnverifiedTarget, result.Status);
             Assert.Equal("А Б", Assert.Single(clipboard.Values));
@@ -570,10 +593,11 @@ public sealed class DictationDeliveryServiceTests
             return new ClipboardSnapshot(null, "test", text);
         }
         public int Rollbacks { get; private set; }
+        public bool RestoreFailed { get; init; }
         public Task<bool> TryRestoreAsync(ClipboardSnapshot snapshot, CancellationToken token)
         {
             Rollbacks++;
-            return Task.FromResult(true);
+            return Task.FromResult(!RestoreFailed);
         }
         public Task<bool> TryReplaceAsync(ClipboardSnapshot snapshot, string text, CancellationToken token)
         {

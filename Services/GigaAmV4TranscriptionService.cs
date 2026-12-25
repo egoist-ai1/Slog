@@ -85,16 +85,18 @@ internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, i
         await _decodeQueue.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await Task.Run(() =>
+            // Чтение файла и подготовка PCM уже выполняются в пуле. Не ставим
+            // готовый фрагмент в очередь ещё раз. Из UI уходим на обычный поток пула.
+            if (!Thread.CurrentThread.IsThreadPoolThread || SynchronizationContext.Current is not null ||
+                TaskScheduler.Current != TaskScheduler.Default)
+                await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            lock (_inferenceLock)
             {
-                lock (_inferenceLock)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    ObjectDisposedException.ThrowIf(_disposed, this);
-                    var inference = _inference ?? throw new InvalidOperationException("Модель GigaAM v4 ещё не готова.");
-                    return inference.Decode(samples, format, cancellationToken, contextualTerms);
-                }
-            }, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                var inference = _inference ?? throw new InvalidOperationException("Модель GigaAM v4 ещё не готова.");
+                return inference.Decode(samples, format, cancellationToken, contextualTerms);
+            }
         }
         finally
         {

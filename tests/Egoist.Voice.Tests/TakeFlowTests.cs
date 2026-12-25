@@ -887,6 +887,68 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
     });
 
     [Theory]
+    [InlineData("returned", true)]
+    [InlineData("wrap", true)]
+    [InlineData("keyboard", false)]
+    [InlineData("click", false)]
+    [InlineData("unknown-input", false)]
+    [InlineData("no-return", false)]
+    [InlineData("second", false)]
+    [InlineData("unknown-focus", false)]
+    [InlineData("overdue", false)]
+    [InlineData("prior-blur", false)]
+    [InlineData("no-sample", false)]
+    [InlineData("before-release", false)]
+    [InlineData("two-windows", false)]
+    [InlineData("zero-window", false)]
+    [InlineData("queued-before-release", false)]
+    [InlineData("debounce", true)]
+    public Task Passive_overlay_after_release_requires_one_verified_return(string scenario, bool allowed) =>
+        dispatcher.RunAsync(() =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        uint input = 42;
+        using var pointer = new FieldFocusWatch(pid, source.Handle, () => input);
+        using var watch = new FieldFocusWatch(pid, source.Handle, () => input, trackForeground: true, pointer: pointer);
+        uint left = scenario == "wrap" ? uint.MaxValue - 320 : 900;
+        var field = new DictationField(FieldAccess.Writable, source.Handle, [7, 5])
+            { ProviderProcess = pid, ObservedAt = 100, FocusSampleTick = left - 400, ProcessFromWindow = true };
+        if (scenario != "no-sample") watch.NoteSample(field);
+        if (scenario == "prior-blur") watch.ObserveFocusChange(left - 50, true);
+        if (scenario is not ("before-release" or "debounce"))
+            watch.NoteReleaseAt(scenario == "queued-before-release" ? left + 50 : left - 50);
+        watch.ObserveForeground(false, left, scenario == "zero-window" ? 0 : 555);
+        watch.ObserveFocusChange(left, true);
+        if (scenario == "two-windows") watch.ObserveForeground(false, left + 30, 556);
+        if (scenario == "returned")
+        {
+            Assert.True(watch.CanWaitForOverlay(555, left + 733));
+            Assert.False(watch.CanWaitForOverlay(556, left + 733));
+            Assert.False(watch.CanWaitForOverlay(555, left + 1000));
+        }
+        if (scenario == "before-release") watch.NoteReleaseAt(left + 50);
+        if (scenario == "debounce") watch.NoteReleaseAt(left - 20);
+        if (scenario == "click") pointer.NoteAction();
+        if (scenario == "keyboard") pointer.NoteAction(FieldInputAction.Keyboard);
+        if (scenario == "unknown-input") input++;
+        var back = unchecked(left + (scenario == "overdue" ? 1001u : 734u));
+        if (scenario != "no-return")
+        {
+            watch.ObserveForeground(true, back);
+            watch.ObserveFocusChange(back, scenario != "unknown-focus");
+            watch.ObserveFocusChange(back + 16, true);
+        }
+        if (scenario == "second")
+        {
+            watch.ObserveForeground(false, back + 24, 555);
+            watch.ObserveForeground(true, back + 35);
+        }
+        Assert.Equal(allowed, watch.CanResume(field));
+        return Task.CompletedTask;
+    });
+
+    [Theory]
     [InlineData("same", true)]
     [InlineData("twice", false)]
     [InlineData("stale", false)]

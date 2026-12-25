@@ -22,7 +22,12 @@ public sealed record DictationDeliveryResult(
     /// is returned the outcome is genuinely unknown. Whether the clipboard was actually put back
     /// is decided later, and recorded in the log.
     /// </summary>
-    bool ClipboardRestoreScheduled = false);
+    bool ClipboardRestoreScheduled = false)
+{
+    // Только отказ проверки до первой попытки отправки. Ошибка SendInput
+    // не даёт права повторять вставку, даже если подтверждение затем сорвалось.
+    internal bool MayReconfirm { get; init; }
+}
 
 public sealed class DictationDeliveryService(
     IClipboardService clipboard,
@@ -287,17 +292,20 @@ public sealed class DictationDeliveryService(
             return false;
         }
 
-        async Task<DictationDeliveryResult> RollbackAsync(FieldAccess access)
+        async Task<DictationDeliveryResult> RollbackAsync(FieldAccess access, bool beforeInsert = false)
         {
+            var restored = false;
             if (restorable is not null && snapshot.SessionId.Length > 0 && snapshot.IsCurrent)
             {
                 // В отсутствие снимка очищаем только собственную помеченную диктовку.
                 var original = snapshot.Data is not null ? snapshot : snapshot with { Data = new System.Windows.DataObject() };
-                if (!await restorable.TryRestoreAsync(original, CancellationToken.None).ConfigureAwait(false))
+                restored = await restorable.TryRestoreAsync(original, CancellationToken.None).ConfigureAwait(false);
+                if (!restored)
                     AppLog.Write("Clipboard rollback after a field change was not confirmed");
             }
             return new(access == FieldAccess.Sensitive
-                ? DictationDeliveryStatus.SuppressedForSensitiveTarget : DictationDeliveryStatus.UnverifiedTarget);
+                ? DictationDeliveryStatus.SuppressedForSensitiveTarget : DictationDeliveryStatus.UnverifiedTarget)
+                { MayReconfirm = beforeInsert && restored && access == FieldAccess.Unknown && pointer is not null };
         }
 
         async Task<DictationDeliveryResult> ManualAsync(string reason, string? error = null)
@@ -379,7 +387,7 @@ public sealed class DictationDeliveryService(
             if (blocked is { } status)
             {
                 if (inheritedOriginal is not null) ScheduleRestore(restorable, inheritedOriginal);
-                return new(status);
+                return new(status) { MayReconfirm = status == DictationDeliveryStatus.UnverifiedTarget && pointer is not null };
             }
         }
         catch (OperationCanceledException)
@@ -398,7 +406,9 @@ public sealed class DictationDeliveryService(
             {
                 ScheduleRestore(restorable, inheritedOriginal);
             }
-            if (blocked is { } denied) return new(denied);
+            // CanPublish отклоняет запись до EmptyClipboard. Ввод не отправлялся.
+            if (blocked is { } denied)
+                return new(denied) { MayReconfirm = denied == DictationDeliveryStatus.UnverifiedTarget && pointer is not null };
             AppLog.Write("Clipboard copy failed", exception);
             return new DictationDeliveryResult(DictationDeliveryStatus.ClipboardFailed, exception.Message);
         }
@@ -411,7 +421,7 @@ public sealed class DictationDeliveryService(
             {
                 var final = await ConfirmEditorAsync(field).ConfigureAwait(false);
                 if (final.Access is FieldAccess.Sensitive or FieldAccess.Unknown)
-                    return await RollbackAsync(final.Access).ConfigureAwait(false);
+                    return await RollbackAsync(final.Access, beforeInsert: true).ConfigureAwait(false);
                 if (!snapshot.IsCurrent)
                 {
                     AppLog.Write("Clipboard sequence changed before paste; input skipped");
