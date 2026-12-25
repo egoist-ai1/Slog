@@ -60,6 +60,7 @@ internal sealed class FieldFocusWatch : IDisposable
     private nint _passiveWindow;
     private volatile bool _ambiguous;
     private bool _foregroundReturned;
+    private bool _verifiedReturn;
     private const int TransientMs = 220;
     private const int PassiveReturnMs = 1000;
     private const int SettleMs = 96;
@@ -298,6 +299,8 @@ internal sealed class FieldFocusWatch : IDisposable
     private int ForegroundBudgetMs => HasPassiveOverlay ? PassiveReturnMs : TransientMs;
     internal bool HasPassiveOverlay => _releaseInput.HasValue && _passiveWindow != 0 && !_ambiguous;
 
+    internal bool ReturnDisturbed => HasPassiveOverlay && _verifiedReturn && _episodeStarted.HasValue;
+
     internal bool CanWaitForOverlay(nint active, uint now) =>
         HasPassiveOverlay && active == _passiveWindow && _awaySince is { } left &&
         unchecked(now - left) < PassiveReturnMs && !_disposed &&
@@ -379,7 +382,13 @@ internal sealed class FieldFocusWatch : IDisposable
             if (!CanResume(initial)) return FieldAccess.Unknown;
             var settle = RemainingSettleMs(unchecked((uint)Environment.TickCount));
             if (version == _focusVersion && settle == 0 && current.Access == FieldAccess.Writable)
+            {
+                // Как в RecheckAfterReturn, закрываем только доказанный эпизод.
+                // Последующий blur редактора имеет собственную границу в 220 мс.
+                _episodeStarted = null;
+                _verifiedReturn = true;
                 return FieldAccess.Writable;
+            }
             if (attempt == 0) await Task.Delay(Math.Max(settle + 16, 80), token);
         }
         return FieldAccess.Unknown;

@@ -996,6 +996,17 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         }
         Assert.Equal(expected, (await watch.VerifyReturnedEditorAsync(field, Probe, CancellationToken.None)).ToString());
         Assert.Equal(count, calls);
+        Assert.False(watch.ReturnDisturbed);
+        if (expected == "Writable")
+        {
+            // Второй blur произошёл уже после закрытия первого эпизода.
+            watch.ObserveFocusChange(now + 370, true);
+            watch.ObserveFocusChange(now + 435, true);
+            Assert.True(watch.ReturnDisturbed);
+            Assert.True(watch.CanResume(field));
+            watch.ObserveFocusChange(now + 591, true);
+            Assert.False(watch.CanResume(field));
+        }
     });
 
     [Theory]

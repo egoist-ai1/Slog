@@ -35,17 +35,25 @@ public partial class MainWindow
         if (initial.Access == FieldAccess.Sensitive) return new(DictationDeliveryStatus.SuppressedForSensitiveTarget);
         if (!take.HasVerifiedOrigin)
             return new(DictationDeliveryStatus.UnverifiedTarget);
-        var hadOverlay = take.RecordingFocus?.HasPassiveOverlay == true;
-        var result = await DeliverToOriginAsync(take, initial, text, token);
-        if (!result.MayReconfirm || hadOverlay) return result;
-        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
-        if (take.RecordingFocus is not { HasPassiveOverlay: true } watch ||
-            !ReferenceEquals(_latestTake, take) || !watch.CanResume(initial, waiting: true))
-            return result;
-        // Перехват произошёл внутри первой проверки UIA. Ввод ещё не отправлялся,
-        // а запись в буфер, если она была, уже отменена. Сохранить исходный снимок.
-        token.ThrowIfCancellationRequested();
-        return await DeliverToOriginAsync(take, initial, text, token);
+        var canRecoverWindow = take.RecordingFocus?.HasPassiveOverlay != true;
+        var canRecoverEditor = true;
+        while (true)
+        {
+            var result = await DeliverToOriginAsync(take, initial, text, token);
+            if (!result.MayReconfirm) return result;
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            if (take.RecordingFocus is not { HasPassiveOverlay: true } watch ||
+                !ReferenceEquals(_latestTake, take) || !watch.CanResume(initial, waiting: true))
+                return result;
+            // Максимум один перехват окном и один отдельный blur после доказанного
+            // возврата. После любой попытки отправить ввод MayReconfirm всегда false.
+            if (canRecoverEditor && watch.ReturnDisturbed)
+                canRecoverEditor = false;
+            else if (!canRecoverWindow)
+                return result;
+            canRecoverWindow = false;
+            token.ThrowIfCancellationRequested();
+        }
     }
 
     private async Task<DictationDeliveryResult> DeliverToOriginAsync(TakeContext take, DictationField initial,
