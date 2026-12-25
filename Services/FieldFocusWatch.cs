@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
 
@@ -9,6 +10,8 @@ internal readonly record struct PressClick(int X, int Y, uint Down, uint Press)
 {
     internal bool Covers(uint time) => unchecked(time - Down) <= unchecked(Press - Down) + 64;
 }
+
+internal enum FieldInputAction { None, Button, Keyboard, UnmatchedInput }
 
 // В Chromium у разных полей часто один HWND. Пока UIA готовит снимок,
 // замечаем смену фокуса в целевом процессе, не запрашивая имя или текст элемента.
@@ -28,9 +31,16 @@ internal sealed class FieldFocusWatch : IDisposable
     private readonly FieldFocusWatch? _pointer;
     private volatile bool _changed;
     private int _actions;
-    private long _lastMovement = -1;
-    private long _previousMovement = -1;
+    private int _firstAction;
+    private const int MovementSlots = 16;
+    private const uint MaxInputLagMs = 32;
+    [InlineArray(MovementSlots)]
+    private struct MovementTicks { private uint _first; }
+    private MovementTicks _movements;
+    private int _movementIndex = -1;
+    private int _movementCount;
     private long _triggerTick = -1;
+    private long _previousTriggerTick = -1;
     private volatile bool _pointerFinished;
     private volatile bool _disposed;
     private long _handoffTick = -1;
@@ -94,12 +104,24 @@ internal sealed class FieldFocusWatch : IDisposable
         Volatile.Read(ref _focusVersion) == 1 && click.Covers(_firstFocusEventTime);
     internal bool RejectsOrigin(DictationField field) => Changed && !(field.ClickConfirmed && PendingClick);
     internal int ActionVersion => Volatile.Read(ref _actions);
-    internal bool InterveningInput => ActionVersion != 0;
+    internal bool InterveningInput => FirstAction != FieldInputAction.None;
 
     // Соседнее поле может получить и вернуть фокус за один такт Chromium,
     // без EVENT_OBJECT_FOCUS. Любой следующий клик отменяет подтверждение.
-    internal void NoteAction() => Interlocked.Increment(ref _actions);
-    internal void NoteTrigger(uint tick) => Volatile.Write(ref _triggerTick, tick);
+    internal FieldInputAction FirstAction => (FieldInputAction)Volatile.Read(ref _firstAction);
+    internal void NoteAction(FieldInputAction source = FieldInputAction.Button)
+    {
+        Interlocked.CompareExchange(ref _firstAction, (int)source, (int)FieldInputAction.None);
+        Interlocked.Increment(ref _actions);
+    }
+
+    internal void NoteTrigger(uint tick)
+    {
+        var current = Volatile.Read(ref _triggerTick);
+        if (current == tick) return;
+        Volatile.Write(ref _previousTriggerTick, current);
+        Volatile.Write(ref _triggerTick, tick);
+    }
     internal void NoteLeftRelease(int x, int y, uint tick)
     {
         if (Click is { } click && click.X == x && click.Y == y && unchecked(tick - click.Down) <= 500)
@@ -112,18 +134,39 @@ internal sealed class FieldFocusWatch : IDisposable
 
     internal void NoteMovement(uint tick)
     {
-        // Хук видит движение раньше, чем Windows обновит GetLastInputInfo.
-        var last = Volatile.Read(ref _lastMovement);
-        if (last == tick) return;
-        Volatile.Write(ref _previousMovement, last);
-        Volatile.Write(ref _lastMovement, tick);
+        // Один поток мыши публикует метку раньше, чем Windows обновит GetLastInputInfo.
+        // При высокой частоте опроса отставание может превышать два события.
+        var last = _movementIndex;
+        if (last >= 0 && _movements[last] == tick) return;
+        var next = (last + 1) % MovementSlots;
+        Volatile.Write(ref _movements[next], tick);
+        Volatile.Write(ref _movementIndex, next);
+        if (_movementCount < MovementSlots) Volatile.Write(ref _movementCount, _movementCount + 1);
     }
 
-    internal bool IsMovement(uint? tick) => !InterveningInput && tick.HasValue &&
-        (tick.Value == Volatile.Read(ref _lastMovement) || tick.Value == Volatile.Read(ref _previousMovement));
+    internal bool IsMovement(uint? tick)
+    {
+        if (InterveningInput || tick is not { } input) return false;
+        var count = Volatile.Read(ref _movementCount);
+        if (count == 0) return false;
+        var head = Volatile.Read(ref _movementIndex);
+        if (unchecked(Volatile.Read(ref _movements[head]) - input) > MaxInputLagMs) return false;
+        // Совпасть должна сама метка. Временная близость не подтверждает движение.
+        for (var i = 0; i < count; i++)
+        {
+            var slot = (head + MovementSlots - i) % MovementSlots;
+            if (Volatile.Read(ref _movements[slot]) == input) return !InterveningInput;
+        }
+        return false;
+    }
 
-    private bool IsOwnInput(uint? tick) => IsMovement(tick) ||
-        (!InterveningInput && tick.HasValue && tick.Value == Volatile.Read(ref _triggerTick));
+    private bool IsOwnInput(uint? tick)
+    {
+        if (InterveningInput || tick is not { } input) return false;
+        var trigger = Volatile.Read(ref _triggerTick);
+        return input == trigger || (trigger >= 0 && unchecked((uint)trigger - input) <= MaxInputLagMs &&
+            input == Volatile.Read(ref _previousTriggerTick)) || IsMovement(input);
+    }
 
     internal void ObserveFocusChange(uint eventTime, bool knownWindow)
     {
@@ -207,7 +250,7 @@ internal sealed class FieldFocusWatch : IDisposable
     {
         var last = _lastInput();
         if (last.HasValue && last != _initialInput && !IsOwnInput(last))
-            NoteAction();
+            NoteAction(FieldInputAction.UnmatchedInput);
     }
 
     // EVENT_OBJECT_FOCUS одного процесса не видит момент ухода в другое окно.

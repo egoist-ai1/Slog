@@ -970,6 +970,86 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         await Task.CompletedTask;
     });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task Delayed_movement_sample_survives_a_burst_across_release(bool wrap, bool whileHeld) =>
+        dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        uint input = wrap ? uint.MaxValue - 5 : 10;
+        using var pointer = new FieldFocusWatch(pid, source.Handle, () => input);
+        using var watch = new FieldFocusWatch(pid, source.Handle, () => input, pointer: pointer);
+        var field = new DictationField(FieldAccess.Writable, source.Handle, [7, 5])
+            { ProviderProcess = pid, ObservedAt = 100, FocusSampleTick = 100, ProcessFromWindow = true };
+        pointer.NoteTrigger(++input);
+        ++input;
+        if (whileHeld)
+        {
+            for (uint i = 0; i < 8; i++) pointer.NoteMovement(unchecked(input + i));
+            pointer.CheckHeldInput();
+            Assert.False(pointer.InterveningInput);
+        }
+        input = unchecked(input + 9);
+        pointer.NoteTrigger(input);
+        watch.NoteRelease(System.Diagnostics.Stopwatch.GetTimestamp());
+        using var delivery = new FieldFocusWatch(pid, source.Handle, () => input, pointer: pointer);
+        input++;
+        for (uint i = 0; i < 10; i++) pointer.NoteMovement(input + 2 * i);
+        Assert.True(watch.CanResume(field));
+        Assert.False(delivery.Invalidated(field));
+        input++;
+        Assert.False(watch.CanResume(field));
+        Assert.True(delivery.Invalidated(field));
+        pointer.NoteAction();
+        pointer.NoteMovement(++input);
+        Assert.False(watch.CanResume(field));
+        Assert.True(delivery.Invalidated(field));
+        await Task.CompletedTask;
+    });
+
+    [Fact]
+    public void Delayed_movement_sample_does_not_mask_keyboard_or_unknown_trigger()
+    {
+        uint input = 40;
+        using var pointer = new FieldFocusWatch(0, 0, () => input);
+        pointer.NoteTrigger(++input);
+        pointer.NoteTrigger(45);
+        pointer.CheckHeldInput();
+        Assert.False(pointer.InterveningInput);
+        pointer.NoteTrigger(95);
+        input = 45;
+        pointer.CheckHeldInput();
+        Assert.Equal(FieldInputAction.UnmatchedInput, pointer.FirstAction);
+        pointer.NoteMovement(input);
+        Assert.False(pointer.IsMovement(input));
+        using var other = new FieldFocusWatch(0, 0, () => input);
+        other.NoteMovement(input);
+        other.NoteAction(FieldInputAction.Keyboard);
+        other.NoteAction();
+        Assert.Equal(FieldInputAction.Keyboard, other.FirstAction);
+        Assert.False(other.IsMovement(input));
+    }
+
+    [Fact]
+    public void Movement_history_expires_and_never_accepts_a_gap_or_unknown_input()
+    {
+        using var pointer = new FieldFocusWatch(0, 0, () => 10);
+        Assert.False(pointer.IsMovement(null));
+        Assert.False(pointer.IsMovement(0));
+        pointer.NoteMovement(41);
+        pointer.NoteMovement(45);
+        pointer.NoteMovement(47);
+        pointer.NoteMovement(48);
+        Assert.True(pointer.IsMovement(41));
+        Assert.False(pointer.IsMovement(44));
+        pointer.NoteMovement(99);
+        Assert.False(pointer.IsMovement(41));
+        Assert.True(pointer.IsMovement(99));
+    }
+
     [Fact]
     public Task Queued_mouse_press_rejects_virtual_focus_change_even_with_identical_hwnd() => dispatcher.RunAsync(async () =>
     {

@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/banner.png" alt="Слог — локальная диктовка на русском для Windows" width="100%">
   <p>
-    <a href="https://github.com/egoist-ai1/Slog/releases/download/v3.8.5/Slog-Setup-3.8.5-win-x64.exe"><strong>Скачать Слог 3.8.5 для Windows x64</strong></a> ·
+    <a href="https://github.com/egoist-ai1/Slog/releases/download/v3.8.6/Slog-Setup-3.8.6-win-x64.exe"><strong>Скачать Слог 3.8.6 для Windows x64</strong></a> ·
     <a href="CHANGELOG.md">История изменений</a> ·
     <a href="docs/DESIGN.md">Дизайн-система</a> ·
     Windows 10/11 x64 · <a href="LICENSE">MIT</a>
@@ -25,11 +25,11 @@
 - **Автозапуск и микрофон**: «Запускать вместе с Windows» включается в настройках. Если звуковая служба при загрузке Windows ещё не готова, Слог ждёт и подключается сам; микрофон тоже подключается, когда появляется устройство.
 - **Словарь** названий и терминов с защитой от ложных замен, голосовые команды («запятая», «новая строка»), нормализация чисел.
 
-## Что изменилось в 3.8.5
+## Что изменилось в 3.8.6
 
-При распознавании файлов Слог повторно использует буфер для звука и очищает его после обработки. В длинных записях между фрагментами сохраняется перекрытие, чтобы не обрывать слова. Обновлены настройки ожидания рабочих потоков модели.
+Если вы двигаете мышь во время диктовки или сразу после отпускания кнопки, Слог сверяет последние движения с событиями Windows. При переходе в другое поле или вводе с клавиатуры остаётся защита от вставки не по адресу.
 
-Проверки поля при быстром клике и возврате через Alt+Tab остались прежними. Если вы выбрали другое поле, Слог не возвращает фокус принудительно.
+При обработке файлов от 5 секунд с частотой 32, 48 или 96 кГц Слог преобразует звук небольшими порциями. Модель распознавания и правила оформления текста сохранены.
 
 ### Термины и личные исправления
 
@@ -43,11 +43,11 @@
 
 ## Установка
 
-1. Скачайте [Slog-Setup-3.8.5-win-x64.exe](https://github.com/egoist-ai1/Slog/releases/download/v3.8.5/Slog-Setup-3.8.5-win-x64.exe). Приложение, .NET и модели уже внутри.
+1. Скачайте [Slog-Setup-3.8.6-win-x64.exe](https://github.com/egoist-ai1/Slog/releases/download/v3.8.6/Slog-Setup-3.8.6-win-x64.exe). Приложение, .NET и модели уже внутри.
 2. Запустите установщик. Он не требует прав администратора и обновляет предыдущую установку, сохраняя настройки.
 3. Поставьте курсор в поле ввода, удерживайте **Mouse 5** (или **Ctrl + Alt + Space**), говорите, отпустите.
 
-Установщик не подписан сертификатом, поэтому Windows SmartScreen может показать предупреждение. Контрольная сумма SHA-256 указана на [странице релиза](https://github.com/egoist-ai1/Slog/releases/tag/v3.8.5).
+Установщик не подписан сертификатом, поэтому Windows SmartScreen может показать предупреждение. Контрольная сумма SHA-256 указана на [странице релиза](https://github.com/egoist-ai1/Slog/releases/tag/v3.8.6).
 
 ## Требования
 
@@ -95,11 +95,11 @@ dotnet build .\Egoist.Voice.sln -c Release
 dotnet test  .\Egoist.Voice.sln -c Release
 # Подготовить файлы для Inno Setup и собрать один установщик
 dotnet tool restore
-pwsh .\scripts\Build-CompactPortable.ps1 -OutputDirectory .\artifacts\slog-3.8.5\stage
-pwsh .\scripts\Build-CompactInstaller.ps1 -StagingDirectory .\artifacts\slog-3.8.5\stage -Build
+pwsh .\scripts\Build-CompactPortable.ps1 -OutputDirectory .\artifacts\slog-3.8.6\stage
+pwsh .\scripts\Build-CompactInstaller.ps1 -StagingDirectory .\artifacts\slog-3.8.6\stage -Build
 ```
 
-Для сборки нужны пять файлов GigaAM v4 (255 762 990 байт) в `artifacts/models/Speech/` или в каталоге через `-InstalledModelsRoot`. Точные пути и хеши определяет `Core/GigaAmV4Models.cs`. Путь к промежуточному каталогу `stage` должен быть новым. Для установки нужен только файл `Slog-Setup-3.8.5-win-x64.exe`.
+Для сборки нужны пять файлов GigaAM v4 (255 762 990 байт) в `artifacts/models/Speech/` или в каталоге через `-InstalledModelsRoot`. Точные пути и хеши определяет `Core/GigaAmV4Models.cs`. Путь к промежуточному каталогу `stage` должен быть новым. Для установки нужен только файл `Slog-Setup-3.8.6-win-x64.exe`.
 
 Сравнение конфигураций распознавания на своих записях: `Egoist.Voice.exe --asr-eval <папка корпуса> <out.json>` и `scripts/eval-asr.py`.
 

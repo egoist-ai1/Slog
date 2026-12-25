@@ -147,7 +147,7 @@ public sealed class CancelKeyWatcher : IDisposable
             {
                 var input = Marshal.PtrToStructure<KeyboardHookStruct>(data);
                 if (input.ExtraInfo != TextInsertionService.InjectionSignature)
-                    _dictationPointer?.NoteAction();
+                    _dictationPointer?.NoteAction(FieldInputAction.Keyboard);
                 if (input.VirtualKey == VirtualKey && input.ExtraInfo != TextInsertionService.InjectionSignature)
                 {
                     _armed = false;

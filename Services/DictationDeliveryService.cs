@@ -325,7 +325,7 @@ public sealed class DictationDeliveryService(
                     if (blocked.HasValue) return await RollbackAsync(FieldAccess.Unknown).ConfigureAwait(false);
                     if (!replaced) return new(DictationDeliveryStatus.ClipboardFailed);
                 }
-                AppLog.Write($"Manual paste: reason={reason}");
+                AppLog.Write($"Manual paste: reason={reason} input={pointer?.FirstAction ?? FieldInputAction.None}");
                 return new(DictationDeliveryStatus.ClipboardFallback, error);
             }
             try

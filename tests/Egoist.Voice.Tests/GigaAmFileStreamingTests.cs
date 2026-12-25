@@ -16,6 +16,16 @@ public sealed class GigaAmFileStreamingTests
     [InlineData(11025, 1, 8, 11025 * 5 + 3)]
     [InlineData(16000, 1, 32, 16000 * 4)]
     [InlineData(44100, 2, 16, 44100 * 3 + 1)]
+    [InlineData(22050, 1, 16, 95780)]
+    [InlineData(48000, 1, 16, 48000 * 5 - 5)]
+    [InlineData(48000, 1, 16, 24576 * 10 - 1)]
+    [InlineData(48000, 1, 24, 24576 * 10)]
+    [InlineData(48000, 2, 16, 24576 * 10 + 1)]
+    [InlineData(48000, 1, 16, 24576 * 10 + 4)]
+    [InlineData(48000, 1, 16, 24576 * 10 + 5)]
+    [InlineData(48000, 1, 16, 48000 * 21 + 7)]
+    [InlineData(32000, 1, 16, 32000 * 5)]
+    [InlineData(96000, 2, 16, 96000 * 6 + 4)]
     public void File_reads_match_unbatched_resampling_bit_for_bit(int rate, int channels, int bits, int frames)
     {
         var path = Path.Combine(Path.GetTempPath(), $"slog-pcm-{Guid.NewGuid():N}.wav");

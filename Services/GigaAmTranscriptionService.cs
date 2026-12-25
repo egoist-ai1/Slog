@@ -456,21 +456,26 @@ public sealed class GigaAmTranscriptionService : ITranscriptionEngine, ISampleTr
 
 internal static class AudioSampleReader
 {
-    private static ISampleProvider Mono16Khz(ISampleProvider source)
+    private static ISampleProvider Mono16Khz(ISampleProvider source, bool boundResampling = false)
     {
         if (source.WaveFormat.Channels > 2)
             throw new InvalidOperationException("Для многоканальной записи сначала выберите дорожку или экспортируйте моно/стерео WAV.");
         if (source.WaveFormat.Channels == 2) source = new StereoSpeechReader(source);
         else source = new BoundedFileReader(source);
-        return source.WaveFormat.SampleRate == 16_000 ? source : new WdlResamplingSampleProvider(source, 16_000);
+        var rate = source.WaveFormat.SampleRate;
+        if (rate == 16_000) return source;
+        var resampled = new WdlResamplingSampleProvider(source, 16_000);
+        // Whole input steps keep WDL's sampling position exact across blocks.
+        // Fractional steps depend on the original read boundaries.
+        if (!boundResampling || rate <= 16_000 || rate % 16_000 != 0) return resampled;
+        const int sourceBlock = 24_576; // ~96 KiB of mono input, independent of the file length.
+        return new BoundedFileReader(resampled, Math.Max(1, sourceBlock / (rate / 16_000)));
     }
 
-    // AudioFileReader reserves a byte buffer for the largest request. Fill the entire
-    // original request in small reads so WDL sees the same boundaries and end of file.
-    private sealed class BoundedFileReader(ISampleProvider source) : ISampleProvider
+    // Both AudioFileReader and WDL reserve buffers based on the largest request.
+    // Fill the caller's request without changing chunk boundaries or the final tail.
+    private sealed class BoundedFileReader(ISampleProvider source, int blockSize = 4096) : ISampleProvider
     {
-        private const int MaxSamplesPerRead = 4096;
-
         public WaveFormat WaveFormat => source.WaveFormat;
 
         public int Read(float[] buffer, int offset, int count)
@@ -478,7 +483,7 @@ internal static class AudioSampleReader
             var filled = 0;
             while (filled < count)
             {
-                var read = source.Read(buffer, offset + filled, Math.Min(MaxSamplesPerRead, count - filled));
+                var read = source.Read(buffer, offset + filled, Math.Min(blockSize, count - filled));
                 if (read == 0) break;
                 filled += read;
             }
@@ -501,8 +506,9 @@ internal static class AudioSampleReader
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var reader = new AudioFileReader(path);
-        var provider = Mono16Khz(reader);
         var estimate = (int)Math.Min(maxSeconds * 16_000d, Math.Ceiling(reader.TotalTime.TotalSeconds * 16_000));
+        // Small recordings are faster with a single call to the resampler.
+        var provider = Mono16Khz(reader, boundResampling: estimate >= 5 * 16_000);
         foreach (var chunk in ReadChunks(provider, cancellationToken, maxSeconds, estimate, pool)) yield return chunk;
     }
 
