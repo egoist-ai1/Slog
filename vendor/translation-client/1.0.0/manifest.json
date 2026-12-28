@@ -14,12 +14,13 @@
     {
       "name": "Egoist.Translation.Client.dll",
       "bytes": 24064,
-      "sha256": "f0d0bcaa5f1363d81cb7f81f71125c8254214469ad8e68a021dc4f368379c127"
+      "sha256": "bdcff6a037de4bc15782d700b0634ebc5398ed96e51fb6e88575b48a6384caf8"
     },
     {
       "name": "Egoist.Translation.Contracts.dll",
       "bytes": 56320,
-      "sha256": "c5f01a14acebef9b4803ddd0f4952b54b2ca60ce8e8fd9cb496b966e9a6fb9fc"
+      "sha256": "f0c9e8bcc80d4d61bbb3c63ad2c042adb6d6b68d8b776cd85b8ac07f789c713d"
     }
-  ]
+  ],
+  "distributionChange": "CodeView path reduced to the PDB filename. Unchanged IL. Only used by the legacy GigaAM configurations."
 }

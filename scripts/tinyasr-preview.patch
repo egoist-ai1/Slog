@@ -1,0 +1,119 @@
+--- a/src/session.rs
++++ b/src/session.rs
+@@ -170,7 +170,17 @@
+     /// Feed 16 kHz audio (any length); returns what changed.
+     pub fn push(&mut self, x: &[f32]) -> Vec<Event> {
+         let m = self.m;
+-        m.with_threads(|| self.push_here(x))
++        // Slog, 2026-12-28: a separate full file pass handles final delivery.
++        // Do not compete with it for the model's parallel executor on key release.
++        if self.light_preview() {
++            crate::par::serial(|| self.push_here(x))
++        } else {
++            m.with_threads(|| self.push_here(x))
++        }
++    }
++
++    fn light_preview(&self) -> bool {
++        self.opt.low_cpu && self.opt.beam == 1 && !self.skip_stream
+     }
+ 
+     fn push_here(&mut self, x: &[f32]) -> Vec<Event> {
+@@ -285,9 +295,7 @@
+         self.out(ws, ws.iter().enumerate().map(|(i, w)| if i == 0 && self.ended { cap(&w.w) } else { w.w.clone() }), self.last_end)
+     }
+
+-    /// Frozen words go out once (commit); the open region and the live tail on every change.
+-    #[cold]
+-    fn display(&mut self) {
++    fn stream_tail(&self) -> Vec<W> {
+         // stream words after the last word the re-decode wrote (not after the audio it saw: if it wrote nothing for
+         // the end, the stream's words stay)
+         let o0 = self.open0 as f64 / SR as f64;
+@@ -317,6 +325,27 @@
+             }
+             tw.drain(..k);
+         }
++        tw
++    }
++
++    /// Frozen words go out once (commit); the open region and the live tail on every change.
++    #[cold]
++    fn display(&mut self) {
++        let mut tw = self.stream_tail();
++        if self.light_preview() && self.pos - self.open0 >= CAP {
++            // Keep the last, possibly incomplete word live. Never split
++            // tokens sharing a frame or re-encode the whole recording.
++            if let Some(last) = tw.last() {
++                let cut = (last.t * SR as f64).round() as i64;
++                let keep = tw.partition_point(|w| w.t < last.t);
++                if keep > 0 {
++                    self.open.extend(tw.drain(..keep));
++                    self.freeze(self.open.len(), cut, CTX);
++                    // Both sides of this cut came from the same stream.
++                    self.last_frozen.clear();
++                }
++            }
++        }
+         // the tail's first letter is capitalized as one string (the first word with a letter)
+         let mut open = self.cap_first(&self.open);
+         let from = open.last().map_or(self.last_end, |w| w.end as f64); // the tail goes on after the open words
+@@ -470,14 +499,23 @@
+     /// stream; a dot is added if the model wrote none.
+     fn end_sentence(&mut self) {
+         let p0 = self.pos - self.quiet * FR; // where the pause began
+-        if self.full_dirty || self.full_at < self.pos - FR {
+-            self.redecode(true);
++        if self.light_preview() {
++            // The UI has already seen these words. The separate file pass
++            // owns corrections, including the last word before a long pause.
++            self.open.extend(self.stream_tail());
++            self.full_at = 0;
++            self.full_dirty = false;
++            self.ntok = self.stoks.len();
++        } else {
++            if self.full_dirty || self.full_at < self.pos - FR {
++                self.redecode(true);
++            }
++            let o0 = self.open0 as f64 / SR as f64;
++            let after = self.open.last().map_or(o0, |w| w.te + 0.04);
++            let lim = p0 as f64 / SR as f64 + 0.5;
++            let extra: Vec<W> = self.stream_words().into_iter().filter(|w| w.t >= after && w.t >= o0 && w.t < lim).collect();
++            self.open.extend(extra);
+         }
+-        let o0 = self.open0 as f64 / SR as f64;
+-        let after = self.open.last().map_or(o0, |w| w.te + 0.04);
+-        let lim = p0 as f64 / SR as f64 + 0.5;
+-        let extra: Vec<W> = self.stream_words().into_iter().filter(|w| w.t >= after && w.t >= o0 && w.t < lim).collect();
+-        self.open.extend(extra);
+         self.spoke = false;
+         self.unfinished = false;
+         self.turn0 = self.pos;
+@@ -556,7 +594,7 @@
+         } else if self.spoke {
+             let q = self.quiet + 1;
+             self.quiet = q; // end_sentence reads where the pause began
+-            let head = self.m.asr.has_head();
++            let head = !self.light_preview() && self.m.asr.has_head();
+             let eou_win = if self.opt.low_cpu { 10 * SR } else { 30 * SR };
+             if head && !self.opt.low_cpu && q == 6 {
+                 let from = self.aud0.max(self.turn0).max(self.pos - eou_win);
+@@ -610,10 +648,17 @@
+         let refresh = if self.opt.low_cpu { REFRESH * 2 } else { REFRESH };
+         // not on the first moments of a sound: the model guesses whole words from 40 ms of it
+         let onset = voiced && self.vf.iter().rev().take(ONSET).any(|v| !v);
++        // Slog: give the first word a head start after silence. Then let
++        // the incremental stream update the draft until the next sentence.
++        let due = if self.light_preview() {
++            self.full_at == 0 && self.pos - self.open0 >= 12 * FR
++        } else {
++            self.quiet >= PAUSE || self.pos - self.full_at >= refresh
++        };
+         if self.full_dirty
+             && !onset
+             && (self.pos - self.full_at) as f64 >= self.gap
+-            && (self.quiet >= PAUSE || self.pos - self.full_at >= refresh)
++            && due
+         {
+             self.redecode(false);
+         }

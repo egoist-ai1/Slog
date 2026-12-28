@@ -36,11 +36,7 @@ public static class QuietSpeechNormalizer
 
     private static float[]? AmplifyIfQuiet(ReadOnlySpan<float> samples)
     {
-        var peak = MeasureRobustPeak(samples);
-
-        if (peak <= 0f) return null;
-        var peakDb = 20 * Math.Log10(peak);
-        if (peakDb >= QuietPeakThresholdDb || peakDb < NoisePeakDb) return null;
+        if (!RequiresGain(samples, out var peakDb)) return null;
 
         // Для короткого слова сохраняем прежний подъём. По мере накопления
         // 20–50 окон даём акцентам запас над 98-м перцентилем. Вся фраза
@@ -52,6 +48,13 @@ public static class QuietSpeechNormalizer
         var result = new float[samples.Length];
         ScaleAndClamp(samples, result, gain);
         return result;
+    }
+
+    internal static bool RequiresGain(ReadOnlySpan<float> samples, out double peakDb)
+    {
+        var peak = MeasureRobustPeak(samples);
+        peakDb = peak > 0f ? 20 * Math.Log10(peak) : double.NegativeInfinity;
+        return peakDb is >= NoisePeakDb and < QuietPeakThresholdDb;
     }
 
     // Для записей >= 0.4 с используем 98-й перцентиль 20-мс оконных пиков, чтобы одиночный щелчок

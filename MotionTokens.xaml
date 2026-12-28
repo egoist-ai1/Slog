@@ -15,6 +15,7 @@
     <!-- Прибытие замедляется, уход ускоряется (Fluent). -->
     <CubicEase x:Key="MotionEaseOut" EasingMode="EaseOut" />
     <CubicEase x:Key="MotionEaseIn" EasingMode="EaseIn" />
+    <SineEase x:Key="MotionEaseInOut" EasingMode="EaseInOut" />
     <KeySpline x:Key="MotionDecelerateSpline">0.16,1.0 0.3,1.0</KeySpline>
     <KeySpline x:Key="MotionAccelerateSpline">0.7,0.0 1.0,0.5</KeySpline>
 </ResourceDictionary>

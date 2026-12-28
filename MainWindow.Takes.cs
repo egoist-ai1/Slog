@@ -53,16 +53,40 @@ public partial class MainWindow
 
     private Task StartRecordingAsync(long pressTimestamp, PressTarget? target = null)
     {
+        StopLiveDictation();
+        _recoveryClick = null;
+        _unsent.StopAutomatic();
+        var clicked = RememberClicks ? LatestClick() : null;
         // Окно-цель фиксируется один раз, до любых асинхронных операций с устройством.
         var take = new TakeContext(++_takeCounter, pressTimestamp,
-            target?.Window ?? _interactionHooks.CaptureForegroundTarget(), _lifetimeCancellation.Token)
+            clicked?.Window ?? target?.Window ?? _interactionHooks.CaptureForegroundTarget(), _lifetimeCancellation.Token)
         {
-            StartedUtc = DateTime.UtcNow
+            StartedUtc = DateTime.UtcNow,
+            PrivateOrigin = clicked?.Field.Access == FieldAccess.Sensitive
         };
-        if (_interactionHooks.InspectField is { } inspect)
+        if (VoiceRuntimeProfile.ModelName == "TinyASR" && _currentTextSettings.TranslateToEnglish)
+            take.Translation = new(_offlineTranslation, take.Token);
+        if (clicked is not null)
+        {
+            target?.QueueWatch?.HandOffToRecording();
+            take.QueueFocus = target?.QueueWatch;
+            take.Clicked = clicked;
+            AttachClickWatch(take, clicked);
+            take.InitialFieldCheck = Task.FromResult(clicked.Field);
+        }
+        else if (_interactionHooks.InspectField is { } inspect)
             take.InitialFieldCheck = InspectInitialFieldAsync(take, inspect, target);
+        if (_activeTakes.Count != 0 && take.InputWatch is { } input)
+            input.IncludePendingInputs(_activeTakes.Select(other => other.InputWatch).OfType<FieldFocusWatch>().ToArray());
         _activeTakes.Add(take);
         _latestTake = take;
+        if (RememberClicks && _clickProbe is { } pending)
+            take.Routing = FollowClickAsync(take, pending, take.Routing);
+        if (target is { QueueWatch: null } && _keyboardShortcut is { } shortcut)
+        {
+            take.HeldModifiers = shortcut.Modifiers;
+            take.RecordingFocus?.TrackHeldShortcut(shortcut.VirtualKey);
+        }
         return take.StartTask = StartTakeAsync(take);
     }
 
@@ -76,7 +100,8 @@ public partial class MainWindow
         _idleWorkingSetTimer.Stop();
         _recordingStartedUtc = take.StartedUtc;
         _isRecording = true;
-        _cancelKey?.TrackPointer(take.QueueFocus);
+        _cancelKey?.TrackPointer(take.InputWatch, watchClicks: _mouseHotkey is null);
+        _mouseHotkey?.TrackKeyboardTake(take.QueueFocus is null ? take.RecordingFocus : null);
         _interactionHooks.ArmCancel();
         var started = false;
         var shown = false;
@@ -187,9 +212,14 @@ public partial class MainWindow
         SetListeningState();
         PlayReadyToSpeakAnimation();
         RefreshCapsuleAnimationEligibility();
+        if (_livePreview is not null && take.IsHeld && take.InitialFieldCheck is not null)
+        {
+            BeginLiveDictation(take);
+        }
         // Спекулятивно снимаем буфер обмена во время речи, чтобы тяжёлые форматы (Bitmap)
         // не тормозили вставку текста после отпускания кнопки.
-        _ = _delivery.PrepareClipboardSnapshotAsync(take.Token);
+        if (take.Clicked is null && take.Translation is null)
+            _ = _delivery.PrepareClipboardSnapshotAsync(take.Token);
         // Звук старта — только если пользователь ждал («Подключаю») и ещё не говорит. При быстром
         // старте он говорит сразу, и сигнал попал бы в начало записи.
         if (take.ConnectingShown) PlayFeedback(FeedbackSound.RecordingStarted);
@@ -231,6 +261,10 @@ public partial class MainWindow
         var take = _latestTake;
         if (take is null || (!_isRecording && !_isStartingCapture)) return Task.CompletedTask;
         take.Release(releaseTimestamp);
+        if (ReferenceEquals(_liveTake, take) && take.Inline is { HasEdited: true } &&
+            _transcription is RussianSpeechQualityService { SupportsLivePreview: true })
+            take.LiveTail = _livePreview?.Detach();
+        StopLiveDictation();
         return take.StopTask ??= FinishPendingRecordingAsync(take);
     }
 
@@ -240,7 +274,7 @@ public partial class MainWindow
         if (!_disposed && take.Phase == TakePhase.Recording && !take.IsCancellationRequested)
             await StopAndTranscribeAsync(take, take.ReleaseTimestamp);
         else
-            FinalizeTake(take); // отменена между концом старта и этой проверкой: иначе утечка токена и записи
+            await FinalizeCancelledTakeAsync(take);
     }
 
     private async Task StopAndTranscribeAsync(TakeContext take, long releaseTimestamp)
@@ -265,14 +299,19 @@ public partial class MainWindow
         AudioCaptureResult? completedCapture = null;
         var recordingStatus = RecentRecordingStatus.ProcessingFailed;
         var sensitiveTarget = false;
+        Task<PreparedDecode?>? early = null;
 
         try
         {
             AudioCaptureResult capture;
             try
             {
-                capture = await RunCaptureOperationAsync(
+                var stopping = RunCaptureOperationAsync(
                     () => _audioCapture.StopAsync(releaseTimestamp, cancellationToken), cancellationToken);
+                if (!shortTap && take.LiveTail is null && _audioCapture is AudioCaptureService live &&
+                    _transcription is RussianSpeechQualityService speech && speech.PrimaryAvailable)
+                    early = speech.PrepareDuringTailAsync(live, releaseTimestamp, stopping, cancellationToken);
+                capture = await stopping;
             }
             finally { take.CaptureReleased.TrySetResult(); }
             completedCapture = capture;
@@ -314,12 +353,19 @@ public partial class MainWindow
                     SetProcessingState(value.Label, value.Percentage);
                 }
             });
-            var result = _transcription is ISampleTranscriptionService sampleTranscription
+            var streamed = take.LiveTail is null ? null :
+                await take.LiveTail.CompleteAsync(capture.Samples, capture.SampleRate,
+                    textSettings.FormatSpeechPunctuation, textSettings.ContextualTerms, cancellationToken);
+            if (take.LiveTail is not null)
+                AppLog.Write(streamed is null ? "Live decode fallback" : "Live decode continued");
+            var result = streamed ?? (early is not null && _transcription is RussianSpeechQualityService russian
+                ? await russian.TranscribeSamplesAsync(capture.Samples, capture.SampleRate, cancellationToken, await early)
+                : _transcription is ISampleTranscriptionService sampleTranscription
                 ? await sampleTranscription.TranscribeSamplesAsync(
                     capture.Samples, capture.SampleRate, cancellationToken)
                 : audioPath is not null
                     ? await _transcription.TranscribeAsync(audioPath, progress, cancellationToken)
-                    : throw new NotSupportedException("Движок не поддерживает распознавание из памяти.");
+                    : throw new NotSupportedException("Движок не поддерживает распознавание из памяти."));
             trace.Mark(DictationStage.PrimaryDecoded);
             var entityProfile = EntityProfilePolicy.ResolveForWindow(
                 take.TargetWindow,
@@ -336,11 +382,22 @@ public partial class MainWindow
             }
             recordingStatus = RecentRecordingStatus.Recognized;
 
-            // Голосовая команда «переведи …» / «… переведи на немецкий» идёт
-            // только через проверенный current-user Engine Host. При ошибке
+            // В TinyASR команды используют тот же OPUS-MT, что и живой перевод.
+            // В других сборках проверяем current-user Engine Host. При ошибке
             // ничего не вставляем: оригинал нельзя выдавать за успешный перевод.
-            var directive = textSettings.PreserveSpokenWords ? null : TranslateCommandParser.TryParse(text);
-            if (directive is not null)
+            var directive = textSettings.PreserveSpokenWords || take.Translation is not null ? null : TranslateCommandParser.TryParse(text);
+            if (take.Translation is { } liveTranslation)
+            {
+                if (OwnsCapsule(take)) SetProcessingState("Перевожу", null);
+                var translated = await liveTranslation.FinishAsync(text, take.Inline?.VisibleText);
+                if (!translated.Succeeded)
+                {
+                    if (OwnsCapsule(take)) ShowError(translated.UserMessage);
+                    return;
+                }
+                text = translated.Text!;
+            }
+            else if (directive is not null)
             {
                 AppLog.Write($"Команда перевода: → {directive.TargetLanguage}, {directive.Payload.Length} симв.");
                 if (OwnsCapsule(take)) SetProcessingState("Перевожу", null);
@@ -365,7 +422,7 @@ public partial class MainWindow
 
             var audioFormattingUnavailable = result.AudioFormatting == AudioFormattingStatus.Unavailable;
             string? formattingMessage = null;
-            if (directive is null && textSettings.FormatWithQwen && !textSettings.PreserveSpokenWords)
+            if (take.Translation is null && directive is null && textSettings.FormatWithQwen && !textSettings.PreserveSpokenWords)
             {
                 if (OwnsCapsule(take)) SetProcessingState("Оформляю", null);
                 var budget = double.IsFinite(textSettings.FormatBudgetSeconds)
@@ -379,11 +436,19 @@ public partial class MainWindow
             }
             cancellationToken.ThrowIfCancellationRequested();
             // Личные замены не передаются переводчику или текстовой модели.
-            if (directive is null) text = processor.Corrections.Apply(text);
+            if (take.Translation is null && directive is null) text = processor.Corrections.Apply(text);
             // Доставка строго по порядку отпускания: ждём все более ранние записи.
+            trace.Mark(DictationStage.DeliveryQueued);
             await take.Turn!.WaitForTurnAsync(cancellationToken);
+            trace.Mark(DictationStage.DeliveryReady);
             var deliveryResult = await DeliverTakeAsync(take, text, cancellationToken);
+            // Проверка поля могла закончиться до вызова FinishAsync с текстом.
+            // В таком случае finally не должен отменять уже введённую диктовку.
+            if (deliveryResult.Status is DictationDeliveryStatus.UnverifiedTarget or
+                DictationDeliveryStatus.SuppressedForSensitiveTarget)
+                take.Inline?.Reject(deliveryResult.Status == DictationDeliveryStatus.SuppressedForSensitiveTarget);
             trace.Mark(DictationStage.Delivered);
+            AppLog.Write($"Dictation delivery: {deliveryResult.Status}");
             LastOperationSummary = $"От отпускания до результата: {trace.ElapsedFrom(releaseTimestamp).TotalSeconds:0.00} с" +
                 (textSettings.PreserveSpokenWords ? " · дословно" :
                     formattingMessage is null ? " · быстрое оформление" : " · " + formattingMessage);
@@ -397,10 +462,14 @@ public partial class MainWindow
                     if (owns) ShowSuccess(audioFormattingUnavailable ? "Вставлено без оформления" : "Вставлено");
                     break;
                 case DictationDeliveryStatus.ClipboardFallback:
-                    if (owns) ShowClipboardFallback();
+                    if (owns && !deliveryResult.MayHaveWritten && await RememberUnsentAsync(take, text))
+                        ShowRecoveryHint(take);
+                    else if (OwnsCapsule(take)) ShowClipboardFallback(deliveryResult.ManualCause);
                     break;
                 case DictationDeliveryStatus.ClipboardFailed:
-                    if (owns) ShowError("Буфер занят");
+                    if (owns && await RememberUnsentAsync(take, text, deliveryResult.MayHaveWritten))
+                        ShowRecoveryHint(take);
+                    else if (OwnsCapsule(take)) ShowError("Буфер занят");
                     break;
 
                 // Без этой ветки капсула оставалась в состоянии «Распознаю» навсегда: ни один из
@@ -412,7 +481,9 @@ public partial class MainWindow
                     break;
                 case DictationDeliveryStatus.UnverifiedTarget:
                     sensitiveTarget = true;
-                    if (owns) ShowError("Не удалось проверить поле");
+                    if (owns && await RememberUnsentAsync(take, text, deliveryResult.MayHaveWritten))
+                        ShowRecoveryHint(take);
+                    else if (OwnsCapsule(take)) ShowError("Не удалось проверить поле");
                     break;
 
                 default:
@@ -434,7 +505,14 @@ public partial class MainWindow
         }
         finally
         {
+            // Сбой ASR или перевода после отпускания не означает Esc.
+            if (take.Inline is { } inline)
+            {
+                if (take.IsCancellationRequested) await inline.FinishAsync();
+                else await inline.PreserveAsync();
+            }
             take.Turn?.Complete();
+            if (early is not null) (await early)?.Dispose();
             EndProcessing(take);
 
             // Persistence is deliberately queued only after capture has completed and speech has
@@ -482,11 +560,14 @@ public partial class MainWindow
     private void FinalizeTake(TakeContext take)
     {
         if (take.Phase == TakePhase.Done) return;
+        StopTrackingCancelArea(take);
+        if (ReferenceEquals(_liveTake, take)) StopLiveDictation();
         take.Cancel();
         take.Phase = TakePhase.Done;
         take.CaptureReleased.TrySetResult();
         EndProcessing(take);
         _activeTakes.Remove(take);
+        if (_activeTakes.Count == 0) AppLog.Write("All dictations finished");
         take.Turn?.Complete();
         take.Dispose();
         if (_activeTakes.Count == 0)
@@ -494,16 +575,25 @@ public partial class MainWindow
             // Старшая запись может закончиться, пока следующая уже отпущена
             // и ждёт доставки. До последней вставки сохраняем защиту от Tab.
             _interactionHooks.DisarmCancel();
+            _mouseHotkey?.TrackKeyboardTake(null);
             _delivery.ClearPreparedClipboardSnapshot();
             RefreshIdleMemoryTimer();
+            TryRecoverClick();
         }
     }
 
     private void CancelTake(TakeContext take)
     {
-        take.Cancel();
+        take.Cancel(preserve: true);
         if (take.StopTask is null && take.StartTask is { IsCompleted: true })
-            FinalizeTake(take);
+            take.StopTask = FinalizeCancelledTakeAsync(take);
+    }
+
+    private async Task FinalizeCancelledTakeAsync(TakeContext take)
+    {
+        if (ReferenceEquals(_liveTake, take)) StopLiveDictation();
+        if (take.Inline is { } inline) await inline.FinishAsync();
+        FinalizeTake(take);
     }
 
     /// <summary>
@@ -532,7 +622,16 @@ public partial class MainWindow
         }
     }
 
-    private async void CloseButton_OnClick(object sender, RoutedEventArgs e) => await CancelRecordingOrAllAsync();
+    private async void CloseButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_activeTakes.Count == 0 && _unsent.Available)
+        {
+            _unsent.Clear();
+            Hide();
+            return;
+        }
+        await CancelRecordingOrAllAsync();
+    }
 
     private async void OnCancelKeyPressed(object? sender, EventArgs e)
     {
@@ -543,21 +642,26 @@ public partial class MainWindow
     /// <summary>Esc и крестик отменяют идущую запись; если её нет — все распознающиеся.</summary>
     private Task CancelRecordingOrAllAsync() => RequestCancel(all: !(_isRecording || _isStartingCapture));
 
-    /// <summary>Отмена всех активных записей (смена устройства, пауза микрофона).</summary>
+    /// <summary>Явная отмена всех активных записей.</summary>
     private Task CancelDictationAsync() => RequestCancel(all: true);
 
-    private Task RequestCancel(bool all) =>
+    private Task RequestCancel(bool all, bool preserve = false) =>
         _captureCancelTask is { IsCompleted: false } ? _captureCancelTask :
-            _captureCancelTask = CancelDictationCoreAsync(all);
+            _captureCancelTask = CancelDictationCoreAsync(all, preserve);
 
-    private async Task CancelDictationCoreAsync(bool all)
+    private async Task CancelDictationCoreAsync(bool all, bool preserve)
     {
-        _interactionHooks.DisarmCancel();
+        // При отмене новой записи старые могут ещё распознаваться. После
+        // отключения наблюдения гарантировать прежнюю позицию курсора нельзя.
+        if (!all)
+            foreach (var older in _activeTakes)
+                if (older != _latestTake) older.InputWatch?.NoteAction(FieldInputAction.UnmatchedInput);
         var recording = _isRecording || _isStartingCapture;
         var targets = all
             ? _activeTakes.ToArray()
             : _latestTake is { } latest && _activeTakes.Contains(latest) ? [latest] : Array.Empty<TakeContext>();
-        foreach (var target in targets) target.Cancel();
+        foreach (var target in targets) target.Cancel(preserve);
+        if (targets.All(take => take.Inline is null)) _interactionHooks.DisarmCancel();
         _pushToTalk.Reset();
         _isCancellingCapture = true;
         var hadCapture = recording || targets.Any(target => target.Phase == TakePhase.Finishing);
@@ -581,7 +685,7 @@ public partial class MainWindow
             foreach (var target in targets)
             {
                 if (target.StopTask is { } stopping) await stopping;
-                else FinalizeTake(target);
+                else await FinalizeCancelledTakeAsync(target);
             }
         }
         finally { _isCancellingCapture = false; }

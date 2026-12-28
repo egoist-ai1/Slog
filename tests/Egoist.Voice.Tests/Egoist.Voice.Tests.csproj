@@ -6,10 +6,16 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <DefineConstants Condition="'$(TinyAsr)' == 'true'">$(DefineConstants);TINY_ASR</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\Egoist.Voice.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TinyAsr)' == 'true'">
+    <Compile Remove="TranslatorClientTests.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TinyAsr)' != 'true'">
     <Reference Include="Egoist.Translation.Contracts">
       <HintPath>..\..\vendor\translation-client\1.0.0\net8.0\Egoist.Translation.Contracts.dll</HintPath>
       <Private>true</Private>

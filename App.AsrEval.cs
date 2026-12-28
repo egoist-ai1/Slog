@@ -183,6 +183,8 @@ public partial class App
                 {
                     schema = "slog.asr-eval.aggregate/v1",
                     modelWarmUpMs,
+                    localEncoder = primary is GigaAmV4TranscriptionService { UsesLocalEncoder: true },
+                    attentionGraph = primary is GigaAmV4TranscriptionService { UsesAttentionGraph: true },
                     scorer = "RecognitionScorer/v1",
                     scoring = ScoringOptions.Default,
                     settings = new

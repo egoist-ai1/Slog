@@ -23,12 +23,16 @@ public partial class SettingsWindow : Window
     private readonly DictationSettingsService _settingsService;
     private readonly RecentRecordingHistoryService _recentRecordings;
     private readonly Action? _quit;
-    private readonly DispatcherTimer _levelTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
-    private readonly DispatcherTimer _stateTimer = new() { Interval = TimeSpan.FromMilliseconds(1000) };
+    private readonly DispatcherTimer _levelTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(50) };
+    private readonly DispatcherTimer _stateTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _volumeSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private bool _loading;
     private bool _allowClose;
     private bool _closed;
+    private bool _active;
+    private bool _loadedForShow;
+    private bool _selectingMicrophone;
+    private (AudioLevelBand Band, bool Paused)? _renderedLevel;
     private Task? _microphoneRefreshTask;
     private bool _recognitionModelPreviewActive;
     public bool DiagnosticPreview { get; set; }
@@ -41,24 +45,19 @@ public partial class SettingsWindow : Window
         MinHeight = Math.Min(MinHeight, workArea.Height);
         Width = Math.Min(Width, workArea.Width);
         Height = Math.Min(Height, workArea.Height);
+        ApplyLayout(Width, Height);
         _mainWindow = mainWindow;
         _settingsService = settingsService;
         _recentRecordings = mainWindow.RecentRecordings;
         _quit = quit;
+        AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(Switch_OnChanged));
+        AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(Switch_OnChanged));
         ThemeCombo.ItemsSource = ThemeChoices;
         ActivationCombo.ItemsSource = ActivationChoices;
         ActivationCombo.DisplayMemberPath = nameof(ActivationChoice.Label);
         ExitButton.Visibility = quit is null ? Visibility.Collapsed : Visibility.Visible;
-        _mainWindow.AudioCaptureStateChanged += OnAudioCaptureStateChanged;
-        _mainWindow.ThemeChanged += OnThemeChanged;
-        _mainWindow.ActivationBindingChanged += OnActivationBindingChanged;
-        _mainWindow.TranslationEngineHealthChanged += OnTranslationEngineHealthChanged;
-        _recentRecordings.Changed += OnRecentRecordingsChanged;
-        _recentRecordings.PlaybackChanged += OnRecentRecordingPlaybackChanged;
-        _levelTimer.Tick += (_, _) =>
-        {
-            UpdateLevelMeter();
-        };
+        MicrophoneCombo.DisplayMemberPath = nameof(MicrophoneChoice.Label);
+        _levelTimer.Tick += (_, _) => UpdateLevelMeter();
         _stateTimer.Tick += (_, _) => UpdateControlCenterState();
         _volumeSaveTimer.Tick += (_, _) =>
         {
@@ -67,21 +66,15 @@ public partial class SettingsWindow : Window
         };
         // При первом показе приходят и IsVisibleChanged(true), и Loaded (первым идёт IsVisibleChanged,
         // когда IsLoaded ещё false). Загрузка выполняется ровно один раз за показ.
-        Loaded += (_, _) =>
-        {
-            if (IsVisible) LoadForShow();
-        };
+        Loaded += (_, _) => UpdateWindowActivity();
+        Unloaded += (_, _) => DeactivateSettings();
         IsVisibleChanged += (_, _) =>
         {
-            if (IsVisible)
+            UpdateWindowActivity();
+            if (!IsVisible)
             {
+                _loadedForShow = false;
                 FlushPendingVolumeSettings();
-                if (IsLoaded) LoadForShow();
-            }
-            else
-            {
-                FlushPendingVolumeSettings();
-                UpdateActivityTimers();
                 _textOperation?.Cancel();
                 _recentRecordings.StopPlayback();
                 _mainWindow.ScheduleIdleWorkingSetCheck();
@@ -89,7 +82,7 @@ public partial class SettingsWindow : Window
         };
         StateChanged += (_, _) =>
         {
-            UpdateActivityTimers();
+            UpdateWindowActivity();
             if (WindowState == WindowState.Minimized)
             {
                 _mainWindow.ScheduleIdleWorkingSetCheck();
@@ -107,16 +100,9 @@ public partial class SettingsWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
-            _levelTimer.Stop();
-            _stateTimer.Stop();
+            DeactivateSettings();
             _textOperation?.Cancel();
             _volumeSaveTimer.Stop();
-            _mainWindow.AudioCaptureStateChanged -= OnAudioCaptureStateChanged;
-            _mainWindow.ThemeChanged -= OnThemeChanged;
-            _mainWindow.ActivationBindingChanged -= OnActivationBindingChanged;
-            _mainWindow.TranslationEngineHealthChanged -= OnTranslationEngineHealthChanged;
-            _recentRecordings.Changed -= OnRecentRecordingsChanged;
-            _recentRecordings.PlaybackChanged -= OnRecentRecordingPlaybackChanged;
         };
     }
 
@@ -131,8 +117,12 @@ public partial class SettingsWindow : Window
         }
     }
 
-    public void ShowAndActivate()
+    public void ShowAndActivate() => ShowPageAndActivate(SettingsTabs.SelectedItem);
+
+    private void ShowPageAndActivate(object? page)
     {
+        var refresh = _active && ReferenceEquals(SettingsTabs.SelectedItem, page);
+        SettingsTabs.SelectedItem = page;
         if (!IsVisible)
         {
             Show();
@@ -146,35 +136,13 @@ public partial class SettingsWindow : Window
             Activate();
             Focus();
         }
-        UpdateControlCenterState();
-        UpdateTranslationEngineState(_mainWindow.CurrentTranslationEngineHealth);
+        if (refresh) RefreshActivePage();
     }
 
-    public void ShowHistoryAndActivate()
-    {
-        ShowAndActivate();
-        SettingsTabs.SelectedItem = HistoryTab;
-    }
-
-    public void ShowAppearanceAndActivate()
-    {
-        ShowAndActivate();
-        SettingsTabs.SelectedItem = AppearanceTab;
-        UpdateAppearanceStatus();
-    }
-
-    public void ShowFeedbackAndActivate()
-    {
-        ShowAndActivate();
-        SettingsTabs.SelectedItem = AudioTab;
-        UpdateLayout();
-    }
-
-    public void ShowGeneralAndActivate()
-    {
-        ShowAndActivate();
-        SettingsTabs.SelectedItem = GeneralTab;
-    }
+    public void ShowHistoryAndActivate() => ShowPageAndActivate(HistoryTab);
+    public void ShowAppearanceAndActivate() => ShowPageAndActivate(AppearanceTab);
+    public void ShowFeedbackAndActivate() => ShowPageAndActivate(AudioTab);
+    public void ShowGeneralAndActivate() => ShowPageAndActivate(GeneralTab);
 
     // Static render fixture: все четыре проблемные строки «Готовности» сразу; реальные настройки не меняются.
     public void ShowReadinessProblemsPreview()
@@ -194,11 +162,7 @@ public partial class SettingsWindow : Window
 
     private bool _readinessPreviewActive;
 
-    public void ShowRecognitionAndActivate()
-    {
-        ShowAndActivate();
-        SettingsTabs.SelectedItem = RecognitionTab;
-    }
+    public void ShowRecognitionAndActivate() => ShowPageAndActivate(RecognitionTab);
 
     public void ShowTranslationEngineRepairPreview()
     {
@@ -340,9 +304,17 @@ public partial class SettingsWindow : Window
             LoadTextSettings(settings);
             SpeechPunctuationCheck.IsChecked = settings.FormatSpeechPunctuation;
             ContextualTermsCheck.IsChecked = settings.ContextualTerms;
+            TinyInputOptions.Visibility = VoiceRuntimeProfile.ModelName == "TinyASR" ? Visibility.Visible : Visibility.Collapsed;
+            if (TinyInputOptions.Visibility == Visibility.Visible) CommandModeHint.Visibility = Visibility.Collapsed;
+            InlineDictationCheck.IsChecked = settings.InlineDictation;
+            TranslateEnglishCheck.IsChecked = settings.TranslateToEnglish;
+            RememberFieldCheck.IsChecked = settings.RememberClickedField;
+            InlineDictationCheck.IsEnabled = settings.PreserveSpokenWords || settings.TranslateToEnglish;
+            RememberFieldCheck.IsEnabled = settings.InlineDictation && InlineDictationCheck.IsEnabled;
+            PersonalHintsCheck.IsChecked = settings.UsePersonalHints;
+            PersonalHintsCheck.IsEnabled = settings.PreserveSpokenWords && settings.ApplyDictionary && settings.ContextualTerms;
             StructureCheck.IsChecked = settings.StructureDictation;
             StructureCheck.IsEnabled = settings.FormatSpeechPunctuation;
-            if (RecognitionTab.IsSelected && _corrections == null) LoadCorrections();
             UnloadIdleFormatterCheck.IsChecked = settings.UnloadFormatterOnIdle;
             var legacyFormattingControls = _mainWindow.CanUnloadSpeechFormatter
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -353,7 +325,10 @@ public partial class SettingsWindow : Window
                 !settings.PreserveSpokenWords;
             NumbersCheck.IsChecked = settings.ApplyNumberNormalization;
             VoiceCommandsCheck.IsChecked = settings.ApplyVoiceCommands;
-            AutostartCheck.IsChecked = AutostartService.IsEnabled();
+            if (VoiceRuntimeProfile.ManagesWindowsStartup)
+                AutostartCheck.IsChecked = AutostartService.IsEnabled();
+            else
+                AutostartCheck.Visibility = Visibility.Collapsed;
             RestoreClipboardCheck.IsChecked = settings.RestoreClipboard;
             SoundCheck.IsChecked = settings.SoundFeedback;
             SoundVolumeSlider.Value = settings.SoundVolume;
@@ -361,10 +336,6 @@ public partial class SettingsWindow : Window
             NotificationsCheck.IsChecked = settings.DesktopNotifications;
             ThemeCombo.SelectedItem = ThemeChoices.First(choice => choice.Theme == settings.Theme);
             HistorySaveCheck.IsChecked = settings.SaveRecentRecordings;
-            RefreshActivationState();
-            UpdateAppearanceStatus();
-            UpdateControlCenterState();
-            UpdateTranslationEngineState(_mainWindow.CurrentTranslationEngineHealth);
         }
         finally
         {
@@ -374,7 +345,7 @@ public partial class SettingsWindow : Window
 
     private void RequestMicrophoneInventoryRefresh()
     {
-        if (_closed || _microphoneRefreshTask is { IsCompleted: false }) return;
+        if (!_active || !AudioTab.IsSelected || _microphoneRefreshTask is { IsCompleted: false }) return;
         _microphoneRefreshTask = RefreshMicrophoneInventoryAsync();
     }
 
@@ -383,18 +354,19 @@ public partial class SettingsWindow : Window
         try
         {
             await _mainWindow.RefreshCaptureDevicesAsync();
-            if (_closed || !IsVisible) return;
+            if (!_active || !AudioTab.IsSelected) return;
             RefreshMicrophones();
             UpdateControlCenterState();
         }
         catch (Exception exception)
         {
-            if (!_closed) AppLog.Write("Settings microphone inventory refresh failed", exception);
+            if (_active) AppLog.Write("Settings microphone inventory refresh failed", exception);
         }
     }
 
     private void RefreshMicrophones()
     {
+        var previousLoading = _loading;
         _loading = true;
         try
         {
@@ -416,13 +388,18 @@ public partial class SettingsWindow : Window
                 choices.Add(new MicrophoneChoice(state.SelectedDeviceId, "Выбранный микрофон · недоступен"));
             }
 
-            MicrophoneCombo.ItemsSource = choices;
-            MicrophoneCombo.DisplayMemberPath = nameof(MicrophoneChoice.Label);
-            MicrophoneCombo.SelectedItem = choices.First(choice => string.Equals(
+            if (MicrophoneCombo.ItemsSource is not List<MicrophoneChoice> existing || !existing.SequenceEqual(choices))
+                MicrophoneCombo.ItemsSource = choices;
+            else
+                choices = existing;
+            var selected = choices.First(choice => string.Equals(
                 choice.Id,
                 state.SelectedDeviceId,
                 StringComparison.Ordinal));
-            UpdateAudioState(state);
+            if (!_selectingMicrophone && !ReferenceEquals(MicrophoneCombo.SelectedItem, selected))
+                MicrophoneCombo.SelectedItem = selected;
+            MicrophoneCombo.IsEnabled = !_selectingMicrophone &&
+                (state.IsAvailable || state.SelectedDeviceId is not null || MicrophoneCombo.Items.Count > 1);
         }
         catch (Exception exception)
         {
@@ -432,30 +409,36 @@ public partial class SettingsWindow : Window
         }
         finally
         {
-            _loading = false;
+            _loading = previousLoading;
         }
     }
 
     private async void MicrophoneCombo_OnSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
-        if (_loading || MicrophoneCombo.SelectedItem is not MicrophoneChoice choice)
+        if (_loading || _selectingMicrophone || MicrophoneCombo.SelectedItem is not MicrophoneChoice choice)
         {
             return;
         }
+        string? error = null;
         try
         {
+            _selectingMicrophone = true;
             MicrophoneCombo.IsEnabled = false;
             await _mainWindow.SelectMicrophoneAsync(choice.Id);
-            RefreshMicrophones();
         }
         catch (Exception exception)
         {
-            ShowAudioError(exception.Message);
-            RefreshMicrophones();
+            error = exception.Message;
         }
         finally
         {
-            MicrophoneCombo.IsEnabled = true;
+            _selectingMicrophone = false;
+            if (_active && AudioTab.IsSelected)
+            {
+                RefreshMicrophones();
+                UpdateControlCenterState();
+                if (error is not null) ShowAudioError(error);
+            }
         }
     }
 
@@ -466,16 +449,14 @@ public partial class SettingsWindow : Window
             SetPauseAvailability(false);
             var state = _mainWindow.CurrentAudioCaptureState;
             await _mainWindow.SetMicrophonePausedAsync(!state.IsUserPaused);
-            RefreshMicrophones();
         }
         catch (Exception exception)
         {
-            ShowAudioError(exception.Message);
+            if (_active && AudioTab.IsSelected) ShowAudioError(exception.Message);
         }
         finally
         {
-            SetPauseAvailability(!_mainWindow.IsCaptureOperationPending);
-            UpdateControlCenterState();
+            if (_active) UpdateControlCenterState();
         }
     }
 
@@ -496,7 +477,7 @@ public partial class SettingsWindow : Window
         }
         finally
         {
-            UpdateControlCenterState();
+            if (_active) UpdateControlCenterState();
         }
     }
 
@@ -573,6 +554,26 @@ public partial class SettingsWindow : Window
         ActivationStatus.Foreground = LoudBrush;
     }
 
+    private async void ReloadDictionary_OnClick(object sender, RoutedEventArgs e)
+    {
+        var button = (System.Windows.Controls.Button)sender;
+        button.IsEnabled = false;
+        try
+        {
+            var snapshot = await Task.Run(_settingsService.ReadDictionarySnapshot);
+            if (!IsLoaded) return;
+            if (snapshot is null)
+            {
+                CorrectionStatus.Text = "Проверьте файл dictionary.json. Прежние правила сохранены.";
+                return;
+            }
+            CorrectionStatus.Text = _mainWindow.ReloadDictionary(snapshot)
+                ? "Словарь обновлён. Новые правила применятся со следующей фразы."
+                : "Для правил из файла выберите режим «Словарь и голосовые команды».";
+        }
+        finally { button.IsEnabled = true; }
+    }
+
     private void OpenDictionaryButton_OnClick(object sender, RoutedEventArgs e)
     {
         try
@@ -626,11 +627,35 @@ public partial class SettingsWindow : Window
         UpdateControlCenterState();
     }
 
-    private void GeneralSetting_OnChanged(object sender, RoutedEventArgs e) => SaveGeneralSettings();
+    private void GeneralSetting_OnChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        if (sender != TranslateEnglishCheck)
+        {
+            SaveGeneralSettings();
+            return;
+        }
+        _mainWindow.TrySetEnglishTranslation(TranslateEnglishCheck.IsChecked == true);
+        RefreshEnglishTranslation();
+    }
+
+    internal void RefreshEnglishTranslation()
+    {
+        var loading = _loading;
+        _loading = true;
+        try
+        {
+            TranslateEnglishCheck.IsChecked = _mainWindow.EnglishTranslationEnabled;
+            TranslateEnglishCheck.IsEnabled = _mainWindow.CanChangeEnglishTranslation;
+            InlineDictationCheck.IsEnabled = FormattingModeCombo.SelectedIndex == 0 || _mainWindow.EnglishTranslationEnabled;
+            RememberFieldCheck.IsEnabled = InlineDictationCheck.IsEnabled && InlineDictationCheck.IsChecked == true;
+        }
+        finally { _loading = loading; }
+    }
 
     private void Autostart_OnChanged(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
+        if (_loading || !VoiceRuntimeProfile.ManagesWindowsStartup) return;
         var wanted = AutostartCheck.IsChecked == true;
         var executable = Environment.ProcessPath;
         if (string.IsNullOrEmpty(executable) || !AutostartService.SetEnabled(wanted, executable))
@@ -669,9 +694,15 @@ public partial class SettingsWindow : Window
         StructureCheck.IsEnabled = punctuationEnabled;
         UnloadIdleFormatterCheck.IsEnabled = punctuationEnabled;
         var current = _settingsService.Load();
+        PersonalHintsCheck.IsEnabled = current.PreserveSpokenWords && current.ApplyDictionary && ContextualTermsCheck.IsChecked == true;
+        InlineDictationCheck.IsEnabled = current.PreserveSpokenWords || TranslateEnglishCheck.IsChecked == true;
+        RememberFieldCheck.IsEnabled = InlineDictationCheck.IsEnabled && InlineDictationCheck.IsChecked == true;
         _settingsService.Save(current with
         {
             FormatSpeechPunctuation = punctuationEnabled,
+            InlineDictation = InlineDictationCheck.IsChecked == true,
+            RememberClickedField = RememberFieldCheck.IsChecked == true,
+            UsePersonalHints = PersonalHintsCheck.IsChecked == true,
             ContextualTerms = ContextualTermsCheck.IsChecked == true,
             StructureDictation = StructureCheck.IsChecked == true,
             UnloadFormatterOnIdle = UnloadIdleFormatterCheck.IsChecked == true,
@@ -706,13 +737,11 @@ public partial class SettingsWindow : Window
 
     private void UpdateActivityTimers()
     {
-        var visible = IsLoaded && IsVisible && WindowState != WindowState.Minimized;
-        var audioMonitorActive = visible && AudioTab.IsSelected;
+        var audioMonitorActive = _active && AudioTab.IsSelected && _mainWindow.CurrentAudioCaptureState.IsMonitoring;
+        if (audioMonitorActive == _levelTimer.IsEnabled) return;
         _mainWindow.SetAudioLevelMonitoringActive(audioMonitorActive);
         if (audioMonitorActive) _levelTimer.Start();
         else _levelTimer.Stop();
-        if (visible) _stateTimer.Start();
-        else _stateTimer.Stop();
     }
 
     private void FlushPendingVolumeSettings()
@@ -722,27 +751,87 @@ public partial class SettingsWindow : Window
         SaveGeneralSettings();
     }
 
-    private void LoadForShow()
+    private void UpdateWindowActivity()
+    {
+        if (_closed || !IsLoaded || !IsVisible || WindowState == WindowState.Minimized)
+        {
+            DeactivateSettings();
+            return;
+        }
+        if (_active) return;
+        if (!_loadedForShow)
+        {
+            _corrections = null;
+            LoadGeneralSettings();
+            _loadedForShow = true;
+        }
+        ActivateSettings();
+    }
+
+    private void ActivateSettings()
+    {
+        if (_active || _closed) return;
+        _active = true;
+        _mainWindow.AudioCaptureStateChanged += OnAudioCaptureStateChanged;
+        _mainWindow.ThemeChanged += OnThemeChanged;
+        _mainWindow.ActivationBindingChanged += OnActivationBindingChanged;
+        _mainWindow.TranslationEngineHealthChanged += OnTranslationEngineHealthChanged;
+        _recentRecordings.Changed += OnRecentRecordingsChanged;
+        _recentRecordings.PlaybackChanged += OnRecentRecordingPlaybackChanged;
+        try
+        {
+            RefreshActivePage();
+            if (_active) _stateTimer.Start();
+        }
+        catch
+        {
+            DeactivateSettings();
+            throw;
+        }
+    }
+
+    private void DeactivateSettings()
+    {
+        if (!_active) return;
+        _active = false;
+        StopSettingsMotion();
+        _stateTimer.Stop();
+        UpdateActivityTimers();
+        _mainWindow.AudioCaptureStateChanged -= OnAudioCaptureStateChanged;
+        _mainWindow.ThemeChanged -= OnThemeChanged;
+        _mainWindow.ActivationBindingChanged -= OnActivationBindingChanged;
+        _mainWindow.TranslationEngineHealthChanged -= OnTranslationEngineHealthChanged;
+        _recentRecordings.Changed -= OnRecentRecordingsChanged;
+        _recentRecordings.PlaybackChanged -= OnRecentRecordingPlaybackChanged;
+    }
+
+    private void RefreshActivePage()
     {
         _renderedState = null;
-        _corrections = null;
-        LoadGeneralSettings();
-        RefreshMicrophones();
-        RefreshHistory();
-        UpdateControlCenterState();
-        UpdateTranslationEngineState(_mainWindow.CurrentTranslationEngineHealth);
         UpdateActivityTimers();
-        RequestMicrophoneInventoryRefresh();
+        if (GeneralTab.IsSelected) RefreshActivationState();
+        else if (AudioTab.IsSelected)
+        {
+            _renderedLevel = null;
+            RefreshMicrophones();
+            RequestMicrophoneInventoryRefresh();
+        }
+        else if (RecognitionTab.IsSelected)
+        {
+            if (_corrections == null) LoadCorrections();
+            UpdateTranslationEngineState(_mainWindow.CurrentTranslationEngineHealth);
+        }
+        else if (HistoryTab.IsSelected) RefreshHistory();
+        else if (AppearanceTab.IsSelected) UpdateAppearanceStatus();
+        UpdateControlCenterState();
     }
 
     private void SettingsTabs_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!ReferenceEquals(e.Source, SettingsTabs)) return;
-        UpdateActivityTimers();
-        if (!IsLoaded || !IsVisible) return;
-        if (ModelsTab.IsSelected) UpdateMemoryUsageText();
-        else if (RecognitionTab.IsSelected && _corrections == null) LoadCorrections();
-        else if (HistoryTab.IsSelected) RefreshHistory();
+        if (!_active || !ReferenceEquals(e.Source, SettingsTabs)) return;
+        RefreshActivePage();
+        if (e.RemovedItems.Count > 0)
+            AnimatePage(SettingsTabs.Items.IndexOf(e.RemovedItems[0]));
     }
 
     private void UpdateAppearanceStatus()
@@ -869,10 +958,12 @@ public partial class SettingsWindow : Window
 
         // History may change repeatedly during dictation. Read the latest snapshot
         // on entry instead of rebuilding controls while the editor is hidden.
-        if (_closed || !IsVisible || !HistoryTab.IsSelected) return;
+        if (!_active || !HistoryTab.IsSelected) return;
         var items = _recentRecordings.GetItems();
         var playing = _recentRecordings.PlayingRecordingId;
-        HistoryItemsControl.ItemsSource = items.Select(item => HistoryItemPresentation.From(item, playing)).ToArray();
+        var rows = items.Select(item => HistoryItemPresentation.From(item, playing)).ToArray();
+        if (HistoryItemsControl.ItemsSource is not HistoryItemPresentation[] existing || !existing.SequenceEqual(rows))
+            HistoryItemsControl.ItemsSource = rows;
         HistoryEmptyState.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         HistoryItemsControl.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         ClearHistoryButton.IsEnabled = items.Count > 0;
@@ -892,7 +983,8 @@ public partial class SettingsWindow : Window
             _ = Dispatcher.BeginInvoke(() => OnAudioCaptureStateChanged(sender, change));
             return;
         }
-        RefreshMicrophones();
+        if (!_active) return;
+        if (AudioTab.IsSelected) RefreshMicrophones();
         UpdateControlCenterState();
     }
 
@@ -903,7 +995,9 @@ public partial class SettingsWindow : Window
             _ = Dispatcher.BeginInvoke(() => OnActivationBindingChanged(sender, e));
             return;
         }
-        RefreshActivationState();
+        if (!_active) return;
+        if (GeneralTab.IsSelected) RefreshActivationState();
+        UpdateControlCenterState();
     }
 
     private void OnTranslationEngineHealthChanged(object? sender, TranslationEngineHealthChangedEventArgs e)
@@ -913,7 +1007,8 @@ public partial class SettingsWindow : Window
             _ = Dispatcher.BeginInvoke(() => OnTranslationEngineHealthChanged(sender, e));
             return;
         }
-        UpdateTranslationEngineState(e.Health);
+        if (_active && RecognitionTab.IsSelected)
+            UpdateTranslationEngineState(_mainWindow.CurrentTranslationEngineHealth);
     }
 
     private void OnThemeChanged(object? sender, AppThemeChangedEventArgs change)
@@ -923,15 +1018,15 @@ public partial class SettingsWindow : Window
             _ = Dispatcher.BeginInvoke(() => OnThemeChanged(sender, change));
             return;
         }
+        if (!_active) return;
+        if (change.ReducedMotion) StopSettingsMotion();
         _renderedState = null;
-        UpdateAppearanceStatus();
-        RefreshActivationState();
-        // These status brushes are selected in code according to the current microphone state.
-        // Re-evaluate them after the palette swap so an already-open Audio page never keeps a
-        // detached brush from the previous ResourceDictionary.
-        RefreshMicrophones();
+        _renderedLevel = null;
+        if (AppearanceTab.IsSelected) UpdateAppearanceStatus();
+        else if (GeneralTab.IsSelected) RefreshActivationState();
+        else if (RecognitionTab.IsSelected)
+            UpdateTranslationEngineState(_mainWindow.CurrentTranslationEngineHealth);
         UpdateControlCenterState();
-        UpdateTranslationEngineState(_mainWindow.CurrentTranslationEngineHealth);
     }
 
     private void RefreshActivationState()
@@ -987,7 +1082,7 @@ public partial class SettingsWindow : Window
                     ActivationCombo.Focus();
                 }
                 break;
-            case "autostart":
+            case "autostart" when VoiceRuntimeProfile.ManagesWindowsStartup:
                 AutostartCheck.IsChecked = true;
                 break;
         }
@@ -1028,19 +1123,16 @@ public partial class SettingsWindow : Window
 
     private void SetPauseAvailability(bool enabled)
     {
-        PauseButton.IsEnabled = GeneralPauseButton.IsEnabled = enabled;
+        if (PauseButton.IsEnabled != enabled) PauseButton.IsEnabled = enabled;
+        if (GeneralPauseButton.IsEnabled != enabled) GeneralPauseButton.IsEnabled = enabled;
     }
 
     private void UpdateAudioState(AudioCaptureState state)
     {
-        SetPauseAvailability(!_mainWindow.IsCaptureOperationPending);
         PauseButton.Content = state.IsUserPaused ? "Возобновить" : "Приостановить";
         PauseButton.SetValue(System.Windows.Automation.AutomationProperties.NameProperty,
             state.IsUserPaused ? "Возобновить микрофон" : "Приостановить микрофон");
-        GeneralPauseButton.Content = state.IsUserPaused ? "Возобновить" : "Приостановить";
-        GeneralPauseButton.SetValue(System.Windows.Automation.AutomationProperties.NameProperty,
-            state.IsUserPaused ? "Возобновить микрофон" : "Приостановить микрофон");
-        MicrophoneCombo.IsEnabled = state.IsAvailable || state.SelectedDeviceId is not null || MicrophoneCombo.Items.Count > 1;
+        UpdateActivityTimers();
         if (!state.IsAvailable)
         {
             MicrophoneStatus.Text = state.IsTransientlyUnavailable
@@ -1061,29 +1153,29 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Плавное экспоненциальное сглаживание без создания DoubleAnimation 20 раз/сек.</summary>
-    private void SetLevelMeterValue(double target)
+    internal static double NextMeterValue(double current, double target, bool monitoring, bool animate)
     {
-        if (_mainWindow.ReducedMotion || !IsVisible)
-        {
-            LevelMeter.Value = target;
-            return;
-        }
-
-        var current = LevelMeter.Value;
+        // При паузе таймер остановлен, следующего кадра сглаживания не будет.
+        if (!monitoring) return 0;
+        if (!animate) return target;
         var factor = target > current ? 0.65 : 0.32;
         var next = current + (target - current) * factor;
-        LevelMeter.Value = Math.Abs(next - target) < 0.25 ? target : next;
+        return Math.Abs(next - target) < 0.25 ? target : next;
     }
 
     private void UpdateLevelMeter()
     {
         var state = _mainWindow.CurrentAudioCaptureState;
         var level = state.IsMonitoring ? Math.Clamp(_mainWindow.CurrentAudioLevel, 0, 1) : 0;
-        SetLevelMeterValue(level * 100);
-        switch (AudioLevelBandPolicy.Classify((float)level))
+        LevelMeter.Value = NextMeterValue(LevelMeter.Value, level * 100, state.IsMonitoring,
+            IsVisible && !_mainWindow.ReducedMotion);
+        var band = AudioLevelBandPolicy.Classify((float)level);
+        if (_renderedLevel == (band, state.IsPaused)) return;
+        _renderedLevel = (band, state.IsPaused);
+        switch (band)
         {
             case AudioLevelBand.Quiet:
-                LevelLabel.Text = state.IsPaused ? "Микрофон приостановлен" : "Тихо · подвиньтесь ближе";
+                LevelLabel.Text = state.IsPaused ? "Микрофон на паузе" : "Тихо · подвиньтесь ближе";
                 LevelLabel.Foreground = MutedBrush;
                 LevelMeter.Foreground = NormalBrush;
                 break;
@@ -1093,7 +1185,7 @@ public partial class SettingsWindow : Window
                 LevelMeter.Foreground = NormalBrush;
                 break;
             case AudioLevelBand.TooLoud:
-                LevelLabel.Text = "Слишком громко · отодвиньте микрофон";
+                LevelLabel.Text = "Громко · отодвиньте микрофон";
                 LevelLabel.Foreground = LoudBrush;
                 LevelMeter.Foreground = LoudBrush;
                 break;

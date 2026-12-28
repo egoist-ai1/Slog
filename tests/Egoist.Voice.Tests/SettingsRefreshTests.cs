@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using Egoist.Voice.Core;
 
 namespace Egoist.Voice.Tests;
 
@@ -87,6 +88,18 @@ public sealed class SettingsRefreshTests(CaptureWindowDispatcher dispatcher)
             panel.SettingsTabs.SelectedItem = panel.RecognitionTab;
             panel.UpdateLayout();
             Assert.True(panel.RememberCorrection.IsVisible);
+            Assert.Equal(VoiceRuntimeProfile.ModelName == "TinyASR", panel.TinyInputOptions.IsVisible);
+            if (panel.TinyInputOptions.IsVisible)
+            {
+                Assert.True(panel.InlineDictationCheck.IsEnabled);
+                panel.InlineDictationCheck.IsChecked = false;
+                panel.PersonalHintsCheck.IsChecked = true;
+                panel.FormattingModeCombo.SelectedIndex = 1;
+                Assert.False(panel.InlineDictationCheck.IsEnabled);
+                panel.FormattingModeCombo.SelectedIndex = 0;
+                Assert.False(panel.InlineDictationCheck.IsChecked);
+                Assert.True(panel.PersonalHintsCheck.IsChecked);
+            }
             var point = panel.RememberCorrection.TranslatePoint(new Point(0, panel.RememberCorrection.ActualHeight), panel);
             Assert.InRange(point.Y, 0, panel.ActualHeight);
             panel.Width = panel.MinWidth;

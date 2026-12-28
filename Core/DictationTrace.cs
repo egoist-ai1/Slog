@@ -16,7 +16,9 @@ public enum DictationStage
     FallbackDecoded,
     TextFormatted,
     Delivered,
-    TextEnhanced
+    TextEnhanced,
+    DeliveryQueued,
+    DeliveryReady
 }
 
 /// <summary>
@@ -27,7 +29,7 @@ public sealed class DictationTrace
 {
     private readonly long _origin = Stopwatch.GetTimestamp();
     private readonly long? _release;
-    private readonly List<(DictationStage Stage, long Timestamp)> _marks = new(8);
+    private readonly List<(DictationStage Stage, long Timestamp)> _marks = new(10);
 
     public DictationTrace() { }
     internal DictationTrace(long releaseTimestamp)

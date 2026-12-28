@@ -182,6 +182,24 @@ public sealed class DictationDeliveryServiceTests
     }
 
     [Fact]
+    public async Task Browser_can_report_a_readonly_document_for_two_frames_before_the_same_editor_returns()
+    {
+        var clipboard = new FakeClipboard();
+        var insertion = new FakeInsertion();
+        var service = new DictationDeliveryService(clipboard, insertion) { ReadInputTick = () => 45 };
+        var origin = new DictationField(FieldAccess.Writable, 7, [3, 4])
+            { ControlTypeId = 50004, ProviderProcess = 123, FocusSampleTick = 5, ObservedAt = 10 };
+        var container = origin with { Access = FieldAccess.ReadOnly, RuntimeId = [3, 1], ControlTypeId = 50030 };
+        var probes = 0;
+        var result = await service.DeliverToFieldAsync("Проверка", 42, origin,
+            () => true, CancellationToken.None, _ => Task.FromResult(++probes <= 2 ? container : origin));
+        Assert.Equal(DictationDeliveryStatus.Inserted, result.Status);
+        Assert.Equal(4, probes);
+        Assert.Single(clipboard.Values);
+        Assert.Single(insertion.Values);
+    }
+
+    [Fact]
     public async Task A_delayed_container_does_not_grant_another_full_timeout()
     {
         var clipboard = new FakeClipboard();
@@ -277,6 +295,49 @@ public sealed class DictationDeliveryServiceTests
     }
 
     [Fact]
+    public async Task Partial_keyboard_input_asks_to_check_the_editor_without_sending_again()
+    {
+        var clipboard = new FakeClipboard();
+        var calls = 0;
+        var insertion = new FakeInsertion { Inserting = () => { calls++; throw new PartialPasteException(0); } };
+        var service = new DictationDeliveryService(clipboard, insertion);
+        var field = new DictationField(FieldAccess.Writable, 7, [1, 2]);
+        var result = await service.DeliverToFieldAsync("Точная фраза", 42, field, () => true,
+            CancellationToken.None, _ => Task.FromResult(field));
+        Assert.Equal(1, calls);
+        Assert.Equal(DictationDeliveryStatus.ClipboardFallback, result.Status);
+        Assert.Equal(ManualPasteCause.CheckResult, result.ManualCause);
+        Assert.False(result.MayReconfirm);
+        Assert.Equal("Точная фраза", Assert.Single(clipboard.Values));
+    }
+
+    [Theory]
+    [InlineData("before", 3, 1)]
+    [InlineData("final", 3, 1)]
+    [InlineData("repeat", 2, 0)]
+    [InlineData("lost", 1, 0)]
+    [InlineData("after", 3, 1)]
+    public async Task Only_one_provider_timeout_before_input_can_be_rechecked(string scenario, int count, int writes)
+    {
+        var editor = ChromiumAccessibleFocus.FromEditor(7, 42, new object(), 42, 0x100004);
+        var checks = 0;
+        var attempted = 0;
+        var clipboard = new FakeClipboard();
+        var insertion = new FakeInsertion { Inserting = () => attempted++, Fail = scenario == "after" };
+        var service = new DictationDeliveryService(clipboard, insertion)
+        {
+            RestoreClipboard = false, ReadInputTick = () => 123u
+        };
+        var when = scenario == "after" ? 3 : scenario == "final" ? 2 : 1;
+        var result = await service.DeliverToFieldAsync("Фраза", 42, editor, () => scenario != "lost",
+            CancellationToken.None, _ => Task.FromResult(++checks == when || scenario == "repeat"
+                ? DictationField.TimedOut : editor));
+        Assert.Equal(count, checks);
+        Assert.Equal(writes, attempted);
+        Assert.Equal(scenario is "before" or "final", result.Status == DictationDeliveryStatus.Inserted);
+    }
+
+    [Fact]
     public async Task A_failed_insertion_cannot_republish_to_a_new_password_or_unknown_field()
     {
         using var pointer = new FieldFocusWatch(0, 0);
@@ -366,9 +427,15 @@ public sealed class DictationDeliveryServiceTests
         {
             var a = limiter.RunAsync(1, Slow, CancellationToken.None);
             var b = limiter.RunAsync(1, Slow, CancellationToken.None);
-            Assert.Equal(FieldAccess.Unknown, (await a).Access);
-            Assert.Equal(FieldAccess.Unknown, (await b).Access);
-            Assert.Equal(FieldAccess.Unknown, (await limiter.RunAsync(1, Slow, CancellationToken.None)).Access);
+            var first = await a;
+            var second = await b;
+            Assert.Equal(FieldAccess.Unknown, first.Access);
+            Assert.True(first.ProbeTimedOut);
+            Assert.Equal(FieldAccess.Unknown, second.Access);
+            Assert.True(second.ProbeTimedOut);
+            var denied = await limiter.RunAsync(1, Slow, CancellationToken.None);
+            Assert.Equal(FieldAccess.Unknown, denied.Access);
+            Assert.False(denied.ProbeTimedOut);
             var other = await limiter.RunAsync(2, () => new(FieldAccess.Writable, 2), CancellationToken.None);
             Assert.Equal(FieldAccess.Writable, other.Access);
         }

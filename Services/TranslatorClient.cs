@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+#if !TINY_ASR
 using Egoist.Translation.Client;
 using Egoist.Translation.Contracts;
+#endif
 
 namespace Egoist.Voice.Services;
 
@@ -61,6 +63,40 @@ public sealed class TranslationEngineHealthChangedEventArgs(TranslationEngineHea
     public TranslationEngineHealth Health { get; } = health;
 }
 
+#if TINY_ASR
+/// <summary>In the standalone build both voice commands and live English use one OPUS model.</summary>
+public sealed class TranslatorClient : IDisposable
+{
+    internal OfflineTranslation Offline { get; } = new();
+    public TranslationEngineHealth CurrentHealth { get; private set; } = TranslationEngineHealth.Initial;
+    public event EventHandler<TranslationEngineHealthChangedEventArgs>? HealthChanged;
+
+    public async Task<TranslationEngineHealth> EnsureReadyAsync(CancellationToken cancellationToken)
+    {
+        await Offline.WarmUpAsync(cancellationToken).ConfigureAwait(false);
+        CurrentHealth = Offline.IsLoaded
+            ? new(TranslationEngineHealthState.Ready, "OPUS-MT", "С русского на английский", false)
+            : new(TranslationEngineHealthState.RepairRequired, "Проверьте пакет перевода",
+                "Распознавание речи продолжает работать", true);
+        HealthChanged?.Invoke(this, new(CurrentHealth));
+        return CurrentHealth;
+    }
+
+    public Task<VoiceTranslationOutcome> TranslateAsync(
+        string text, string targetLanguage, Action<string> status, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        status("Перевожу");
+        return Offline.TranslateAsync(text, targetLanguage, cancellationToken);
+    }
+
+    internal Task<VoiceTranslationOutcome> TranslateLiveAsync(
+        string text, string targetLanguage, CancellationToken cancellationToken) =>
+        Offline.TranslateAsync(text, targetLanguage, cancellationToken);
+
+    public void Dispose() => Offline.Dispose();
+}
+#else
 internal interface ITranslationEngineGateway : IDisposable
 {
     Task<EngineStatusSnapshot> EnsureAvailableAsync(CancellationToken cancellationToken);
@@ -143,11 +179,21 @@ public sealed class TranslatorClient : IDisposable
         }
     }
 
-    public async Task<VoiceTranslationOutcome> TranslateAsync(
+    public Task<VoiceTranslationOutcome> TranslateAsync(
         string text,
         string targetLanguage,
         Action<string> status,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        TranslateCoreAsync(text, targetLanguage, status, cancellationToken, live: false);
+
+    // Короткая гипотеза TinyASR уже на русском. Её автоматическое определение
+    // неоднозначно, а каждое следующее слово не должно менять статус окна.
+    internal Task<VoiceTranslationOutcome> TranslateLiveAsync(
+        string text, string targetLanguage, CancellationToken cancellationToken) =>
+        TranslateCoreAsync(text, targetLanguage, static _ => { }, cancellationToken, live: true);
+
+    private async Task<VoiceTranslationOutcome> TranslateCoreAsync(
+        string text, string targetLanguage, Action<string> status, CancellationToken cancellationToken, bool live)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
@@ -164,7 +210,8 @@ public sealed class TranslatorClient : IDisposable
         {
             status("Проверяю движок");
             var engine = await _gateway.EnsureAvailableAsync(cancellationToken).ConfigureAwait(false);
-            var health = Publish(FromSnapshot(engine));
+            var health = FromSnapshot(engine);
+            if (!live) Publish(health);
             if (!engine.OfflineReady)
             {
                 return VoiceTranslationOutcome.Error(
@@ -173,17 +220,21 @@ public sealed class TranslatorClient : IDisposable
                         : TranslationFailureKind.ModelInvalid,
                     health.Detail);
             }
-            status(StatusLabel(engine.State));
-            Publish(new TranslationEngineHealth(
-                TranslationEngineHealthState.Checking,
-                "Перевожу локально",
-                "Движок обрабатывает голосовую команду на этом компьютере.",
-                CanRetry: false));
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!live)
+            {
+                status(StatusLabel(engine.State));
+                Publish(new TranslationEngineHealth(
+                    TranslationEngineHealthState.Checking,
+                    "Перевожу локально",
+                    "Движок обрабатывает голосовую команду на этом компьютере.",
+                    CanRetry: false));
+            }
 
             var result = await _gateway.TranslateAsync(new TranslationRequest
             {
                 SourceText = text,
-                SourceLanguage = TranslationLanguages.Auto,
+                SourceLanguage = live ? TranslationLanguages.Russian : TranslationLanguages.Auto,
                 TargetLanguage = targetCode,
                 Profile = TranslationProfile.NaturalMessage,
                 Format = text.Contains('\n', StringComparison.Ordinal)
@@ -196,11 +247,11 @@ public sealed class TranslatorClient : IDisposable
 
             if (string.IsNullOrWhiteSpace(result.Text))
             {
-                Publish(Unavailable());
+                if (!live) Publish(Unavailable());
                 return VoiceTranslationOutcome.Error(TranslationFailureKind.Failed, "Движок вернул пустой перевод");
             }
 
-            Publish(FromSnapshot(engine));
+            if (!live) Publish(health);
             return VoiceTranslationOutcome.Success(result.Text.Trim());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -210,14 +261,20 @@ public sealed class TranslatorClient : IDisposable
         catch (TranslationEngineException exception)
         {
             var failure = MapFailure(exception.Error.Code);
-            Publish(FromFailure(exception.Error.Code));
-            AppLog.Write($"Перевод не выполнен: {exception.Error.Code}; retryable={exception.Error.Retryable}");
+            if (!live)
+            {
+                Publish(FromFailure(exception.Error.Code));
+                AppLog.Write($"Перевод не выполнен: {exception.Error.Code}; retryable={exception.Error.Retryable}");
+            }
             return VoiceTranslationOutcome.Error(failure.Kind, failure.Message);
         }
         catch (Exception)
         {
-            Publish(Unavailable());
-            AppLog.Write("Перевод не выполнен: unexpected local engine failure");
+            if (!live)
+            {
+                Publish(Unavailable());
+                AppLog.Write("Перевод не выполнен: unexpected local engine failure");
+            }
             return VoiceTranslationOutcome.Error(TranslationFailureKind.Failed, "Не удалось выполнить перевод");
         }
     }
@@ -530,3 +587,4 @@ internal sealed class SharedTranslationEngineGateway : ITranslationEngineGateway
         Interlocked.Exchange(ref _disposed, 1);
     }
 }
+#endif

@@ -13,7 +13,8 @@ public sealed class CapsuleWaveform : FrameworkElement
     private bool _highContrast;
     internal int RedrawRequestCount { get; private set; }
     internal ReadOnlySpan<double> DrawnLevels => _drawnLevels;
-    private static readonly SolidColorBrush BarBrush = CapsuleWaveformProfile.CreateBarBrush(0, CapsuleWaveformProfile.BarCount);
+    private static readonly SolidColorBrush[] BarBrushes = Enumerable.Range(0, CapsuleWaveformProfile.BarCount)
+        .Select(index => CapsuleWaveformProfile.CreateBarBrush(index, CapsuleWaveformProfile.BarCount)).ToArray();
 
     public CapsuleWaveform()
     {
@@ -43,11 +44,17 @@ public sealed class CapsuleWaveform : FrameworkElement
     public void Advance(double level, double phase, double deltaSeconds, bool reducedMotion,
         double bass = 0, double mid = 0, double treble = 0, VoiceSpectrum spectrum = default)
     {
+        var frameTime = reducedMotion ? deltaSeconds * 0.35 : deltaSeconds;
+        if (spectrum.IsMeasured)
+        {
+            CapsuleWaveformProfile.AdvanceMeasured(_levels, level, frameTime, spectrum);
+            RequestRedrawIfChanged();
+            return;
+        }
         for (var index = 0; index < _levels.Length; index++)
         {
             var target = CapsuleWaveformProfile.TargetScale(
                 index, _levels.Length, level, phase, reducedMotion, bass, mid, treble, spectrum);
-            var frameTime = reducedMotion ? deltaSeconds * 0.35 : deltaSeconds;
             _levels[index] = CapsuleWaveformProfile.SmoothLevel(_levels[index], target, frameTime);
         }
         RequestRedrawIfChanged();
@@ -78,9 +85,9 @@ public sealed class CapsuleWaveform : FrameworkElement
         var centre = ActualHeight / 2;
         var width = Math.Min(CapsuleWaveformProfile.BarWidth, cell * 0.7);
         var radius = width / 2;
-        var brush = _highContrast ? System.Windows.SystemColors.WindowTextBrush : BarBrush;
         for (var bar = 0; bar < _drawnLevels.Length; bar++)
         {
+            var brush = _highContrast ? System.Windows.SystemColors.WindowTextBrush : BarBrushes[bar];
             var half = Math.Max(radius, _drawnLevels[bar] * centre);
             drawingContext.DrawRoundedRectangle(brush, null,
                 new Rect(cell * (bar + 0.5) - radius, centre - half, width, half * 2), radius, radius);

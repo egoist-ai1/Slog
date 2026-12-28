@@ -7,6 +7,39 @@ namespace Egoist.Voice.Services;
 
 internal enum MouseButtonRelease { Ignored, StillHeld, Last }
 
+// Запоминаем точку клика, а не положение курсора при последующем нажатии
+// боковой кнопки. Небольшой сдвиг уже после клика не меняет поле.
+internal struct RecentFieldClick
+{
+    private PressClick? _down;
+    private bool _released;
+
+    internal void Begin(int x, int y, uint tick)
+    {
+        _down = new PressClick(x, y, tick, tick);
+        _released = false;
+    }
+
+    internal void Observe(int x, int y, bool release)
+    {
+        if (_down is not { } down) return;
+        var drift = _released ? 4 : 0;
+        if (Math.Abs((long)x - down.X) > drift || Math.Abs((long)y - down.Y) > drift || release && _released)
+            _down = null;
+        _released |= release;
+    }
+
+    internal readonly bool Pending => _down.HasValue;
+
+    internal PressClick? Take(int x, int y, uint tick)
+    {
+        Observe(x, y, release: false);
+        var click = _down;
+        this = default;
+        return click is { } down && unchecked(tick - down.Down) <= 200 ? down with { Press = tick } : null;
+    }
+}
+
 internal sealed class MouseButtonHoldState
 {
     private MouseActivationButtons _held;
@@ -65,8 +98,9 @@ public sealed class MousePushToTalkService : IDisposable
     private LowLevelMouseProc? _callback;
     private ForegroundApplicationMonitor? _foreground;
     private FieldFocusWatch? _pressWatch;
-    private uint? _stationaryClick;
+    private RecentFieldClick _recentClick;
     private FieldFocusWatch? _releasedPointer;
+    private volatile FieldFocusWatch? _keyboardTake;
     private long _pointerUntil;
     // Предыдущее окно сторожа шло при игре на переднем плане (захват границы окна).
     private bool _windowStartedInGame;
@@ -96,9 +130,11 @@ public sealed class MousePushToTalkService : IDisposable
     {
     }
 
-    public MousePushToTalkService(MouseActivationButtons buttons)
+    public MousePushToTalkService(MouseActivationButtons buttons) : this(buttons, false) { }
+
+    internal MousePushToTalkService(MouseActivationButtons buttons, bool allowClickOnly)
     {
-        if (!ActivationBindingInfo.AreMouseButtonsValid(buttons))
+        if (!(allowClickOnly && buttons == MouseActivationButtons.None) && !ActivationBindingInfo.AreMouseButtonsValid(buttons))
             throw new ArgumentOutOfRangeException(nameof(buttons));
         _buttons = buttons;
         _dispatcher = Dispatcher.FromThread(Thread.CurrentThread);
@@ -132,6 +168,15 @@ public sealed class MousePushToTalkService : IDisposable
     // Тип аргументов наследует EventArgs: подписчики с сигнатурой (object?, EventArgs) работают как раньше.
     public event EventHandler<PushToTalkEventArgs>? Pressed;
     public event EventHandler<PushToTalkEventArgs>? Released;
+    internal event Action<int, int, nint, long>? FieldClicked;
+    internal Func<PressTarget, bool>? CanStartGameChat { get; set; }
+    internal event Action<int, int, int, int, nint>? FieldDragged;
+    private System.Drawing.Point? _physicalDown;
+    private nint _downRoot;
+
+    // Если оба способа запуска включены, повторно используем тот же хук
+    // для кликов во время клавиатурной диктовки.
+    internal void TrackKeyboardTake(FieldFocusWatch? recording) => _keyboardTake = recording;
 
     private void RunHookLoop()
     {
@@ -465,6 +510,7 @@ public sealed class MousePushToTalkService : IDisposable
 
     private void FinishRelease(PushToTalkEventArgs args)
     {
+        _pressWatch?.SetPhysicalRelease(args.ReleaseTimestamp);
         EndInputCheck();
         // После отпускания до вставки мышь может продолжать двигаться.
         // Подписки WinEvent снимаются здесь же. Остаются только метки мыши.
@@ -489,15 +535,40 @@ public sealed class MousePushToTalkService : IDisposable
             Volatile.Write(ref _lastHookTick, Environment.TickCount64);
             if (code >= 0 && !_disposed && data != 0)
             {
+                if (message == WmRightButtonDown) _keyboardTake?.NoteAction();
                 if (message == WmLeftButtonDown)
-                    _stationaryClick = unchecked((uint)Marshal.ReadInt32(data, MouseTimeOffset));
-                else if (message is WmMouseMove or WmRightButtonDown or WmMouseWheel or WmMouseHWheel)
-                    _stationaryClick = null;
+                {
+                    var down = Marshal.PtrToStructure<MsllHookStruct>(data);
+                    _physicalDown = (down.Flags & LlmhfInjected) == 0
+                        ? new System.Drawing.Point(down.Point.X, down.Point.Y) : null;
+                    _downRoot = _physicalDown is not null && FieldDragged is not null
+                        ? PinnedField.RootAt(down.Point.X, down.Point.Y) : 0;
+                    if (_keyboardTake is { } keyboard &&
+                        !keyboard.ObserveCancelClick(down.Point.X, down.Point.Y, down.Time, true))
+                        keyboard.NoteAction();
+                    _recentClick.Begin(down.Point.X, down.Point.Y, down.Time);
+                }
+                else if (message is WmMouseMove or WmLeftButtonUp && _recentClick.Pending)
+                    _recentClick.Observe(Marshal.ReadInt32(data), Marshal.ReadInt32(data, sizeof(int)),
+                        release: message == WmLeftButtonUp);
+                else if (message is WmRightButtonDown or WmMouseWheel or WmMouseHWheel)
+                    _recentClick = default;
+                if (message == WmLeftButtonUp && _keyboardTake is { } active)
+                {
+                    var up = Marshal.PtrToStructure<MsllHookStruct>(data);
+                    active.ObserveCancelClick(up.Point.X, up.Point.Y, up.Time, false);
+                }
             }
             if (code >= 0 && !_disposed && (_pressWatch ?? _releasedPointer) is { } watch)
             {
                 if (_pressWatch is null && (watch.PointerFinished || _lastHookTick >= _pointerUntil))
                     _releasedPointer = null;
+                else if (message == WmLeftButtonDown && data != 0)
+                {
+                    var down = Marshal.PtrToStructure<MsllHookStruct>(data);
+                    if (!watch.ObserveCancelClick(down.Point.X, down.Point.Y, down.Time, true))
+                        watch.NoteAction();
+                }
                 else if (message is WmLeftButtonDown or WmRightButtonDown) watch.NoteAction();
                 else if (message == WmLeftButtonUp && data != 0)
                 {
@@ -506,6 +577,29 @@ public sealed class MousePushToTalkService : IDisposable
                 }
                 else if (message is WmMouseMove or WmMouseWheel or WmMouseHWheel && data != 0)
                     watch.NoteMovement(unchecked((uint)Marshal.ReadInt32(data, MouseTimeOffset)));
+            }
+            // Публикуем адрес только после учёта отпускания кнопки в обоих
+            // наблюдателях. Поток WPF может обработать BeginInvoke немедленно.
+            if (code >= 0 && !_disposed && data != 0 && message == WmLeftButtonUp && _physicalDown is { } origin)
+            {
+                _physicalDown = null;
+                var click = Marshal.PtrToStructure<MsllHookStruct>(data);
+                if ((click.Flags & LlmhfInjected) == 0 && _dispatcher is { HasShutdownStarted: false } ui)
+                {
+                    int x = click.Point.X, y = click.Point.Y;
+                    var at = Stopwatch.GetTimestamp();
+                    var root = PinnedField.RootAt(x, y);
+                    if (Math.Abs((long)origin.X - x) <= 4 && Math.Abs((long)origin.Y - y) <= 4)
+                    {
+                        if (FieldClicked is { } clicked)
+                            ui.BeginInvoke(DispatcherPriority.Send, () => clicked(x, y, root, at));
+                    }
+                    else if (FieldDragged is { } dragged)
+                    {
+                        var common = _downRoot == root ? root : 0;
+                        ui.BeginInvoke(DispatcherPriority.Send, () => dragged(origin.X, origin.Y, x, y, common));
+                    }
+                }
             }
             return CallNextHookEx(_hook, code, message, data);
         }
@@ -555,6 +649,7 @@ public sealed class MousePushToTalkService : IDisposable
                 var input = Marshal.PtrToStructure<MsllHookStruct>(data);
                 var button = DecodeButton(message, input.MouseData);
                 var down = message is WmMiddleButtonDown or WmXButtonDown;
+                if (down) _keyboardTake?.NoteAction();
                 if (down && (_buttons & button) == 0) (_pressWatch ?? _releasedPointer)?.NoteAction();
                 if ((_buttons & button) != 0)
                 {
@@ -611,7 +706,8 @@ public sealed class MousePushToTalkService : IDisposable
         }
 
         var target = PressTarget.Capture();
-        if (!_debounce.IsHeld && _foreground?.IsGameAtPress(target.Window, target.Process) == true)
+        if (!_debounce.IsHeld && _foreground?.IsGameAtPress(target.Window, target.Process) == true &&
+            CanStartGameChat?.Invoke(target) != true)
         {
             // Logging is file I/O under a global lock. It must not happen here:
             // this callback is budgeted against LowLevelHooksTimeout. Record the
@@ -629,9 +725,7 @@ public sealed class MousePushToTalkService : IDisposable
                 // постановки в очередь WPF и снимается здесь же на потоке Win32.
                 uint child = 0;
                 if (target.Focus != 0) GameForegroundPolicy.GetWindowThreadProcessId(target.Focus, out child);
-                PressClick? click = _stationaryClick is { } down && unchecked(tick - down) <= 200
-                    ? new PressClick(point.X, point.Y, down, tick) : null;
-                _stationaryClick = null;
+                var click = _recentClick.Take(point.X, point.Y, tick);
                 _pressWatch = new FieldFocusWatch(target.Process, target.Window, childProcess: child,
                     nativeMessageLoop: true, click: click);
                 _pressWatch.NoteTrigger(tick);
@@ -642,6 +736,7 @@ public sealed class MousePushToTalkService : IDisposable
                 return true;
             case DebounceDownResult.Bounce:
                 // Дребезг: отпускание не состоялось, запись продолжается как удерживаемая.
+                _pressWatch?.SetPhysicalRelease(0);
                 CancelReleaseTimer();
                 _trace.Add(timestamp, 'B');
                 _traceRequested = true;
@@ -656,6 +751,7 @@ public sealed class MousePushToTalkService : IDisposable
     {
         if (_debounce.OnUp(timestamp))
         {
+            _pressWatch?.SetPhysicalRelease(timestamp);
             _trace.Add(timestamp, injected ? 'u' : 'U');
             ArmReleaseTimer();
         }

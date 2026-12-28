@@ -135,9 +135,6 @@ $total = ($files | Measure-Object bytes -Sum).Sum
 if ($total -gt 1000000000) { throw "Russian quality folder exceeds 1 GB: $total bytes" }
 $gitCmd = Get-Command git.exe -ErrorAction SilentlyContinue
 $gitExe = if ($gitCmd) { $gitCmd.Source } else { $null }
-if (!$gitExe -and (Test-Path 'C:\Users\Egoist\AppData\Local\GitHubDesktop\app-3.6.5\resources\app\git\cmd\git.exe')) {
-    $gitExe = 'C:\Users\Egoist\AppData\Local\GitHubDesktop\app-3.6.5\resources\app\git\cmd\git.exe'
-}
 $sourceRev = "unavailable"
 $sourceDirty = $false
 if ($gitExe) {

@@ -15,7 +15,7 @@ internal readonly record struct RecognitionBreakdown(
     double PrimaryMs,
     double FormatterExtraMs,
     double CpuMs,
-    double SystemBusyPercent,
+    double? SystemBusyPercent,
     long PageFaults,
     double WorkingSetMb,
     double GcPauseMs)
@@ -30,11 +30,12 @@ internal static class RecognitionDiagnostics
     internal static string Format(RecognitionBreakdown b)
     {
         var c = CultureInfo.InvariantCulture;
+        var busy = b.SystemBusyPercent is { } value ? value.ToString("0", c) + "%" : "n/a";
         return string.Create(c,
             $"Recognition breakdown: audio={b.AudioSeconds:0.00}s chunks={b.Chunks} queue={b.QueueMs:0}ms " +
             $"warm={b.WarmMs:0}ms plan={b.PlanMs:0}ms decode={b.DecodeMs:0}ms primary={b.PrimaryMs:0}ms " +
             $"formatterExtra={b.FormatterExtraMs:0}ms cpu={b.CpuMs:0}ms cpuRatio={b.CpuRatio:0.00} " +
-            $"sysBusy={b.SystemBusyPercent:0}% faults={b.PageFaults} ws={b.WorkingSetMb:0}MB gcPause={b.GcPauseMs:0}ms");
+            $"sysBusy={busy} faults={b.PageFaults} ws={b.WorkingSetMb:0}MB gcPause={b.GcPauseMs:0}ms");
     }
 
     /// <summary>Снимок счётчиков процесса и системы; разность двух снимков даёт часть строки. Стоит микросекунды.</summary>
@@ -83,12 +84,19 @@ internal static class RecognitionDiagnostics
         };
     }
 
-    /// <summary>Загрузка системы в процентах между двумя снимками.</summary>
-    internal static double SystemBusyPercent(Snapshot from, Snapshot to)
+    // До решения о раннем старте нужны только системные счётчики.
+    internal static Snapshot CaptureSystem() =>
+        GetSystemTimes(out var idle, out var kernel, out var user)
+            ? new Snapshot { Timestamp = Stopwatch.GetTimestamp(), SystemIdle = idle, SystemTotal = kernel + user }
+            : default;
+
+    internal static double? SystemBusyPercent(Snapshot from, Snapshot to)
     {
-        if (to.SystemTotal <= from.SystemTotal) return 0;
+        if (from.SystemTotal == 0 || to.SystemTotal <= from.SystemTotal || to.SystemIdle < from.SystemIdle)
+            return null;
         var total = to.SystemTotal - from.SystemTotal;
-        var idle = Math.Min(total, to.SystemIdle - from.SystemIdle);
+        var idle = to.SystemIdle - from.SystemIdle;
+        if (idle > total) return null;
         return 100d * (total - idle) / total;
     }
 

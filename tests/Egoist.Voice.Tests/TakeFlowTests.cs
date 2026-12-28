@@ -506,6 +506,10 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         using var resume = new ManualResetEventSlim();
         Task<DictationField>? initial = null;
         var stages = new ConcurrentQueue<FieldProbeStage>();
+        var usedThreadPool = new ConcurrentQueue<bool>();
+        // Только для отдельного запуска четырёх вариантов через --filter Cold_field_after_switch.
+        var stress = Environment.GetEnvironmentVariable("EGOIST_VOICE_TEST_FIELD_LOAD") == "1";
+        Task? load = null;
         var focusedId = 2;
         var process = (uint)Environment.ProcessId;
         using var source = HiddenFieldWindow();
@@ -517,8 +521,11 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
             inspect: (_, _, token, stage, _) =>
             {
                 stages.Enqueue(stage);
+                if (stress && stage == FieldProbeStage.Confirmation && load is null)
+                    load = BlockThreadPoolAsync();
                 var result = probes.RunAsync(process, () =>
                 {
+                    usedThreadPool.Enqueue(Thread.CurrentThread.IsThreadPoolThread);
                     if (stage == FieldProbeStage.Initial)
                     {
                         started.TrySetResult();
@@ -547,9 +554,17 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
             }
         }
         finally { resume.Set(); }
-        await initial!;
+        var origin = await initial!;
         await f.ReleaseAsync(PushToTalkSource.Keyboard);
 
+        if (stress && !changed)
+        {
+            Assert.NotNull(load);
+            await load;
+        }
+        Assert.Equal(changed ? FieldAccess.Unknown : FieldAccess.Writable, origin.Access);
+        Assert.Equal(changed ? 1 : 3, usedThreadPool.Count);
+        Assert.DoesNotContain(true, usedThreadPool);
         if (changed)
         {
             Assert.Equal(0, clipboard.Copies);
@@ -562,6 +577,24 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         Assert.Equal([FieldProbeStage.Initial, FieldProbeStage.Confirmation, FieldProbeStage.Confirmation],
             stages.ToArray());
     });
+
+    private static async Task BlockThreadPoolAsync()
+    {
+        using var gate = new ManualResetEventSlim();
+        var workers = Enumerable.Range(0, 64)
+            .Select(_ => Task.Run(() => gate.Wait(TimeSpan.FromSeconds(1))))
+            .ToArray();
+        // Таймер на общем пуле сам мог бы зависнуть за заблокированными задачами.
+        var release = new Thread(() =>
+        {
+            Thread.Sleep(225);
+            gate.Set();
+        }) { IsBackground = true };
+        release.Start();
+        var outcomes = await Task.WhenAll(workers);
+        release.Join();
+        Assert.DoesNotContain(false, outcomes);
+    }
 
     [Theory]
     [InlineData("late", 0)]
@@ -786,7 +819,16 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
             var second = await probes.RunAsync(7, () => field, CancellationToken.None, FieldProbeStage.Return);
             Assert.Equal(FieldAccess.Unknown, second.Access);
             foreach (var stage in new[] { FieldProbeStage.Initial, FieldProbeStage.Confirmation })
-                Assert.Equal(field.Access, (await probes.RunAsync(7, () => field, CancellationToken.None, stage)).Access);
+            {
+                var pooled = false;
+                var result = await probes.RunAsync(7, () =>
+                {
+                    pooled = Thread.CurrentThread.IsThreadPoolThread;
+                    return field;
+                }, CancellationToken.None, stage);
+                Assert.Equal(field.Access, result.Access);
+                Assert.False(pooled);
+            }
         }
         finally { resume.Set(); }
     }
@@ -834,6 +876,83 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         await Task.Delay(130);
         Assert.Equal(1, probes);
     });
+
+    [Fact]
+    public Task A_transient_document_during_recording_does_not_join_two_separate_blurs() =>
+        dispatcher.RunAsync(async () =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        using var pointer = new FieldFocusWatch(pid, source.Handle, () => 42);
+        using var watch = new FieldFocusWatch(pid, source.Handle, () => 42, pointer: pointer);
+        var field = new DictationField(FieldAccess.Writable, source.Handle, [7, 5])
+            { ProviderProcess = pid, ObservedAt = 100, FocusSampleTick = 100, ControlTypeId = 50004 };
+        var probes = 0;
+        watch.TrackReturns(field, () => Task.FromResult(++probes == 1
+            ? field with { Access = FieldAccess.ReadOnly, RuntimeId = [7, 1], ControlTypeId = 50030 }
+            : field));
+        watch.ObserveFocusChange(115, true);
+        await WaitUntil(() => probes == 2);
+        watch.ObserveFocusChange(2120, true);
+        watch.NoteReleaseAt(2300);
+        Assert.True(watch.CanResume(field));
+        Assert.Equal(2, probes);
+    });
+
+    [Theory]
+    [InlineData("motion", true)]
+    [InlineData("click", false)]
+    [InlineData("keyboard", false)]
+    [InlineData("old", false)]
+    [InlineData("unknown", false)]
+    [InlineData("no-sample", false)]
+    [InlineData("stale", false)]
+    public Task Only_a_fresh_passive_editor_event_can_restart_verification(string scenario, bool expected) =>
+        dispatcher.RunAsync(() =>
+    {
+        using var source = HiddenFieldWindow();
+        var pid = (uint)Environment.ProcessId;
+        uint input = 42;
+        using var pointer = new FieldFocusWatch(pid, source.Handle, () => input);
+        using var watch = new FieldFocusWatch(pid, source.Handle, () => input, trackForeground: true, pointer: pointer);
+        var field = new DictationField(FieldAccess.Writable, source.Handle, [7, 5])
+            { ProviderProcess = pid, ObservedAt = 100, FocusSampleTick = 100 };
+        if (scenario != "no-sample") watch.NoteSample(field);
+        watch.NoteReleaseAt(250);
+        if (scenario == "old") watch.ObserveFocusChange(280, true);
+        var version = watch.FocusVersion;
+        if (scenario != "old") watch.ObserveFocusChange(scenario == "stale" ? 200u : 280u, scenario != "unknown");
+        if (scenario == "click") pointer.NoteAction();
+        if (scenario == "keyboard") pointer.NoteAction(FieldInputAction.Keyboard);
+        pointer.NoteMovement(++input);
+        Assert.Equal(expected, watch.EditorInterruptedSince(version) && watch.CanResume(field));
+        Assert.False(watch.EditorInterruptedSince(watch.FocusVersion));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void Small_motion_after_a_completed_click_keeps_its_original_hit_test_point_only_once()
+    {
+        var click = new RecentFieldClick();
+        click.Begin(-1800, 740, uint.MaxValue - 50);
+        click.Observe(-1800, 740, release: true);
+        click.Observe(-1798, 739, release: false);
+        Assert.Equal(new PressClick(-1800, 740, uint.MaxValue - 50, 60), click.Take(-1797, 737, 60));
+        Assert.Null(click.Take(-1797, 737, 60));
+    }
+
+    [Theory]
+    [InlineData(true, 2, 50)]
+    [InlineData(false, 5, 50)]
+    [InlineData(false, 2, 201)]
+    public void Drag_large_motion_and_old_click_do_not_authorize_late_focus(bool drag, int distance, uint age)
+    {
+        var click = new RecentFieldClick();
+        click.Begin(0, 740, 100);
+        if (!drag) click.Observe(0, 740, release: true);
+        click.Observe(distance, 740, release: false);
+        Assert.Null(click.Take(0, 740, 100 + age));
+    }
 
     [Fact]
     public Task Release_of_a_stationary_click_can_finish_after_mouse_ptt_but_drag_or_new_input_cannot() =>
@@ -1154,6 +1273,94 @@ public sealed class MainWindowTakeFlowTests(CaptureWindowDispatcher dispatcher)
         other.NoteAction();
         Assert.Equal(FieldInputAction.Keyboard, other.FirstAction);
         Assert.False(other.IsMovement(input));
+    }
+
+    [Fact]
+    public void New_input_marks_each_pending_take_once_and_does_not_poison_the_next_one()
+    {
+        using var first = new FieldFocusWatch(0, 0);
+        using var second = new FieldFocusWatch(0, 0);
+        using var third = new FieldFocusWatch(0, 0);
+        second.IncludePendingInputs([first]);
+        third.IncludePendingInputs([first, second]);
+        third.NoteMovement(120);
+        Assert.False(first.InterveningInput);
+        third.NoteAction();
+        foreach (var watch in new[] { first, second, third })
+        {
+            Assert.Equal(1, watch.ActionVersion);
+            Assert.Equal(FieldInputAction.Button, watch.FirstAction);
+        }
+        using var next = new FieldFocusWatch(0, 0);
+        next.IncludePendingInputs([first]);
+        Assert.False(next.InterveningInput);
+    }
+
+    [Fact]
+    public void Keyboard_activation_ignores_only_repeats_until_the_first_release()
+    {
+        const int space = 0x20;
+        using var watch = new FieldFocusWatch(0, 0, () => 100);
+        watch.TrackHeldShortcut(space);
+        for (var i = 0; i < 100; i++) watch.ObserveKey(space, down: true);
+        watch.ObserveKey(0xA2, down: false);
+        watch.ObserveKey(space, down: true);
+        Assert.False(watch.InterveningInput);
+        watch.ObserveKey(space, down: false);
+        watch.ObserveKey(space, down: true);
+        Assert.Equal(FieldInputAction.Keyboard, watch.FirstAction);
+
+        using var late = new FieldFocusWatch(0, 0, () => 100);
+        late.TrackHeldShortcut(space);
+        late.NoteReleaseAt(100);
+        late.ObserveKey(space, down: true);
+        Assert.True(late.InterveningInput);
+    }
+
+    [Fact]
+    public void Native_editor_rejects_a_new_caret_click_typing_and_a_focus_round_trip()
+    {
+        foreach (var action in new[] { "motion", "click", "keyboard", "return" })
+        {
+            using var pointer = new FieldFocusWatch(0, 0, () => 41);
+            using var recording = new FieldFocusWatch(0, 0, () => 41, pointer: pointer);
+            var take = new TakeContext(1, 1, 123, CancellationToken.None)
+            {
+                QueueFocus = pointer, RecordingFocus = recording,
+                InitialFieldCheck = Task.FromResult(new DictationField(FieldAccess.Writable, 42))
+            };
+            try
+            {
+                take.Release(System.Diagnostics.Stopwatch.GetTimestamp());
+                if (action == "click") pointer.NoteAction();
+                if (action == "keyboard") recording.NoteAction(FieldInputAction.Keyboard);
+                if (action == "return")
+                {
+                    recording.ObserveFocusChange(100, true);
+                    recording.ObserveFocusChange(120, true);
+                }
+                pointer.NoteMovement(300);
+                Assert.Equal(action == "motion", take.OriginUninterrupted);
+            }
+            finally { take.Dispose(); }
+        }
+    }
+
+    [Fact]
+    public void High_rate_motion_keeps_every_observed_millisecond_in_the_input_lag_window()
+    {
+        uint tick = uint.MaxValue - 19;
+        using var pointer = new FieldFocusWatch(0, 0, () => tick);
+        tick++;
+        for (uint i = 0; i <= 32; i++)
+            pointer.NoteMovement(unchecked(tick + i));
+        pointer.CheckHeldInput();
+        Assert.False(pointer.InterveningInput);
+        Assert.True(pointer.IsMovement(tick));
+        pointer.NoteMovement(unchecked(tick + 33));
+        Assert.False(pointer.IsMovement(tick));
+        pointer.NoteAction(FieldInputAction.Keyboard);
+        Assert.False(pointer.IsMovement(unchecked(tick + 33)));
     }
 
     [Fact]

@@ -3,11 +3,37 @@ using System.Text;
 
 namespace Egoist.Voice.Services;
 
-internal readonly record struct LiveEditState(string Text, int Start, int End);
+internal readonly record struct LiveEditState(string Text, int Start, int End)
+{
+    internal bool Valid => Text is { Length: <= LiveEditSession.MaximumFieldLength } &&
+        Start >= 0 && Start <= End && End <= Text.Length && ValidText(Text) &&
+        Boundary(Start) && Boundary(End);
+
+    private bool Boundary(int index) => index == 0 || index == Text.Length ||
+        (!char.IsLowSurrogate(Text[index]) && !(Text[index - 1] == '\r' && Text[index] == '\n'));
+
+    internal static bool ValidText(string text)
+    {
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\0') return false;
+            if (!char.IsSurrogate(text[i])) continue;
+            if (!char.IsSurrogatePair(text, i)) return false;
+            i++;
+        }
+        return true;
+    }
+}
 
 internal interface ILiveEditTarget
 {
+    LiveEditState? PendingSelection => null;
     LiveEditState? Read();
+    LiveEditState? Confirm(LiveEditState expected, CancellationToken token, LiveEditState? alternate = null)
+    {
+        var state = Read();
+        return state == expected || state == alternate ? state : null;
+    }
     bool Replace(LiveEditState expected, int start, int end, string text, CancellationToken cancellationToken,
         Func<bool> tryBeginWrite, bool restoring = false);
     bool Select(LiveEditState expected, int start, int end, CancellationToken cancellationToken);
@@ -19,72 +45,262 @@ internal sealed class LiveEditSession
     internal const int MaximumFieldLength = 8192;
     private readonly ILiveEditTarget _target;
     private readonly LiveEditState _original;
+    private readonly bool _emptyMarker;
+    private bool _markerDisappeared;
     private readonly object _writeGate = new();
+    private readonly object _operation = new();
     private LiveEditState _expected;
     private LiveEditState? _unconfirmed;
+    private LiveEditState? _unconfirmedBare;
+    private int _unconfirmedEnd;
     private string _draft = string.Empty;
     private bool _lost;
     private volatile bool _hasEdited;
     private volatile bool _editingClosed;
 
     internal bool HasEdited => _hasEdited;
-    internal bool IsCommitted { get; private set; }
+    internal bool AwaitingWriteConfirmation => _unconfirmed is not null;
+    // Квитанция содержит только собственную диктовку. Соседний текст поля
+    // остаётся в сеансе и не переносится в память восстановления.
+    internal DictationMark? Mark => !HasEdited || Restored ? null :
+        new(_original.Start, _draft, _unconfirmed?.Text[_original.Start.._unconfirmedEnd],
+            _unconfirmed is { } pending ? pending.Text.Length - _unconfirmedEnd :
+            _expected.Text.Length - _original.Start - _draft.Length);
 
-    internal LiveEditSession(ILiveEditTarget target, LiveEditState original)
+    internal LiveEditSession? Rejoin(DictationMark? mark, bool afterRelease, CancellationToken token,
+        string? recoveryText = null)
+    {
+        if (_lost || token.IsCancellationRequested ||
+            _original.Start != _original.End && mark?.OwnSelection(_original) != true) return null;
+        if (afterRelease && !_emptyMarker && !string.IsNullOrWhiteSpace(recoveryText))
+        {
+            // Если пользователь уже дописал или вставил всю фразу, распознаём
+            // её целиком на прежнем месте, не выделяя и не отправляя повторно.
+            var start = mark?.Offset ?? _original.Start - recoveryText.Length;
+            if (start >= 0 && start <= _original.Text.Length &&
+                _original.Text.AsSpan(start).StartsWith(recoveryText.AsSpan(), StringComparison.Ordinal))
+                return new LiveEditSession(_target, _original with { Start = start, End = start + recoveryText.Length })
+                {
+                    _expected = _original, _draft = recoveryText, _hasEdited = true
+                };
+        }
+        if (mark is null) return this;
+        if (_original.Text.Length == 0 || _emptyMarker) return mark.InFlight is null ? this : null;
+        var prior = mark.Match(_original.Text);
+        if (prior is null) return null;
+        // Редактор или сам пользователь уже мог дописать несколько слов.
+        // Соседний текст не запоминаем. Длину прежнего хвоста используем
+        // только для проверки. Продолжать можно по точному началу финала.
+        var shownLength = _original.Text.Length - mark.Offset - mark.FollowingLength;
+        if (shownLength != prior.Length)
+        {
+            if (!afterRelease || shownLength <= prior.Length || recoveryText is null ||
+                shownLength > recoveryText.Length ||
+                !_original.Text.AsSpan(mark.Offset, shownLength).SequenceEqual(recoveryText.AsSpan(0, shownLength)))
+                return null;
+            prior = recoveryText[..shownLength];
+        }
+        if (afterRelease && recoveryText != null && recoveryText != prior &&
+            StreamingText.Complete(prior, recoveryText) == prior) return null;
+        var end = mark.Offset + prior.Length;
+        var atEnd = _original with { Start = end, End = end };
+        if (atEnd != _original && (!_target.Select(_original, end, end, token) ||
+                _target.Confirm(atEnd, token) != atEnd)) return null;
+        // Сохранить старую часть и при явной отмене нового участка.
+        return new LiveEditSession(_target, _original with { Start = mark.Offset, End = end })
+        {
+            _expected = atEnd, _draft = prior, _hasEdited = true
+        };
+    }
+    internal string VisibleText => _draft;
+    internal Func<bool>? CanRevise { get; set; }
+    internal Action? ConfirmedWrite { get; set; }
+    internal bool IsCommitted { get; private set; }
+    internal bool Restored { get; private set; }
+
+    // На время перестройки провайдера ставим ввод на паузу. Если сообщение
+    // уже ушло, допустимо только точное подтверждение, но не повторная отправка.
+    internal bool ResumeVerified(CancellationToken token)
+    {
+        lock (_operation)
+        {
+            if (_editingClosed || token.IsCancellationRequested || IsCommitted || !_original.Valid) return false;
+            LiveEditState? observed;
+            try { observed = _target.Read(); }
+            catch (Exception) { return false; }
+            if (observed is not { } state || !state.Valid || token.IsCancellationRequested) return false;
+            if (_unconfirmed is not null)
+            {
+                if (state != _unconfirmed && state != _unconfirmedBare) return false;
+                _expected = state;
+                if (_unconfirmedBare is not null) _markerDisappeared = state == _unconfirmedBare;
+                _draft = state.Text[_original.Start.._unconfirmedEnd];
+                _unconfirmed = _unconfirmedBare = null;
+                ConfirmedWrite?.Invoke();
+            }
+            else if (state != _expected)
+            {
+                if (_target.PendingSelection != state || state.Text != _expected.Text ||
+                    state.Start < _original.Start || state.End > _original.Start + _draft.Length) return false;
+                _expected = state;
+            }
+            _lost = false;
+            return true;
+        }
+    }
+
+    internal LiveEditSession(ILiveEditTarget target, LiveEditState original, bool emptyMarker = false)
     {
         _target = target;
         _original = original;
+        _emptyMarker = emptyMarker && original is { Start: 0, End: 0, Text.Length: > 0 };
         _expected = original;
+        _lost = !original.Valid;
     }
 
-    internal bool Update(string text, bool final = false, CancellationToken cancellationToken = default)
+    internal bool Complete(string text, CancellationToken token) => Complete(text, token, out _);
+
+    internal bool Complete(string text, CancellationToken token, out bool incompatible)
+    {
+        incompatible = false;
+        if (string.IsNullOrWhiteSpace(text) || text.Length > MaximumFieldLength || !LiveEditState.ValidText(text))
+            return false;
+        lock (_operation)
+        {
+            var result = StreamingText.Complete(_draft, text, out incompatible);
+            return !incompatible && result.StartsWith(_draft, StringComparison.Ordinal) &&
+                Update(result, true, token, appendOnly: true);
+        }
+    }
+
+    internal bool Update(string text, bool final = false, CancellationToken cancellationToken = default,
+        bool appendOnly = false)
+    {
+        lock (_operation)
+        {
+            try { return UpdateCore(text, final, cancellationToken, appendOnly); }
+            catch (Exception)
+            {
+                // Провайдер может исчезнуть и после отправки. Повтор недопустим.
+                _lost = true;
+                return false;
+            }
+        }
+    }
+
+    private bool UpdateCore(string text, bool final, CancellationToken cancellationToken, bool appendOnly)
     {
         if (cancellationToken.IsCancellationRequested || _editingClosed || _lost || IsCommitted ||
-            text.AsSpan().Contains('\0')) return false;
+            string.IsNullOrWhiteSpace(text) || text.Length > MaximumFieldLength || !LiveEditState.ValidText(text))
+            return false;
         if (HasEdited && text == _draft)
         {
             if (!final) return true;
-            if (_target.Read() != _expected)
+            if (_target.Confirm(_expected, cancellationToken) is null)
             {
                 _lost = true;
                 return false;
             }
-            IsCommitted = final;
-            return true;
+            return ConfirmUpdate();
         }
-        var end = HasEdited ? _original.Start + _draft.Length : _original.End;
-        var common = 0;
-        while (common < Math.Min(_draft.Length, text.Length) && _draft[common] == text[common])
-            common++;
-        if (common < _draft.Length && char.IsLowSurrogate(_draft[common])) common--;
-        if (_expected.Text.Length - (end - _original.Start) + text.Length > MaximumFieldLength)
-            return false;
+        var oldLength = HasEdited ? _draft.Length : _original.End - _original.Start;
+        if (_expected.Text.Length - oldLength + text.Length > MaximumFieldLength) return false;
 
-        var start = _original.Start + common;
-        var updated = new LiveEditState(
-            string.Concat(_original.Text.AsSpan(0, _original.Start), text.AsSpan(), _original.Text.AsSpan(_original.End)),
-            _original.Start + text.Length, _original.Start + text.Length);
-        if (!_target.Replace(_expected, start, end, text[common..], cancellationToken, TryBeginWrite) ||
-            _target.Read() != updated)
+        if (appendOnly && HasEdited)
         {
-            _lost = true;
-            return false;
+            // На финале допускается только нулевой диапазон после диктовки.
+            var end = _original.Start + _draft.Length;
+            if (!text.StartsWith(_draft, StringComparison.Ordinal) ||
+                !Write(end, end, text[_draft.Length..], text.Length)) return false;
         }
-        _expected = updated;
-        _unconfirmed = null;
-        _draft = text;
-        IsCommitted = final;
-        return true;
+        else if (!HasEdited)
+        {
+            if (!Write(_original.Start, _original.End, text, text.Length)) return Paused();
+        }
+        else
+        {
+            foreach (var change in LiveRevision.Changes(_draft, text))
+            {
+                var start = _original.Start + change.Offset;
+                var nextLength = _draft.Length - change.Removed + change.Inserted.Length;
+                if (!Write(start, start + change.Removed, change.Inserted, nextLength)) return Paused();
+            }
+        }
 
-        bool TryBeginWrite()
+        // Курсор после исправления в середине должен вернуться к концу диктовки,
+        // даже когда справа уже был текст пользователя.
+        var caret = _original.Start + text.Length;
+        if (_expected.End != caret)
+        {
+            var atEnd = _expected with { Start = caret, End = caret };
+            if (!_target.Select(_expected, caret, caret, cancellationToken) ||
+                _target.Confirm(atEnd, cancellationToken) is null)
+            {
+                _lost = true;
+                return false;
+            }
+            _expected = atEnd;
+        }
+        return _draft == text && ConfirmUpdate();
+
+        bool Paused()
+        {
+            if (_lost || final || cancellationToken.IsCancellationRequested || CanRevise?.Invoke() != false) return false;
+            var end = _original.Start + _draft.Length;
+            var current = _target.PendingSelection is { } own && own.Text == _expected.Text && _target.Read() == own
+                ? own : _expected;
+            if (current == _expected && (!HasEdited || current.Start == end && current.End == end)) return true;
+            if (!HasEdited || !_target.Select(current, end, end, cancellationToken)) return false;
+            _expected = current with { Start = end, End = end };
+            return _target.Confirm(_expected, cancellationToken) is not null;
+        }
+
+        bool ConfirmUpdate()
         {
             lock (_writeGate)
             {
                 if (_editingClosed || cancellationToken.IsCancellationRequested) return false;
-                // Тайм-аут после отправки не гарантирует, что поле осталось прежним.
-                _unconfirmed = updated;
-                _hasEdited = true;
+                IsCommitted = final;
                 return true;
+            }
+        }
+
+        bool Write(int start, int end, string value, int nextLength)
+        {
+            if (_editingClosed || cancellationToken.IsCancellationRequested ||
+                !final && CanRevise?.Invoke() == false) return false;
+            var cursor = start + value.Length;
+            var updated = new LiveEditState(
+                string.Concat(_expected.Text.AsSpan(0, start), value.AsSpan(), _expected.Text.AsSpan(end)),
+                cursor, cursor);
+            // Только первая запись может убрать подпись или <br> пустого Chromium.
+            LiveEditState? bare = _emptyMarker && !HasEdited ? new(value, value.Length, value.Length) : null;
+            if (!updated.Valid || !_target.Replace(_expected, start, end, value, cancellationToken, TryBeginWrite) ||
+                _target.Confirm(updated, cancellationToken, bare) is not { } confirmed)
+            {
+                if (final || _unconfirmed is not null || CanRevise?.Invoke() != false) _lost = true;
+                return false;
+            }
+            _expected = confirmed;
+            if (bare is not null) _markerDisappeared = confirmed == bare;
+            _draft = confirmed.Text.Substring(_original.Start, nextLength);
+            _unconfirmed = null;
+            _unconfirmedBare = null;
+            ConfirmedWrite?.Invoke();
+            return true;
+
+            bool TryBeginWrite()
+            {
+                lock (_writeGate)
+                {
+                    if (_editingClosed || cancellationToken.IsCancellationRequested ||
+                        !final && CanRevise?.Invoke() == false) return false;
+                    _unconfirmed = updated;
+                    _unconfirmedBare = bare;
+                    _unconfirmedEnd = _original.Start + nextLength;
+                    _hasEdited = true;
+                    return true;
+                }
             }
         }
     }
@@ -100,19 +316,41 @@ internal sealed class LiveEditSession
         }
     }
 
-    internal void RollBack(CancellationToken cancellationToken = default)
+    internal void RollBack(CancellationToken cancellationToken = default, Func<bool>? canRestore = null)
+    {
+        lock (_writeGate) _editingClosed = true;
+        lock (_operation)
+        {
+            try { RestoreOriginal(cancellationToken, canRestore); }
+            catch (Exception) { _lost = true; }
+        }
+    }
+
+    private void RestoreOriginal(CancellationToken cancellationToken, Func<bool>? canRestore)
     {
         if (cancellationToken.IsCancellationRequested || IsCommitted || !HasEdited || _target.Read() is not { } observed)
             return;
         // После тайм-аута ошибку можно исправить, только если поле в точности
         // содержит ожидаемый результат нашего последнего сообщения.
-        if (observed != _unconfirmed && (observed != _expected || _draft.Length == 0)) return;
+        // Отмена могла прийти после Select, пока ещё не отправлена замена.
+        var draftEnd = _original.Start + _draft.Length;
+        var pending = _target.PendingSelection == observed && observed.Text == _expected.Text &&
+            observed.Start >= _original.Start && observed.End <= draftEnd;
+        if (observed != _unconfirmed && observed != _unconfirmedBare &&
+            (_draft.Length == 0 || (observed != _expected && !pending))) return;
         var selected = _original.Text[_original.Start.._original.End];
-        if (_target.Replace(observed, _original.Start, observed.End, selected, cancellationToken,
-            () => !cancellationToken.IsCancellationRequested, restoring: true))
+        var restored = new LiveEditState(_original.Text, _original.End, _original.End);
+        var allowEmpty = _markerDisappeared || observed == _unconfirmedBare;
+        var ownedEnd = observed == _unconfirmed || observed == _unconfirmedBare ? _unconfirmedEnd : draftEnd;
+        if (_target.Replace(observed, _original.Start, ownedEnd, selected, cancellationToken,
+            () => !cancellationToken.IsCancellationRequested && canRestore?.Invoke() != false, restoring: true) &&
+            _target.Confirm(restored, cancellationToken, allowEmpty ? new("", 0, 0) : null) is not null)
         {
-            _target.Select(new LiveEditState(_original.Text, _original.End, _original.End),
-                _original.Start, _original.End, cancellationToken);
+            Restored = _original.Start == _original.End ||
+                (_target.Select(restored, _original.Start, _original.End, cancellationToken) && _target.Read() == _original);
+            _unconfirmed = null;
+            _unconfirmedBare = null;
+            _draft = string.Empty;
         }
         _lost = true;
     }
@@ -124,6 +362,7 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
     private const int WmGetText = 0x000D;
     private const int WmGetTextLength = 0x000E;
     private const int EmGetSel = 0x00B0;
+    private const int EmGetPasswordChar = 0x00D2;
     private const int EmGetLimitText = 0x00D5;
     private const int EmSetSel = 0x00B1;
     private const int EmReplaceSel = 0x00C2;
@@ -132,6 +371,9 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
     private const int PasswordStyle = 0x0020;
     private const int UnsafeStyles = PasswordStyle | 0x0800; // ES_PASSWORD, ES_READONLY
     private const int WsChild = 0x40000000;
+    private Func<bool>? GestureUnchanged { get; init; }
+    private PinnedField? Pin { get; init; }
+    public LiveEditState? PendingSelection { get; private set; }
 
     internal static NativeLiveEditTarget? Find(nint window)
     {
@@ -139,18 +381,10 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
         var thread = GameForegroundPolicy.GetWindowThreadProcessId(window, out var process);
         var focus = FocusForThread(thread);
         if (focus == 0 || !IsWindowUnicode(focus) || !IsWindowEnabled(focus)) return null;
-        var name = new StringBuilder(32);
-        if (GetClassName(focus, name, name.Capacity) == 0 ||
-            !CanWrite(focus) || GameForegroundPolicy.GetWindowThreadProcessId(focus, out var owner) != thread ||
+        if (!CanWrite(focus) || GameForegroundPolicy.GetWindowThreadProcessId(focus, out var owner) != thread ||
             owner != process)
             return null;
-        var kind = name.ToString().ToUpperInvariant();
-        return kind switch
-        {
-            "EDIT" => new(window, focus, thread, process, richEdit: false),
-            "RICHEDIT50W" or "RICHEDITD2DPT" or "RICHEDIT20W" => new(window, focus, thread, process, richEdit: true),
-            _ => null
-        };
+        return EditorClass(focus) is { } kind ? new(window, focus, thread, process, kind != "EDIT") : null;
     }
 
     internal static bool IsPasswordField(nint window)
@@ -162,11 +396,10 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
             InspectNativeField(focus, checkCapacity: false).Access == FieldAccess.Sensitive;
     }
 
-    internal static DictationField InspectNativeField(nint focus, bool checkCapacity = true)
+    internal static string? EditorClass(nint focus)
     {
-        if (focus == 0) return default;
         var name = new StringBuilder(128);
-        if (GetClassName(focus, name, name.Capacity) == 0) return default;
+        if (GetClassName(focus, name, name.Capacity) == 0) return null;
         var kind = name.ToString().ToUpperInvariant();
         // WinForms регистрирует подкласс вида WindowsForms10.EDIT.app.0.… .
         const string prefix = "WINDOWSFORMS10.";
@@ -175,8 +408,13 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
             var suffix = kind.IndexOf(".APP.", prefix.Length, StringComparison.Ordinal);
             if (suffix > prefix.Length) kind = kind[prefix.Length..suffix];
         }
-        if (kind is not ("EDIT" or "RICHEDIT50W" or "RICHEDITD2DPT" or "RICHEDIT20W" or "RICHEDIT60W"))
-            return default;
+        return kind is "EDIT" or "RICHEDIT50W" or "RICHEDITD2DPT" or "RICHEDIT20W" or "RICHEDIT60W"
+            ? kind : null;
+    }
+
+    internal static DictationField InspectNativeField(nint focus, bool checkCapacity = true)
+    {
+        if (focus == 0 || EditorClass(focus) is not { } kind) return default;
         const int multiline = 0x0004;
         const int number = 0x2000;
         var style = GetWindowLong(focus, -16);
@@ -217,10 +455,27 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
         return Math.Max(0, (int)limit - ((int)length - selected));
     }
 
-    internal LiveEditSession? Open()
+    internal LiveEditSession? Open(DictationField expected, Func<bool> gestureUnchanged)
+    {
+        try
+        {
+            if (expected.Access != FieldAccess.Writable || !gestureUnchanged() ||
+                !expected.IsSameField(InspectNativeField(control, checkCapacity: false))) return null;
+            return new NativeLiveEditTarget(window, control, thread, process, richEdit)
+                { GestureUnchanged = gestureUnchanged }.Open();
+        }
+        catch (Exception) { return null; }
+    }
+
+    internal static LiveEditSession? OpenPinned(PinnedField pin, Func<bool> unchanged, DictationMark? mark) =>
+        new NativeLiveEditTarget(pin.Window, pin.Field.Focus, pin.ThreadId, pin.Field.ProviderProcess, pin.RichEdit)
+            { Pin = pin, GestureUnchanged = unchanged }.Open(mark);
+
+    internal LiveEditSession? Open(DictationMark? mark = null)
     {
         var policy = PasteTargetPolicy.ResolveForWindow(window);
-        return !policy.IsSensitive && policy.Method == PasteMethod.ControlV && Read() is { } state
+        return !policy.IsSensitive && policy.Method == PasteMethod.ControlV && Read() is { Valid: true } state &&
+            (!richEdit || state.Start == state.End || mark?.OwnSelection(state) == true)
             ? new LiveEditSession(this, state)
             : null;
     }
@@ -231,32 +486,54 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
             rawLength.ToInt64() is < 0 or > LiveEditSession.MaximumFieldLength)
             return null;
         var length = rawLength.ToInt32();
-        var buffer = new StringBuilder(length + 1);
-        if (SendTextBuffer(control, WmGetText, length + 1, buffer, AbortIfHung, TimeoutMs, out var copied) == 0 ||
-            copied.ToInt64() != length || !Send(EmGetSel, 0, 0, out var selection) || !IsCurrent())
+        var buffer = new StringBuilder((richEdit ? 2 * length : length) + 2);
+        if (!IsCurrent() || SendTextBuffer(control, WmGetText, buffer.Capacity, buffer, AbortIfHung, TimeoutMs, out var copied) == 0 ||
+            copied != buffer.Length || (Pin is not null && !IsCurrent()) ||
+            !Send(EmGetSel, 0, 0, out var selection) || !IsCurrent())
             return null;
-        var text = buffer.ToString();
-        if (richEdit && text.AsSpan().IndexOfAny('\r', '\n') >= 0) return null;
+        return FromNativeText(buffer.ToString(), length, selection, richEdit);
+    }
+
+    internal static LiveEditState? FromNativeText(string text, int length, nint selection, bool richEdit)
+    {
+        // RichEdit 2+ считает перевод строки одной позицией. WM_GETTEXT может вернуть пару CRLF.
+        var copied = text.Length;
+        if (richEdit) text = text.Replace("\r\n", "\r");
+        if ((length != copied && length != text.Length) || (richEdit && text.Contains('\n'))) return null;
         var packed = selection.ToInt64();
         var start = (int)(packed & 0xffff);
         var end = (int)((packed >> 16) & 0xffff);
-        return start <= end && end <= length ? new LiveEditState(text, start, end) : null;
+        var state = new LiveEditState(text, start, end);
+        return state.Valid ? state : null;
     }
 
-    public bool Select(LiveEditState expected, int start, int end, CancellationToken cancellationToken) =>
-        Read() == expected && !cancellationToken.IsCancellationRequested && IsCurrent() && Send(EmSetSel, start, end, out _);
+    public bool Select(LiveEditState expected, int start, int end, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested || Read() != expected || !IsCurrent() ||
+            cancellationToken.IsCancellationRequested || !Send(EmSetSel, start, end, out _)) return false;
+        PendingSelection = expected with { Start = start, End = end };
+        return Read() == PendingSelection;
+    }
 
     public bool Replace(LiveEditState expected, int start, int end, string text, CancellationToken cancellationToken,
         Func<bool> tryBeginWrite, bool restoring = false)
     {
-        if (richEdit && text.AsSpan().IndexOfAny('\r', '\n') >= 0) return false;
-        if (Read() != expected || cancellationToken.IsCancellationRequested) return false;
-        if ((start != expected.Start || end != expected.End) &&
-            (!Send(EmSetSel, start, end, out _) || !Send(EmGetSel, 0, 0, out var actual) ||
-             actual.ToInt64() != ((end << 16) | start)))
+        if (cancellationToken.IsCancellationRequested || !IsCurrent() || (richEdit && text.Contains('\n')))
             return false;
-        return !cancellationToken.IsCancellationRequested && IsCurrent() && tryBeginWrite() &&
-            SendText(control, EmReplaceSel, 1, text, AbortIfHung, TimeoutMs, out _) != 0;
+        var field = InspectNativeField(control, checkCapacity: false);
+        if (field.Access != FieldAccess.Writable || (field.DigitsOnly && text.AsSpan().ContainsAnyExceptInRange('0', '9')) ||
+            (field.SingleLine && text.AsSpan().IndexOfAny('\r', '\n') >= 0) ||
+            !Send(EmGetLimitText, 0, 0, out var limit) ||
+            (limit > 0 && expected.Text.Length - (end - start) + text.Length > limit)) return false;
+        if (start != expected.Start || end != expected.End)
+        {
+            if (!Select(expected, start, end, cancellationToken)) return false;
+        }
+        else if (Read() != expected) return false;
+        if (!IsCurrent() || cancellationToken.IsCancellationRequested || !tryBeginWrite() ||
+            SendText(control, EmReplaceSel, 1, text, AbortIfHung, TimeoutMs, out _) == 0) return false;
+        PendingSelection = null;
+        return true;
     }
 
     internal bool HasFocus() =>
@@ -264,7 +541,25 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
         GameForegroundPolicy.GetWindowThreadProcessId(control, out var owner) == thread &&
         owner == process;
 
-    private bool IsCurrent() => HasFocus() && IsWindowEnabled(control) && CanWrite(control);
+    private bool IsCurrent()
+    {
+        if (GestureUnchanged?.Invoke() is false) return false;
+        // Только поле, подтверждённое кликом, допускает фоновую замену диапазона.
+        // Пока редактор отвечал на EM_GETPASSWORDCHAR, цель могла смениться.
+        if (Pin is { } pin)
+            return pin.IsValid && Unmasked(control) && pin.IsValid && GestureUnchanged?.Invoke() is true;
+        return HasFocus() && IsWindowUnicode(control) && IsWindowEnabled(control) && CanWrite(control) &&
+            EditorClass(control) is { } kind && richEdit == (kind != "EDIT") && Unmasked(control);
+    }
+
+    internal static bool Unmasked(nint control) =>
+        SendMessageTimeout(control, EmGetPasswordChar, 0, 0, AbortIfHung, TimeoutMs, out var mask) != 0 && mask == 0;
+
+    internal static bool CanPin(nint control)
+    {
+        const int number = 0x2000;
+        return IsWindowUnicode(control) && (GetWindowLong(control, -16) & (UnsafeStyles | WsChild | number)) == WsChild;
+    }
 
     private bool Send(int message, nint first, nint second, out nint result) =>
         SendMessageTimeout(control, message, first, second, AbortIfHung, TimeoutMs, out result) != 0;
@@ -274,6 +569,9 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
 
     internal static nint FocusForWindow(nint window) => window == 0
         ? 0 : FocusForThread(GameForegroundPolicy.GetWindowThreadProcessId(window, out _));
+
+    internal static nint ActiveFocusForWindow(nint window) => window == 0
+        ? 0 : FocusForThread(GameForegroundPolicy.GetWindowThreadProcessId(window, out _), window);
 
     internal static nint MonitorForField(nint window)
     {
@@ -301,11 +599,11 @@ internal sealed class NativeLiveEditTarget(nint window, nint control, uint threa
     [DllImport("user32.dll")]
     private static extern nint MonitorFromPoint(System.Drawing.Point point, uint flags);
 
-    private static nint FocusForThread(uint id)
+    private static nint FocusForThread(uint id, nint active = 0)
     {
         if (id == 0) return 0;
         var state = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
-        return GetGUIThreadInfo(id, ref state) ? state.Focus : 0;
+        return GetGUIThreadInfo(id, ref state) && (active == 0 || state.Active == active) ? state.Focus : 0;
     }
 
     [StructLayout(LayoutKind.Sequential)]

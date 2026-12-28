@@ -121,9 +121,13 @@ public sealed record AudioCaptureResult(
     double PeakDecibels,
     string? RejectionMessage = null);
 
-public interface ITranscriptionService : IDisposable
+public interface IRecognitionEngine : IDisposable
 {
     Task WarmUpAsync(IProgress<ModelProgress>? progress, CancellationToken cancellationToken);
+}
+
+public interface ITranscriptionService : IRecognitionEngine
+{
     Task<TranscriptionResult> TranscribeAsync(
         string audioPath,
         IProgress<ModelProgress>? progress,

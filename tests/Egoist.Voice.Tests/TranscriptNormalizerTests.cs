@@ -105,6 +105,11 @@ public sealed class TranscriptNormalizerTests
     [InlineData("Привет. Как дела", "Привет. Как дела?")]
     [InlineData("ты можешь прийти.", "Ты можешь прийти.")]
     [InlineData("ты можешь прийти:", "Ты можешь прийти:")]
+    [InlineData("как дела сегодня?»", "Как дела сегодня?»")]
+    [InlineData("ты уверен (в этом)?»", "Ты уверен (в этом)?»")]
+    [InlineData("где ответ (в письме)", "Где ответ (в письме)?")]
+    [InlineData("почему так?)", "Почему так?)")]
+    [InlineData("где ответ!", "Где ответ!")]
     public void Normalize_detects_questions_and_appends_question_mark(string input, string expected)
     {
         Assert.Equal(expected, TranscriptNormalizer.Normalize(input));

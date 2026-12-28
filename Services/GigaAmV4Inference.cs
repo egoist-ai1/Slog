@@ -33,6 +33,8 @@ internal sealed class GigaAmV4Inference : IDisposable
     private readonly InferenceSession _decoder;
     private readonly string[] _rawVocabulary;
     private readonly string[] _formattedVocabulary;
+    internal bool UsesLocalEncoder { get; }
+    internal bool UsesAttentionGraph { get; }
 
     internal GigaAmV4Inference(
         string frontendPath,
@@ -42,7 +44,8 @@ internal sealed class GigaAmV4Inference : IDisposable
         string formattedVocabularyPath,
         int threads,
         Action? prepareText = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool allowLocalEncoder = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
         _rawVocabulary = LoadVocabulary(rawVocabularyPath);
@@ -50,10 +53,8 @@ internal sealed class GigaAmV4Inference : IDisposable
 
         // По замерам на 110 записях (Ryzen 7 9800X3D):
         // - frontend (456 КБ) быстрее на 1 потоке без спиннинга;
-        // - encoder использует все физические ядра (threads) с коротким spin_duration_us=150 (не паркует
-        //   потоки на 80 барьерах Zapformer, но мгновенно усыпляет их через 150 мкс после фразы -> 0% idle CPU);
-        // На профиле с шестью потоками энкодера четыре потока декодера
-        // компенсируют стоимость повторного планирования. Графы идут последовательно.
+        // - encoder и decoder используют отдельные ограниченные пулы.
+        // Графы идут последовательно.
         var decoderThreads = GigaAmV4Models.GetDecoderThreads(threads);
 
         InferenceSession? frontend = null;
@@ -104,11 +105,11 @@ internal sealed class GigaAmV4Inference : IDisposable
 
             cancellationToken.ThrowIfCancellationRequested();
             // Для каждой длины входа энкодер иначе сохраняет отдельный план размещения тензоров.
-            encoder = CreateSession(encoderPath, threads, enableMemoryPattern: false);
-            CheckPort(encoder.InputMetadata, EncoderInputs[0], typeof(float), -1, MelBands, -1);
-            CheckPort(encoder.InputMetadata, EncoderInputs[1], typeof(long), -1);
-            CheckPort(encoder.OutputMetadata, EncoderOutputs[0], typeof(float), HeadCount, -1, -1, HeadWidth);
-            CheckPort(encoder.OutputMetadata, EncoderOutputs[1], typeof(long), -1);
+            var attention = false;
+            encoder = allowLocalEncoder ? GigaAmV4EncoderCache.TryLoad(threads, cancellationToken, out attention) : null;
+            UsesAttentionGraph = attention;
+            UsesLocalEncoder = encoder is not null;
+            encoder ??= CreateEncoder(encoderPath, threads);
 
             (frontend, decoder) = auxTask.GetAwaiter().GetResult();
             cancellationToken.ThrowIfCancellationRequested();
@@ -138,7 +139,26 @@ internal sealed class GigaAmV4Inference : IDisposable
         }
     }
 
-    private static InferenceSession CreateSession(string path, int intraOpThreads, bool enableMemoryPattern = true)
+    internal static InferenceSession CreateEncoder(string path, int threads, bool optimized = false, string? saveTo = null)
+    {
+        var encoder = CreateSession(path, threads, enableMemoryPattern: false, optimized, saveTo);
+        try
+        {
+            CheckPort(encoder.InputMetadata, EncoderInputs[0], typeof(float), -1, MelBands, -1);
+            CheckPort(encoder.InputMetadata, EncoderInputs[1], typeof(long), -1);
+            CheckPort(encoder.OutputMetadata, EncoderOutputs[0], typeof(float), HeadCount, -1, -1, HeadWidth);
+            CheckPort(encoder.OutputMetadata, EncoderOutputs[1], typeof(long), -1);
+            return encoder;
+        }
+        catch
+        {
+            encoder.Dispose();
+            throw;
+        }
+    }
+
+    private static InferenceSession CreateSession(string path, int intraOpThreads, bool enableMemoryPattern = true,
+        bool optimized = false, string? saveTo = null)
     {
         // Сессия копирует настройки при создании. Освобождаем их сразу,
         // в том числе при ошибке установки параметров или загрузки графа.
@@ -146,15 +166,23 @@ internal sealed class GigaAmV4Inference : IDisposable
         options.IntraOpNumThreads = Math.Max(1, intraOpThreads);
         options.InterOpNumThreads = 1;
         options.ExecutionMode = ExecutionMode.ORT_SEQUENTIAL;
-        options.GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL;
+        options.GraphOptimizationLevel = optimized
+            ? GraphOptimizationLevel.ORT_DISABLE_ALL : GraphOptimizationLevel.ORT_ENABLE_ALL;
+        if (saveTo is not null)
+        {
+            options.OptimizedModelFilePath = saveTo;
+            options.AddSessionConfigEntry("session.optimized_model_external_initializers_file_name", GigaAmV4EncoderCache.Weights);
+            options.AddSessionConfigEntry("session.optimized_model_external_initializers_min_size_in_bytes", "131072");
+            options.AddSessionConfigEntry("session.save_external_prepacked_constant_initializers", "1");
+        }
         options.EnableMemoryPattern = enableMemoryPattern;
         if (intraOpThreads > 1)
         {
             // Увеличиваем интервал между проверками готовности потока, сохраняя бюджет ожидания.
             options.AddSessionConfigEntry("session.intra_op.spin_backoff_max", "8");
             options.AddSessionConfigEntry("session.intra_op.allow_spinning", "1");
-            // 150 мкс держит барьеры Zapformer горячими без пробуждений ОС и усыпляет потоки сразу после фразы (0% idle CPU).
-            options.AddSessionConfigEntry("session.intra_op.spin_duration_us", "150");
+            // 60 мкс сокращают активное ожидание между операциями. При 15 мкс растёт задержка фразы.
+            options.AddSessionConfigEntry("session.intra_op.spin_duration_us", "60");
         }
         else
         {
@@ -189,17 +217,11 @@ internal sealed class GigaAmV4Inference : IDisposable
         compactOptions?.AddRunConfigEntry("memory.enable_memory_arena_shrinkage", "cpu:0");
         var acousticOptions = compactOptions ?? runOptions;
 
-        using var cancelRegistration = cancellationToken.CanBeCanceled
-            ? cancellationToken.Register(static state =>
-            {
-                var (primary, acoustic) = ((RunOptions, RunOptions?))state!;
-                try { primary.Terminate = true; } catch (ObjectDisposedException) { }
-                if (acoustic is not null)
-                {
-                    try { acoustic.Terminate = true; } catch (ObjectDisposedException) { }
-                }
-            }, (runOptions, compactOptions))
-            : default;
+        // У короткой записи один RunOptions для всех графов. На длинной
+        // регистрируем второй только для акустических сессий. Dispose каждой
+        // регистрации дожидается завершения callback до освобождения RunOptions.
+        using var cancelRegistration = RegisterCancellation(runOptions, cancellationToken);
+        using var compactRegistration = RegisterCancellation(compactOptions, cancellationToken);
 
         using var encoded = Encode(samples, acousticOptions, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
@@ -233,6 +255,12 @@ internal sealed class GigaAmV4Inference : IDisposable
         return (raw, formatted);
     }
 
+    private static CancellationTokenRegistration RegisterCancellation(RunOptions? options, CancellationToken token)
+    {
+        if (options is null || !token.CanBeCanceled) return default;
+        return token.UnsafeRegister(static state => ((RunOptions)state!).Terminate = true, options);
+    }
+
     private IDisposableReadOnlyCollection<OrtValue> Encode(
         ReadOnlyMemory<float> samples, RunOptions options, CancellationToken cancellationToken)
     {
@@ -263,9 +291,9 @@ internal sealed class GigaAmV4Inference : IDisposable
         }
     }
 
-    private const int OuterSilencePadSamples = 2_560; // 160 мс при 16 кГц
-    private const int OuterSilenceMinTrimSamples = 3_200; // Сохраняем проверенную границу в 200 мс.
-    private static readonly float OuterSilenceAmplitudeThreshold =
+    internal const int OuterSilencePadSamples = 2_560; // 160 мс при 16 кГц
+    internal const int OuterSilenceMinTrimSamples = 3_200; // Сохраняем проверенную границу в 200 мс.
+    internal static readonly float OuterSilenceAmplitudeThreshold =
         (float)Math.Pow(10, Core.QuietSpeechNormalizer.NoisePeakDb / 20); // −70 dBFS
 
     internal static ReadOnlyMemory<float> TrimExcessOuterSilence(ReadOnlyMemory<float> samples)

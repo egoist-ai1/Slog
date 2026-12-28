@@ -3,6 +3,9 @@ using System.Runtime.InteropServices;
 
 namespace Egoist.Voice.Services;
 
+internal sealed class PartialPasteException(int error) : Win32Exception(error,
+    "Windows приняла только часть сочетания клавиш. Проверьте поле перед повторной вставкой.");
+
 public sealed class TextInsertionService : ITextInsertionService
 {
     private const uint InputKeyboard = 1;
@@ -114,7 +117,8 @@ public sealed class TextInsertionService : ITextInsertionService
         Span<ushort> current = stackalloc ushort[8];
         if (cancellationToken.IsCancellationRequested || NativeMethods.GetForegroundWindow() != originalWindow ||
             ReadLiveModifiers(allowedModifiers, current, out _) != heldCount ||
-            !current[..heldCount].SequenceEqual(held[..heldCount]) || !tryBeginWrite()) return false;
+            !current[..heldCount].SequenceEqual(held[..heldCount]) || !tryBeginWrite() ||
+            cancellationToken.IsCancellationRequested || NativeMethods.GetForegroundWindow() != originalWindow) return false;
 
         // Windows обрабатывает пакет последовательно. Удерживаемая клавиша диктовки остаётся зажатой.
         return SendInput((uint)inputs.Length, inputs, NativeInputSize) == inputs.Length;
@@ -165,6 +169,7 @@ public sealed class TextInsertionService : ITextInsertionService
         {
             var error = Marshal.GetLastWin32Error();
             AppLog.Write($"SendInput incomplete: sent={sent}, expected={inputs.Length}, error={error}");
+            if (sent > 0) throw new PartialPasteException(error);
             throw new Win32Exception(error, DescribeInjectionFailure(targetWindow));
         }
         AppLog.Write($"SendInput succeeded: events={sent}, method={method}");

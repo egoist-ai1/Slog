@@ -138,12 +138,19 @@ public sealed class MicrophoneControlTests
     }
 
     [Fact]
-    public void EveryTrayClickOpensTheSingleControlCenterWithoutLegacyPopup()
+    public void Tiny_tray_keeps_the_control_center_and_only_attaches_a_short_translation_menu()
     {
         var source = File.ReadAllText(Path.Combine(RepositoryRoot(), "Services", "TrayService.cs"));
 
-        Assert.Contains("ContextMenuStrip = null", source, StringComparison.Ordinal);
-        Assert.Contains("Forms.MouseButtons.Left or Forms.MouseButtons.Right", source, StringComparison.Ordinal);
+        Assert.Contains("ContextMenuStrip = _translationMenu", source, StringComparison.Ordinal);
+        Assert.Contains("if (VoiceRuntimeProfile.ModelName == \"TinyASR\")", source, StringComparison.Ordinal);
+        Assert.Contains("args.Button == Forms.MouseButtons.Left", source, StringComparison.Ordinal);
+        Assert.Contains("args.Button == Forms.MouseButtons.Right && _translationMenu is null", source, StringComparison.Ordinal);
+        Assert.Contains("_translationMenu.Opening += (_, _) => RefreshEnglishTranslation()", source, StringComparison.Ordinal);
+        Assert.Contains("_translationItem.Enabled = _window.CanChangeEnglishTranslation", source, StringComparison.Ordinal);
+        Assert.Contains("if (_disposed || !_window.CanChangeEnglishTranslation) return", source, StringComparison.Ordinal);
+        Assert.Contains("_settingsWindow?.RefreshEnglishTranslation()", source, StringComparison.Ordinal);
+        Assert.Contains("_window.EnglishTranslationChanged -= OnEnglishTranslationChanged", source, StringComparison.Ordinal);
         Assert.Contains("ShowSettingsWindow", source, StringComparison.Ordinal);
         Assert.DoesNotContain("ContextMenuStrip = menu", source, StringComparison.Ordinal);
     }

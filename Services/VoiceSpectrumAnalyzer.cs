@@ -10,9 +10,15 @@ internal sealed class VoiceSpectrumAnalyzer
     private const int Size = 1024;
     private readonly object _gate = new();
     private readonly float[] _samples = new float[Size];
-    private readonly Complex[] _fft = new Complex[Size];
+    private readonly Complex[] _fft = new Complex[Size / 2];
     private static readonly float[] Window = Enumerable.Range(0, Size)
         .Select(index => (float)FastFourierTransform.HannWindow(index, Size)).ToArray();
+    private static readonly Complex[] Rotations = Enumerable.Range(0, Size / 2)
+        .Select(bin => new Complex
+        {
+            X = (float)Math.Cos(2 * Math.PI * bin / Size),
+            Y = (float)Math.Sin(2 * Math.PI * bin / Size)
+        }).ToArray();
     private static readonly int[] Edges = [70, 180, 350, 650, 1100, 1800, 2800, 4200, 8000];
     private readonly int[] _binToBand = new int[Size / 2];
     private int _position;
@@ -66,15 +72,35 @@ internal sealed class VoiceSpectrumAnalyzer
                     _position = (_position + 1) % Size;
                 }
             }
-            for (var index = 0; index < Size; index++)
-                _fft[index] = new Complex { X = _samples[(_position + index) % Size] * Window[index] };
-            FastFourierTransform.FFT(true, 10, _fft);
+            // Pack even and odd samples into the real and imaginary parts of one half-size FFT.
+            for (var index = 0; index < _fft.Length; index++)
+            {
+                var even = 2 * index;
+                _fft[index] = new Complex
+                {
+                    X = _samples[(_position + even) % Size] * Window[even],
+                    Y = _samples[(_position + even + 1) % Size] * Window[even + 1]
+                };
+            }
+            FastFourierTransform.FFT(true, 9, _fft);
             Span<double> energy = stackalloc double[8];
             for (var bin = 1; bin < Size / 2; bin++)
             {
                 var band = _binToBand[bin];
-                if (band >= 0)
-                    energy[band] += _fft[bin].X * _fft[bin].X + _fft[bin].Y * _fft[bin].Y;
+                if (band < 0) continue;
+
+                // Separate the even and odd spectra using the conjugate of the mirrored bin.
+                // Both the separation and NAudio's forward FFT normalization contribute a factor of 1/2.
+                var value = _fft[bin];
+                var mirror = _fft[_fft.Length - bin];
+                var rotation = Rotations[bin];
+                var evenReal = value.X + mirror.X;
+                var evenImaginary = value.Y - mirror.Y;
+                var oddReal = value.Y + mirror.Y;
+                var oddImaginary = mirror.X - value.X;
+                var real = (evenReal + rotation.X * oddReal + rotation.Y * oddImaginary) * 0.25f;
+                var imaginary = (evenImaginary + rotation.X * oddImaginary - rotation.Y * oddReal) * 0.25f;
+                energy[band] += real * real + imaginary * imaginary;
             }
             Span<float> levels = stackalloc float[8];
             for (var band = 0; band < 8; band++)

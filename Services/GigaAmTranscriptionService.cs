@@ -269,7 +269,7 @@ public sealed class GigaAmTranscriptionService : ITranscriptionEngine, ISampleTr
             var text = stream.Result.Text;
             if (!string.IsNullOrWhiteSpace(text))
             {
-                decoded.Add(new DecodedAudioChunk(text.Trim(), chunks[index].ParagraphBreakBefore));
+                decoded.Add(chunks[index].WithText(text.Trim()));
             }
         }
 
@@ -354,7 +354,7 @@ public sealed class GigaAmTranscriptionService : ITranscriptionEngine, ISampleTr
                 var text = streams[index].Result.Text;
                 if (!string.IsNullOrWhiteSpace(text))
                 {
-                    decoded.Add(new DecodedAudioChunk(text.Trim(), chunks[offset + index].ParagraphBreakBefore));
+                    decoded.Add(chunks[offset + index].WithText(text.Trim()));
                 }
             }
         }
@@ -526,6 +526,7 @@ internal static class AudioSampleReader
         {
             var filled = 0;
             var paragraphBefore = false;
+            var silentOverlap = false;
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -551,14 +552,14 @@ internal static class AudioSampleReader
                 var audio = buffer.AsMemory(0, filled);
                 if (filled < capacity)
                 {
-                    yield return new GigaAmAudioChunk(audio, paragraphBefore);
+                    yield return new GigaAmAudioChunk(audio, paragraphBefore, silentOverlap);
                     yield break;
                 }
 
                 // One sample of lookahead distinguishes the final window from a boundary.
                 var split = GigaAmAudioChunker.Split(audio, sampleRate, maxSeconds);
                 var first = split[0];
-                yield return first with { ParagraphBreakBefore = paragraphBefore };
+                yield return first with { ParagraphBreakBefore = paragraphBefore, SilentOverlap = silentOverlap };
                 var nextStart = first.Samples.Length - sampleRate * GigaAmAudioChunker.OverlapMilliseconds / 1000;
                 var remaining = filled - nextStart;
                 var next = pool is null ? new float[capacity] : buffer;
@@ -566,6 +567,7 @@ internal static class AudioSampleReader
                 buffer = next;
                 filled = remaining;
                 paragraphBefore = split[1].ParagraphBreakBefore;
+                silentOverlap = split[1].SilentOverlap;
             }
         }
         finally
@@ -613,8 +615,11 @@ internal static class AudioSampleReader
     }
 }
 
-internal sealed record GigaAmAudioChunk(ReadOnlyMemory<float> Samples, bool ParagraphBreakBefore);
-internal sealed record DecodedAudioChunk(string Text, bool ParagraphBreakBefore);
+internal sealed record GigaAmAudioChunk(ReadOnlyMemory<float> Samples, bool ParagraphBreakBefore, bool SilentOverlap = false)
+{
+    internal DecodedAudioChunk WithText(string text) => new(text, ParagraphBreakBefore, SilentOverlap);
+}
+internal sealed record DecodedAudioChunk(string Text, bool ParagraphBreakBefore, bool SilentOverlap = false);
 
 internal static class GigaAmAudioChunker
 {
@@ -639,7 +644,8 @@ internal static class GigaAmAudioChunker
     internal static IReadOnlyList<GigaAmAudioChunk> Split(
         ReadOnlyMemory<float> samples,
         int sampleRate,
-        int maxSeconds = DefaultMaxSeconds)
+        int maxSeconds = DefaultMaxSeconds,
+        bool requirePause = false)
     {
         var maxSamples = maxSeconds * sampleRate;
         if (samples.Length <= maxSamples)
@@ -653,23 +659,31 @@ internal static class GigaAmAudioChunker
         var result = new List<GigaAmAudioChunk>();
         var start = 0;
         var paragraphBefore = false;
+        var silentOverlap = false;
         while (start < samples.Length)
         {
             var hardEnd = Math.Min(samples.Length, start + maxSamples);
             var silence = hardEnd == samples.Length
                 ? null
                 : FindSilenceBoundary(samples.Span, start, hardEnd, sampleRate, window, silenceRms);
+            // Если паузы нет, TinyASR сам выберет границу слова. Не режем
+            // непрерывную речь по жёсткому пределу или локальному минимуму шума.
+            if (requirePause && hardEnd < samples.Length && silence is not { DurationMilliseconds: >= MinimumSilenceMilliseconds })
+                return [new GigaAmAudioChunk(samples, false)];
             var end = silence?.Boundary ?? hardEnd;
             if (end <= start)
             {
                 end = hardEnd;
             }
-            result.Add(new GigaAmAudioChunk(samples.Slice(start, end - start), paragraphBefore));
+            result.Add(new GigaAmAudioChunk(samples.Slice(start, end - start), paragraphBefore, silentOverlap));
             if (end == samples.Length)
             {
                 break;
             }
             paragraphBefore = silence?.DurationMilliseconds >= ParagraphSilenceMilliseconds;
+            // Разрез посередине паузы. Если вся общая часть уже приходится
+            // на тишину, одинаковое слово после неё произнесено второй раз.
+            silentOverlap = silence?.DurationMilliseconds >= 2 * OverlapMilliseconds;
 
             // Overlap applies to every boundary, not only to the hard-cut fallback: a
             // detected pause still sits inside a breath, and the engine loses the word
@@ -820,9 +834,8 @@ internal static class TranscriptChunkJoiner
         {
             var words = chunk.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (words.Length == 0) continue;
-            // Граница абзаца проходит посередине паузы от 1050 мс. Перекрытие
-            // в 240 мс лежит в тишине, поэтому повтор после паузы произнесён заново.
-            var overlap = chunk.ParagraphBreakBefore ? 0 : FindBoundaryOverlap(result, previousChunkWordCount, words);
+            var overlap = chunk.ParagraphBreakBefore || chunk.SilentOverlap
+                ? 0 : FindBoundaryOverlap(result, previousChunkWordCount, words);
             if (chunk.ParagraphBreakBefore && result.Count > 0)
             {
                 result[^1] += Environment.NewLine + Environment.NewLine;

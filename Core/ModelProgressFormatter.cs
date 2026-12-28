@@ -11,12 +11,17 @@ public static class ModelProgressFormatter
         if (allModelsReady)
         {
             return new RecognitionModelPresentation(
-                "GigaAM v4 · готов к работе",
+                VoiceRuntimeProfile.ModelName + " · готов к работе",
                 IsFailure: false,
                 ShowProgress: false,
                 CanRetry: false);
         }
 
+        if (progress is { ModelName: "TinyASR", Stage: ModelTransferStage.Failed })
+            return new("Не удалось запустить TinyASR. Восстановите комплект и повторите запуск.",
+                IsFailure: true, ShowProgress: false, CanRetry: true);
+        if (progress is { ModelName: "TinyASR", Stage: ModelTransferStage.Loading })
+            return new("Запускаю TinyASR…", IsFailure: false, ShowProgress: false, CanRetry: false);
         if (progress?.Stage == ModelTransferStage.Failed)
         {
             return new RecognitionModelPresentation(
@@ -28,7 +33,7 @@ public static class ModelProgressFormatter
 
         return new RecognitionModelPresentation(
             progress is null || progress.Stage == ModelTransferStage.Waiting
-                ? "GigaAM v4 · ожидает подготовки"
+                ? VoiceRuntimeProfile.ModelName + " · ожидает подготовки"
                 : Detail(progress),
             IsFailure: false,
             ShowProgress: true,

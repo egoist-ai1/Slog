@@ -1,9 +1,32 @@
 using Egoist.Voice.Controls;
+using Egoist.Voice.Services;
 
 namespace Egoist.Voice.Tests;
 
 public sealed class CapsuleWaveformProfileTests
 {
+    [Fact]
+    public void Paired_spectrum_update_matches_independent_bars_even_after_asymmetric_input()
+    {
+        var rng = new Random(1024);
+        var levels = Enumerable.Range(0, CapsuleWaveformProfile.BarCount).Select(_ => rng.NextDouble()).ToArray();
+        var expected = levels.ToArray();
+        for (var frame = 0; frame < 2000; frame++)
+        {
+            var level = frame % 10 == 0 ? 0 : rng.NextDouble();
+            var dt = rng.NextDouble() * 0.080;
+            var spectrum = new VoiceSpectrum(rng.NextSingle(), rng.NextSingle(), rng.NextSingle(), rng.NextSingle(),
+                rng.NextSingle(), rng.NextSingle(), rng.NextSingle(), rng.NextSingle());
+            for (var i = 0; i < expected.Length; i++)
+            {
+                var target = CapsuleWaveformProfile.TargetScale(i, expected.Length, level, 0, false, spectrum: spectrum);
+                expected[i] = CapsuleWaveformProfile.SmoothLevel(expected[i], target, dt);
+            }
+            CapsuleWaveformProfile.AdvanceMeasured(levels, level, dt, spectrum);
+            Assert.True(expected.AsSpan().SequenceEqual(levels));
+        }
+    }
+
     [Fact]
     public void WaveformOccupiesMostOfListeningContentSlotWithoutClipping()
     {

@@ -7,6 +7,12 @@ namespace Egoist.Voice.Core;
 public static class VoiceRuntimeProfile
 {
     public const string PortableMarker = "egoist-voice.portable";
+    // Флаги старой установки не переписываем. Личный пакет уже подготовлен
+    // со словарём, явное отключение подсказок в профиле имеет приоритет.
+    public static bool PersonalTiny { get; } = typeof(VoiceRuntimeProfile).Assembly
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+        .OfType<System.Reflection.AssemblyMetadataAttribute>()
+        .Any(a => a.Key == "TinyAsrModelSha256" && a.Value is { Length: 64 });
 #if COMPACT_PORTABLE
     public static bool IsPortable => true;
 #else
@@ -22,8 +28,23 @@ public static class VoiceRuntimeProfile
         : IsPortable
         ? Path.Combine(AppContext.BaseDirectory, "Models")
         : Path.Combine(DataRoot, "Models");
+#if TINY_ASR
+    public static bool ManagesWindowsStartup => string.Equals(Environment.ProcessPath,
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs", "Egoist Voice Compact", "Egoist.Voice.exe"), StringComparison.OrdinalIgnoreCase);
+    public static string ModelName => "TinyASR";
+    public static IReadOnlyList<ModelDescriptor> Models => TinyAsrModels.Create();
+    public static string ModelLabel => "TinyASR · русский";
+    public static string Label => ModelLabel + " · офлайн";
+    public static ITranscriptionService CreateTranscription(IModelManager manager) =>
+        new RussianSpeechQualityService(new TinyAsrEngine(manager));
+#else
+    public static bool ManagesWindowsStartup => true;
+    public static string ModelName => "GigaAM v4";
+    public static string ModelLabel => "GigaAM v4 · русский и английский";
     public static IReadOnlyList<ModelDescriptor> Models => GigaAmV4Models.Create();
     public static string Label => IsPortable ? "Русский и английский · GigaAM v4 · офлайн" : "Полная версия · GigaAM v4";
     public static ITranscriptionService CreateTranscription(IModelManager manager) =>
         new RussianSpeechQualityService(new GigaAmV4TranscriptionService(manager));
+#endif
 }

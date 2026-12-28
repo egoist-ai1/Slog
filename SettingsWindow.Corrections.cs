@@ -91,6 +91,7 @@ public partial class SettingsWindow
         }
         Dispatcher.InvokeAsync(() =>
         {
+            if (!_active || !RecognitionTab.IsSelected) return;
             CorrectionsCard.BringIntoView();
             CorrectionTo.Focus();
             CorrectionTo.SelectAll();

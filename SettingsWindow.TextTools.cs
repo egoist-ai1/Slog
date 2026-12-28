@@ -26,7 +26,9 @@ public partial class SettingsWindow
                 : "Для встроенного запуска нужна отдельно установленная Qwen3-4B GGUF. Можно использовать сервер ниже.";
             FormattingModeCombo.SelectedIndex = settings.PreserveSpokenWords ? 0 : settings.FormatWithQwen && !VoiceRuntimeProfile.IsPortable ? 2 : 1;
             TextEndpointBox.Text = settings.TextModelEndpoint;
-            if (!string.IsNullOrWhiteSpace(settings.TextModelId))
+            if (string.IsNullOrWhiteSpace(settings.TextModelId))
+                TextModelCombo.ItemsSource = null;
+            else
             {
                 TextModelCombo.ItemsSource = new[] { settings.TextModelId };
                 TextModelCombo.SelectedIndex = 0;
@@ -224,7 +226,9 @@ public partial class SettingsWindow
                 HistoryStateMessage.Text = $"Скопировано в буфер ({result.Elapsed.TotalSeconds:0.0} с, {text.Length:N0} симв.)";
                 button.Content = "Скопировано!";
             }
-            await Task.Delay(1400);
+            // Hiding the window may shorten the confirmation, but cannot undo a copy.
+            try { await Task.Delay(1400, operation.Token); }
+            catch (OperationCanceledException) when (operation.IsCancellationRequested) { }
         }
         catch (OperationCanceledException)
         {
@@ -257,7 +261,8 @@ public partial class SettingsWindow
         {
             var progress = new Progress<ModelProgress>(p =>
             {
-                if (!operation.IsCancellationRequested) TextWorkStatus.Text = p.Label;
+                if (ReferenceEquals(_textOperation, operation) && !operation.IsCancellationRequested)
+                    TextWorkStatus.Text = p.Label;
             });
             var result = await transcribe(progress, operation.Token);
             operation.Token.ThrowIfCancellationRequested();
@@ -297,8 +302,11 @@ public partial class SettingsWindow
                 _textEditorSource = EditorTextBox.Text;
                 EditorResultBox.Text = result.Text;
                 TextResultCard.Visibility = Visibility.Visible;
-                EditorResultBox.Focus();
-                EditorResultBox.BringIntoView();
+                if (_active && TextTab.IsSelected)
+                {
+                    EditorResultBox.Focus();
+                    EditorResultBox.BringIntoView();
+                }
             }
         }
         catch (OperationCanceledException) { TextWorkStatus.Text = "Редактирование отменено."; }
@@ -334,10 +342,10 @@ public partial class SettingsWindow
         catch (Exception) { TextWorkStatus.Text = "Буфер обмена занят. Повторите копирование."; }
     }
 
-    public void ShowTextAndActivate() { ShowAndActivate(); SettingsTabs.SelectedItem = TextTab; }
+    public void ShowTextAndActivate() => ShowPageAndActivate(TextTab);
     public void ScrollTextResultForPreview() { UpdateLayout(); }
     private void OpenModelsTab_OnClick(object sender, RoutedEventArgs e) => ShowModelsAndActivate();
-    public void ShowModelsAndActivate() { ShowAndActivate(); SettingsTabs.SelectedItem = ModelsTab; }
+    public void ShowModelsAndActivate() => ShowPageAndActivate(ModelsTab);
     public void ShowTextPreview(bool filled)
     {
         ShowTextAndActivate();

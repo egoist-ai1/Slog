@@ -5,6 +5,23 @@ namespace Egoist.Voice.Tests;
 public sealed class DualHeadRussianSpeechTests
 {
     [Theory]
+    [InlineData(0, "нет")]
+    [InlineData(320, "нет")]
+    [InlineData(480, "нет нет")]
+    [InlineData(680, "нет нет")]
+    [InlineData(1100, "нет\r\n\r\nнет")]
+    public async Task Last_repeated_word_survives_when_the_overlap_contains_only_a_pause(int pauseMs, string expected)
+    {
+        var engine = new FakeDualHeadEngine { Raw = "нет", Formatted = "Нет." };
+        using var service = new RussianSpeechQualityService(engine) { FormatSpeechPunctuation = false };
+        var samples = Enumerable.Repeat(0.12f, 21 * 16_000).ToArray();
+        Array.Clear(samples, 18 * 16_000, pauseMs * 16);
+        var result = await service.TranscribeSamplesAsync(samples, 16_000, CancellationToken.None);
+        Assert.Equal(2, engine.DecodeCalls);
+        Assert.Equal(expected, result.Text);
+    }
+
+    [Theory]
     [InlineData(true, "Проверь Docker.", AudioFormattingStatus.Completed)]
     [InlineData(false, "проверь docker", AudioFormattingStatus.NotRequested)]
     public async Task Shared_engine_decodes_once_and_respects_audio_formatting(

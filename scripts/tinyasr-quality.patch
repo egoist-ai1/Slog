@@ -1,0 +1,146 @@
+--- a/src/context.rs
++++ b/src/context.rs
+@@ -199,6 +199,11 @@
+             Some(n) => (next, n.pending + n.output - prev_pending),
+             None => (0, -prev_pending),
+         }
++    }
++
++    // Keep the identity of a complete hint when punctuation resets the automaton.
++    pub(crate) fn complete(&self, state: u16) -> bool {
++        self.nodes.get(state as usize).is_some_and(|n| n.output > 0.0)
+     }
+ 
+     /// Score delta only (used in inner beam loop before creating a surviving hypothesis).
+--- a/src/model.rs
++++ b/src/model.rs
+@@ -6,6 +6,9 @@
+ //! - streaming (`Stream`): 32-frame chunks at 50 Hz (64 feature frames, 640 ms) with 128 frames of left context,
+ //!   carrying the attention keys/values, the nonlinear-attention input and the convolution tails between chunks,
+ //!   as icefall's `streaming_forward` and the sherpa-onnx export do.
++
++#[path = "ru_words.rs"]
++mod ru_words;
+ 
+ use alloc::borrow::Cow;
+ use alloc::collections::{BTreeMap, BTreeSet};
+@@ -1310,6 +1313,8 @@
+     logp: f32,
+     toks: Vec<Token>,
+     pending: bool, // TDT beam: the last token is not yet in `dec` (advanced only if the hypothesis survives pruning)
++    spelling: f32, // accumulated prior, identical for paths with the same token sequence
++    hinted: bool,  // the word in progress completed a context hint
+     ctx: u16,      // Aho-Corasick context biasing state (0 when unused)
+ }
+ 
+@@ -2221,6 +2226,7 @@
+         let ep = self.joiner.enc.apply(enc, t);
+         let mut ihc = IhCache::default();
+         let (out, ids) = &self.joiner.out[lang];
++        let russian = self.langs[lang].code == "ru";
+         let lsm_into = |v: &[f32], dst: &mut Vec<f32>| {
+             let m = v.iter().cloned().fold(f32::MIN, f32::max);
+             let lse = crate::kernels::log_sum_exp(v, m);
+@@ -2265,6 +2271,11 @@
+                     cur.swap(j, best);
+                 }
+                 cur.truncate(keep);
++                // Slog: avoid running the decoder on hypotheses far behind the best one.
++                if russian {
++                    let floor = cur[0].logp - 4.0;
++                    cur.retain(|h| h.logp >= floor);
++                }
+                 {  // decoder step for the survivors only, as one batch
+                     pend.clear();
+                     pend.extend(cur.iter().filter(|h| h.pending).map(|h| h.toks.last().unwrap().id));
+@@ -2315,12 +2326,24 @@
+                         }
+                     }
+                     for &(score, k, d) in &cand {
++                        // Pairs are sorted. Stop before copying decoder state for remote alternatives.
++                        if russian && score < cand[0].0 - 5.0 { break; }
+                         let id = ids[k];
+                         let mut nh = hy.clone();
+                         nh.logp = score;
+                         if id != 0 {
++                            if russian && self.pieces[id as usize].contains(',') {
++                                nh.logp -= 0.15;
++                            }
++                            if russian && self.pieces[id as usize].starts_with('▁') {
++                                let cost = ru_words::adjustment(&hy.toks, &self.pieces, hy.hinted);
++                                nh.logp += cost;
++                                nh.spelling += cost;
++                                nh.hinted = false;
++                            }
+                             if let Some(cg) = ctx {
+                                 nh.ctx = cg.step(nh.ctx, id).0;
++                                nh.hinted = ru_words::hint_after(nh.hinted, cg.complete(nh.ctx), &self.pieces[id as usize]);
+                             }
+                             nh.toks.push(Token { id, frame: i as u32, logp: lt[k] });
+                             nh.pending = true;
+@@ -2350,11 +2373,22 @@
+                 h.logp += cg.finalize(h.ctx);
+             }
+         }
++        if russian {
++            for h in &mut done {
++                let cost = ru_words::adjustment(&h.toks, &self.pieces, h.hinted);
++                h.logp += cost;
++                h.spelling += cost;
++            }
++            return ru_words::winner(&done, |h| h.logp, |h| h.spelling, |h| {
++                h.toks.iter().any(|t| t.id != crate::text::EOU_TOKEN
++                    && self.pieces[t.id as usize].chars().any(char::is_alphanumeric))
++            }).map(|h| h.toks.clone()).unwrap_or_default();
++        }
+         Model::best(&done)
+     }
+ 
+     fn start_beam(&self, lang: usize) -> Vec<Hyp> {
+-        vec![Hyp { dec: Decoding::new(self, lang), logp: 0.0, toks: Vec::new(), pending: false, ctx: 0 }]
++        vec![Hyp { dec: Decoding::new(self, lang), logp: 0.0, toks: Vec::new(), pending: false, spelling: 0.0, hinted: false, ctx: 0 }]
+     }
+ 
+     fn best(hyps: &[Hyp]) -> Vec<Token> {
+--- a/src/session.rs
++++ b/src/session.rs
+@@ -64,6 +64,7 @@
+     heard: usize, // frames of speech the last re-decode that wrote words had
+     full_at: i64,
+     full_dirty: bool,
++    retried_empty: bool,
+     quiet: i64,
+     vbuf: Vec<f32>,
+     vst: VadState,
+@@ -116,6 +117,7 @@
+             heard: 0,
+             full_at: 0,
+             full_dirty: false,
++            retried_empty: false,
+             quiet: 0,
+             vbuf: Vec::new(),
+             vst: VadState::new(),
+@@ -651,7 +653,12 @@
+         // Slog: give the first word a head start after silence. Then let
+         // the incremental stream update the draft until the next sentence.
+         let due = if self.light_preview() {
+-            self.full_at == 0 && self.pos - self.open0 >= 12 * FR
++            // If the first 480 ms contained no complete word, allow just one
++            // more short attempt. No periodic re-encoding as speech continues.
++            (self.full_at == 0 && self.pos - self.open0 >= 12 * FR)
++                || (self.full_at > 0 && !self.retried_empty && self.open.is_empty()
++                    && self.stoks.is_empty() && self.spoke && self.pos - self.full_at >= 10 * FR
++                    && self.pos <= 3 * SR)
+         } else {
+             self.quiet >= PAUSE || self.pos - self.full_at >= refresh
+         };
+@@ -660,6 +667,9 @@
+             && (self.pos - self.full_at) as f64 >= self.gap
+             && due
+         {
++            if self.light_preview() && self.full_at > 0 {
++                self.retried_empty = true;
++            }
+             self.redecode(false);
+         }
+         self.display();

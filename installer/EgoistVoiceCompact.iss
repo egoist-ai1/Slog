@@ -85,10 +85,12 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Type: files; Name: "{autoprograms}\Egoist Voice Compact.lnk"
 Type: files; Name: "{userdesktop}\Egoist Voice Compact.lnk"
 Type: files; Name: "{userdesktop}\{#AppTitle}.lnk"; Check: not ShouldCreateDesktopIcon
+#ifndef TinySpeechSha256
 ; Слог 3.2 вернулся на GigaAM: остатки Whisper (модель и нативные рантаймы) больше не нужны.
 Type: filesandordirs; Name: "{app}\Models\Speech\whisper-large-v3-turbo-q5_0-v1"
 Type: filesandordirs; Name: "{app}\runtimes"
 Type: files; Name: "{app}\Egoist.Voice.dll.prev311"
+#endif
 
 [Run]
 ; shellexec: запуск через оболочку Windows. CreateProcess падает с кодом 740, если на exe стоит
@@ -374,6 +376,14 @@ begin
 
   AutoStartOn := GetPreviousData('AutoStart', '1') = '1';
   DesktopOn := GetPreviousData('DesktopIcon', '0') = '1';
+#ifdef TinySpeechSha256
+  // После установки пользователь мог поменять автозапуск и убрать ярлык.
+  if IsUpdate then
+  begin
+    AutoStartOn := RegValueExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'EgoistVoice');
+    DesktopOn := FileExists(ExpandConstant('{userdesktop}\{#AppTitle}.lnk'));
+  end;
+#endif
   NewToggle(206, 'Запускать вместе с Windows', @ToggleAutoStart, AutoStartBox, AutoStartLabel);
   NewToggle(236, 'Ярлык на рабочем столе', @ToggleDesktop, DesktopBox, DesktopLabel);
   PaintBox(AutoStartBox, AutoStartOn);
@@ -463,8 +473,21 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+#ifdef TinySpeechSha256
+var
+  SpeechFile: String;
+#endif
 begin
   Result := '';
+#ifdef TinySpeechSha256
+  SpeechFile := ExpandConstant('{app}\Models\Speech\tinyasr-en-ru-uk\en-ru-uk.tzf');
+  if FileExists(SpeechFile) then
+    if CompareText(GetSHA256OfFile(SpeechFile), '{#TinySpeechSha256}') <> 0 then
+    begin
+      Result := 'В папке Слога другая модель речи. Перенесите файл en-ru-uk.tzf в отдельную папку перед обновлением.';
+      Exit;
+    end;
+#endif
   if not StopRunningApp(ExpandConstant('{app}\{#AppExe}')) then
     Result := 'Не удалось закрыть Слог. Закройте его в области уведомлений и запустите установку снова.';
 end;
@@ -555,7 +578,10 @@ begin
   else if CurPageID = wpFinished then
   begin
     StateLabel.Caption := 'Готово';
-    DetailLabel.Caption := 'Слог в трее. Удерживайте Mouse 5 и говорите.';
+    if ShouldLaunch then
+      DetailLabel.Caption := 'Для диктовки удерживайте выбранную кнопку мыши или сочетание клавиш.'
+    else
+      DetailLabel.Caption := 'Запустите Слог из меню «Пуск».';
     PrimaryButton.Caption := 'Закрыть';
   end;
 end;

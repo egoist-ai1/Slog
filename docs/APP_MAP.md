@@ -1,5 +1,9 @@
 # Egoist Voice — application map
 
+## Слог 3.11.0
+
+Связь клика и поля определяют MainWindow.ClickedField и FieldFocusWatch. Вставку и проверку префикса ведут InlineDictation, LiveEditSession и StreamingText. Историю целей одной записи хранит DictationTrail. Кратковременное восстановление находится в MainWindow.Unsent. За английский отвечают LiveTranslation, OfflineTranslationDrafts и OfflineTranslation.
+
 ## Изменения в 3.8.4
 
 За связь клика с началом диктовки отвечают `MousePushToTalkService`, `FieldFocusWatch`, `PressTarget` и `MainWindow.TextDelivery.cs`. Проверку длины перед вставкой покрывает `DictationDeliveryServiceTests`, отложенную инициализацию словаря — `UserDictionaryLazyMatchingTests`.

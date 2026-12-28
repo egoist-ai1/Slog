@@ -333,6 +333,9 @@ internal static class ContextualTerms
             ("PowerShell", ["пауэршелл", "пауэр шелл", "пауэршел"]),
             ("Telegram", ["телеграм"]),
             ("OpenAI", ["опен эй ай", "опенэйай"]),
+            ("TinyASR", ["тайни аср", "тайни эй эс ар", "тайни эй эс эр", "тайни а эс эр", "тайни ас эр", "tiny asr", "тайни asr"]),
+            ("GigaAM", ["гига ам", "гига эй эм", "гига а эм", "гигаам", "giga am"]),
+            ("Voicebox", ["войсбокс", "войс бокс"]),
             ("Discord", ["дискорд"])
         ];
         foreach (var (name, roots) in names)

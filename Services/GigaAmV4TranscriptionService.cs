@@ -13,6 +13,8 @@ internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, i
     private volatile bool _disposed;
 
     public string EngineName => GigaAmV4Models.EngineName;
+    internal bool UsesLocalEncoder => Volatile.Read(ref _inference)?.UsesLocalEncoder == true;
+    internal bool UsesAttentionGraph => Volatile.Read(ref _inference)?.UsesAttentionGraph == true;
 
     public async Task WarmUpAsync(IProgress<ModelProgress>? progress, CancellationToken cancellationToken)
     {
@@ -46,17 +48,29 @@ internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, i
     {
         cancellationToken.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var inference = new GigaAmV4Inference(paths[GigaAmV4Models.Frontend], paths[GigaAmV4Models.Encoder],
+        GigaAmV4Inference Create(bool allowLocalEncoder) => new(paths[GigaAmV4Models.Frontend], paths[GigaAmV4Models.Encoder],
             paths[GigaAmV4Models.Decoder], paths[GigaAmV4Models.RawVocabulary], paths[GigaAmV4Models.FormattedVocabulary],
-            _threads, RussianSpeechQualityService.PrepareTextProcessing, cancellationToken);
+            _threads, RussianSpeechQualityService.PrepareTextProcessing, cancellationToken, allowLocalEncoder);
+        // Негромкий синтетический сигнал прогревает все три графа без микрофона.
+        var probe = new float[1600];
+        for (var index = 0; index < probe.Length; index++) probe[index] = 0.03f * MathF.Sin(index * 0.16f);
+        var inference = Create(true);
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            // Негромкий синтетический сигнал прогревает все три графа без доступа к микрофону.
-            var probe = new float[1600];
-            for (var index = 0; index < probe.Length; index++) probe[index] = 0.03f * MathF.Sin(index * 0.16f);
-            _ = inference.Decode(probe, includeFormatting: true, cancellationToken);
+            try
+            {
+                _ = inference.Decode(probe, includeFormatting: true, cancellationToken);
+            }
+            catch (Exception error) when (inference.UsesLocalEncoder &&
+                error is not (OutOfMemoryException or OperationCanceledException))
+            {
+                inference.Dispose();
+                inference = null;
+                cancellationToken.ThrowIfCancellationRequested();
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                inference = Create(false);
+                _ = inference.Decode(probe, includeFormatting: true, cancellationToken);
+            }
             lock (_inferenceLock)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -66,9 +80,11 @@ internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, i
         }
         catch
         {
-            inference.Dispose();
+            inference?.Dispose();
             throw;
         }
+        if (inference.UsesLocalEncoder) AppLog.Write("Local prepacked encoder loaded.");
+        if (inference.UsesAttentionGraph) AppLog.Write("Specialized attention graph loaded.");
         AppLog.Write($"Russian ASR ready: engine={EngineName}");
         AppLog.Write($"Russian formatter ready: engine={EngineName}");
     }
@@ -135,7 +151,7 @@ internal sealed class GigaAmV4TranscriptionService(IModelManager modelManager, i
             var result = await DecodeAsync(chunk.Samples,
                 format: false, cancellationToken).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(result.Raw))
-                decoded.Add(new DecodedAudioChunk(result.Raw, chunk.ParagraphBreakBefore));
+                decoded.Add(chunk.WithText(result.Raw));
         }
         return TranscriptChunkJoiner.Join(decoded);
     }

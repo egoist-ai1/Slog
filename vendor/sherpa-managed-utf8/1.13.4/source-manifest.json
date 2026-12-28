@@ -794,8 +794,7 @@
     }
   ],
   "schemaVersion": 1,
-  "projectPath": "C:\\Users\\Egoist\\Desktop\\Проекты\\Приложения\\Egoist Voice",
-  "ownerTaskId": "01a0f9dd-55ba-7d43-83d9-ceb291d1b556",
+  "projectPath": ".",
   "sourceArchiveSha256": "3e5584a6a41cdcad45072e2a62b6147f74cc61433c9a0f31ad22ae9e28efdba6",
   "license": "Apache-2.0",
   "licenseSha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",

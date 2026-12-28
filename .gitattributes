@@ -1,4 +1,5 @@
 # Hash-pinned model vocabulary fixture must keep exact upstream bytes.
+scripts/tinyasr-*.patch -text -whitespace
 tests/Egoist.Voice.Tests/Fixtures/plain-rnnt-tokens.txt -text
 
 # Source-pinned UTF-8 bindings retain exact upstream/patch bytes on Windows.

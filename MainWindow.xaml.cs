@@ -163,6 +163,11 @@ public partial class MainWindow : Window, IDisposable
         if (_audioCapture is AudioCaptureService concreteCapture)
         {
             concreteCapture.EmitIdleLevels = false;
+            if (_transcription is RussianSpeechQualityService { SupportsLivePreview: true } speech)
+            {
+                _livePreview = new(speech.OpenLiveSession, concreteCapture.ReadLiveSamples);
+                OpenInlineField = InlineDictation.Open;
+            }
         }
         var capturePreference = _settingsService.Load();
         _captureState = new(capturePreference.CaptureDeviceId, "Микрофон",
@@ -306,7 +311,8 @@ public partial class MainWindow : Window, IDisposable
         return unloaded;
     }
 
-    public ModelTransferProgress? RecognitionModelProgress => _modelManager.CurrentProgress;
+    public ModelTransferProgress? RecognitionModelProgress =>
+        !IsRecognitionReadyForDisplay && _tinyLoadProgress is not null ? _tinyLoadProgress : _modelManager.CurrentProgress;
 
     public TranslationEngineHealth CurrentTranslationEngineHealth => _translator.CurrentHealth;
 
@@ -389,7 +395,7 @@ public partial class MainWindow : Window, IDisposable
         _captureChangeCount++;
         try
         {
-            if (_isRecording || _isStartingCapture || _isProcessing) await CancelDictationAsync();
+            if (_isRecording || _isStartingCapture || _isProcessing) await RequestCancel(all: true, preserve: true);
             await RunCaptureOperationAsync(() => _audioCapture.SelectCaptureDevice(deviceId), _lifetimeCancellation.Token);
             if (_disposed) return false;
             PersistAudioSettings();
@@ -412,7 +418,7 @@ public partial class MainWindow : Window, IDisposable
         _captureChangeCount++;
         try
         {
-            if (paused && (_isRecording || _isStartingCapture || _isProcessing)) await CancelDictationAsync();
+            if (paused && (_isRecording || _isStartingCapture || _isProcessing)) await RequestCancel(all: true, preserve: true);
             await RunCaptureOperationAsync(paused ? _audioCapture.PauseMonitoring : _audioCapture.ResumeMonitoring,
                 _lifetimeCancellation.Token);
             if (!_disposed) PersistAudioSettings();
@@ -486,6 +492,7 @@ public partial class MainWindow : Window, IDisposable
         var settingsChanged = false;
         var desiredKeyboard = ActivationBindingInfo.Keyboard(configuration);
         var desiredMouse = ActivationBindingInfo.MouseButtons(configuration);
+        var listenForClick = _livePreview is not null;
         GlobalHotkeyService? createdKeyboard = null;
         MousePushToTalkService? createdMouse = null;
         try
@@ -506,10 +513,13 @@ public partial class MainWindow : Window, IDisposable
                 createdKeyboard.Released += OnHotkeyReleased;
             }
 
-            if (desiredMouse != MouseActivationButtons.None && (_mouseHotkey is null || _mouseButtons != desiredMouse))
+            if ((listenForClick || desiredMouse != MouseActivationButtons.None) && (_mouseHotkey is null || _mouseButtons != desiredMouse))
             {
-                createdMouse = new MousePushToTalkService(desiredMouse);
+                createdMouse = new MousePushToTalkService(desiredMouse, allowClickOnly: listenForClick);
                 createdMouse.Pressed += OnMouseHotkeyPressed;
+                createdMouse.CanStartGameChat = CanStartGameChat;
+                createdMouse.FieldClicked += OnFieldClicked;
+                createdMouse.FieldDragged += OnFieldDragged;
                 createdMouse.Released += OnMouseHotkeyReleased;
             }
 
@@ -550,7 +560,7 @@ public partial class MainWindow : Window, IDisposable
                 oldKeyboard.Released -= OnHotkeyReleased;
                 oldKeyboard.Dispose();
             }
-            if (desiredMouse == MouseActivationButtons.None && oldMouse is not null)
+            if (!listenForClick && desiredMouse == MouseActivationButtons.None && oldMouse is not null)
             {
                 oldMouse.Pressed -= OnMouseHotkeyPressed;
                 oldMouse.Released -= OnMouseHotkeyReleased;
@@ -558,7 +568,7 @@ public partial class MainWindow : Window, IDisposable
                 _mouseHotkey = null;
                 _mouseButtons = MouseActivationButtons.None;
             }
-            else if (desiredMouse != MouseActivationButtons.None && oldMouse is not null && !ReferenceEquals(oldMouse, _mouseHotkey))
+            else if (oldMouse is not null && !ReferenceEquals(oldMouse, _mouseHotkey))
             {
                 oldMouse.Pressed -= OnMouseHotkeyPressed;
                 oldMouse.Released -= OnMouseHotkeyReleased;
@@ -657,6 +667,8 @@ public partial class MainWindow : Window, IDisposable
 
     private void BeginPushToTalk(PushToTalkSource source, long pressTimestamp, PressTarget? target)
     {
+        if (target is { Process: > 0 } address && GameForegroundPolicy.Describe(address.Process).IsGame &&
+            (!RememberClicks || !CanStartGameChat(address) || LatestClick()?.Usable != true)) return;
         // Нажатие во время распознавания прошлой фразы разрешено: у каждой записи свой TakeContext.
         if (_disposed || _isChangingCapture || _isCancellingCapture || CurrentAudioCaptureState.IsUserPaused)
         {
@@ -707,6 +719,7 @@ public partial class MainWindow : Window, IDisposable
     {
         if (_disposed) return;
         _captureState = change.State;
+        if (change.State.IsUserPaused) ForgetClickedField();
         if (!Dispatcher.CheckAccess())
         {
             _ = Dispatcher.BeginInvoke(() => HandleAudioCaptureStateChanged(change));
@@ -776,6 +789,22 @@ public partial class MainWindow : Window, IDisposable
 
     public void ShowListeningPreview()
     {
+        PrepareListeningPreview();
+        ShowCapsule();
+    }
+
+    internal void RenderOffscreenPreview(string outputPath)
+    {
+        PrepareListeningPreview();
+        var surface = (FrameworkElement)Content;
+        var size = new System.Windows.Size(Width, Height);
+        surface.Measure(size);
+        surface.Arrange(new Rect(size));
+        RenderPreview(outputPath, surface);
+    }
+
+    private void PrepareListeningPreview()
+    {
         _isRecording = true;
         SetListeningState();
 
@@ -790,7 +819,6 @@ public partial class MainWindow : Window, IDisposable
         }
 
         EnforceRecordingDurationLimit();
-        ShowCapsule();
     }
 
     public void ShowStatePreview(string state)
@@ -826,6 +854,15 @@ public partial class MainWindow : Window, IDisposable
             case "clipboard":
                 ShowClipboardFallback();
                 break;
+            case "field-changed":
+                ShowClipboardFallback(ManualPasteCause.FocusChanged);
+                break;
+            case "check-paste":
+                ShowClipboardFallback(ManualPasteCause.CheckResult);
+                break;
+            case "wait-field":
+                SetProcessingState("Жду возврата поля", null);
+                break;
             case "error":
                 ShowError("Не услышал");
                 break;
@@ -840,7 +877,9 @@ public partial class MainWindow : Window, IDisposable
         }
     }
 
-    public void RenderPreview(string outputPath)
+    public void RenderPreview(string outputPath) => RenderPreview(outputPath, this);
+
+    private void RenderPreview(string outputPath, FrameworkElement surface)
     {
         // RenderTargetBitmap can sample separate animated WPF layers between
         // composition ticks. Freeze diagnostic previews on one coherent frame;
@@ -859,15 +898,15 @@ public partial class MainWindow : Window, IDisposable
         ShellTranslate.Y = 0;
         CenterContent.Opacity = 1;
         StateContentTranslate.X = 0;
-        UpdateLayout();
-        var dpi = VisualTreeHelper.GetDpi(this);
+        surface.UpdateLayout();
+        var dpi = VisualTreeHelper.GetDpi(surface);
         var bitmap = new RenderTargetBitmap(
-            (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX),
-            (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY),
+            (int)Math.Ceiling(surface.ActualWidth * dpi.DpiScaleX),
+            (int)Math.Ceiling(surface.ActualHeight * dpi.DpiScaleY),
             dpi.PixelsPerInchX,
             dpi.PixelsPerInchY,
             PixelFormats.Pbgra32);
-        bitmap.Render(this);
+        bitmap.Render(surface);
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(outputPath));
         if (directory is not null)
@@ -1165,6 +1204,24 @@ public partial class MainWindow : Window, IDisposable
         SystemParameters.VirtualScreenWidth,
         SystemParameters.VirtualScreenHeight);
 
+    internal bool ReloadDictionary(DictationSettingsService.DictionarySnapshot snapshot)
+    {
+        if (_disposed || !_currentTextSettings.ApplyDictionary) return false;
+        if (_currentTextSettings.PreserveSpokenWords)
+        {
+            if (!_currentTextSettings.UsePersonalHints || !_currentTextSettings.ContextualTerms ||
+                _transcription is not RussianSpeechQualityService { SupportsLivePreview: true } live) return false;
+            live.ReplaceTinyVocabulary(snapshot.Bias);
+            return true;
+        }
+        _postProcessor = new TranscriptPostProcessor(snapshot.Dictionary, _currentTextSettings.ToPostProcessingOptions())
+        {
+            Corrections = _postProcessor.Corrections
+        };
+        if (_transcription is RussianSpeechQualityService speech) speech.ReplaceTinyVocabulary(snapshot.Bias);
+        return true;
+    }
+
     /// <summary>
     /// Rebuilds the post-processing pipeline from disk. Called at start-up and whenever the user
     /// edits the dictionary, so a new term takes effect without restarting the application.
@@ -1172,7 +1229,15 @@ public partial class MainWindow : Window, IDisposable
     public void ApplyDictationSettings()
     {
         var settings = _settingsService.Load();
+        var translationChanged = settings.TranslateToEnglish != _currentTextSettings.TranslateToEnglish &&
+            VoiceRuntimeProfile.ModelName == "TinyASR";
+        if (translationChanged)
+            _ = settings.TranslateToEnglish ? _offlineTranslation.WarmUpAsync(_lifetimeCancellation.Token)
+                : _offlineTranslation.UnloadAsync();
         _currentTextSettings = settings;
+        if (translationChanged) EnglishTranslationChanged?.Invoke(this, EventArgs.Empty);
+        if (!RememberClicks || settings.IsCapturePaused)
+            ForgetClickedField();
         ApplyLocalQwenPreference(settings);
         // Загружается при первом применении: в дословном режиме словарь не нужен вовсе.
         var settingsService = _settingsService;
@@ -1197,6 +1262,7 @@ public partial class MainWindow : Window, IDisposable
         if (_transcription is RussianSpeechQualityService russianQuality)
         {
             russianQuality.UseContextualTerms = settings.ContextualTerms;
+            russianQuality.SetTinyVocabulary(settings);
             if (russianQuality.FormatSpeechPunctuation != settings.FormatSpeechPunctuation)
             {
                 russianQuality.FormatSpeechPunctuation = settings.FormatSpeechPunctuation;
@@ -1391,10 +1457,17 @@ public partial class MainWindow : Window, IDisposable
         _idleMemoryTimer.Stop();
         _idleWorkingSetTimer.Stop();
         StopWaveformAnimation();
+        StopLiveDictation();
+        var liveShutdown = _livePreview?.DisposeAsync().AsTask();
         // Положение сохраняется при перетаскивании. Автоперенос не заменяет ручную позицию.
-        foreach (var take in _activeTakes.ToArray()) take.Cancel();
+        var active = _activeTakes.ToArray();
+        _fieldHighlight.Dispose();
+        _unsent.Clear();
+        foreach (var take in active) take.Cancel(preserve: true);
         _pushToTalk.Reset();
         _lifetimeCancellation.Cancel();
+        foreach (var take in active)
+            if (take.Inline is { } inline) await inline.FinishAsync();
         _hotkey?.Dispose();
         _mouseHotkey?.Dispose();
         _keyboardForeground?.Dispose();
@@ -1405,19 +1478,25 @@ public partial class MainWindow : Window, IDisposable
         _themeService.ThemeChanged -= OnCapsuleThemeChanged;
         try
         {
-            await Task.WhenAll(PendingTakeTasks().Concat(new[] { _captureCancelTask,
+            await Task.WhenAll(PendingTakeTasks().Concat(new[] { _captureCancelTask, liveShutdown,
                 _captureInitializationTask, _captureRefreshTask, _inventoryNotificationTask, _translationWarmupTask, _modelWarmupTask })
                 .Where(task => task is not null).Cast<Task>());
         }
         catch (OperationCanceledException) { }
         catch (Exception exception) { AppLog.Write("Pending operation ended during shutdown", exception); }
+        foreach (var take in active) FinalizeTake(take);
         try { await _captureOperations.ShutdownAsync(); }
         finally
         {
             await Task.Run(() =>
             {
                 DisposeOwned(_cancelKey); DisposeOwned(_sounds); DisposeOwned(_recentRecordings);
-                DisposeOwned(_transcription); DisposeOwned(_translator); DisposeOwned(_textFormatter);
+                DisposeOwned(_transcription);
+                DisposeOwned(_translator);
+#if !TINY_ASR
+                DisposeOwned(_offlineTranslation);
+#endif
+                DisposeOwned(_textFormatter);
                 DisposeOwned(_localQwen); DisposeOwned(_modelManager);
             });
             _lifetimeCancellation.Dispose();

@@ -10,7 +10,7 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
 {
     [GeneratedRegex(@"[-+]?[0-9]+(?:[.,:/-][0-9]+)*", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex NumberLiteralRegex();
-    private readonly ITranscriptionEngine _primary;
+    private readonly IRecognitionEngine _primary;
     private readonly ITranscriptionEngine? _formatter;
     private readonly SemaphoreSlim _operation = new(1, 1);
     private readonly Func<long> _ticks;
@@ -37,7 +37,23 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
     public bool FormattingParked => !_disposed && _formattingParked && FormatSpeechPunctuation && !_formattingReady;
     public bool PrimaryAvailable => !_disposed && _primaryReady;
     public bool CanUnloadFormatter => _formatter is IReleasableTranscriptionEngine;
-    private int MaxChunkSeconds => _formatter is null ? GigaAmV4Models.MaxChunkSeconds : GigaAmAudioChunker.DefaultMaxSeconds;
+    internal bool SupportsLivePreview => _primary is TinyAsrEngine;
+    // TinyASR сам делит поток с учётом границ слов, пауз и контекста предыдущей фразы.
+    private int MaxChunkSeconds => _primary is TinyAsrEngine ? 60 :
+        _formatter is null ? GigaAmV4Models.MaxChunkSeconds : GigaAmAudioChunker.DefaultMaxSeconds;
+
+    internal ITinyAsrSession? OpenLiveSession() =>
+        PrimaryAvailable && _primary is TinyAsrEngine tiny ? tiny.OpenLiveSession(UseContextualTerms) : null;
+
+    internal void SetTinyVocabulary(DictationSettings settings)
+    {
+        if (_primary is TinyAsrEngine tiny) tiny.SetVocabulary(settings);
+    }
+
+    internal void ReplaceTinyVocabulary(TinyVocabulary snapshot)
+    {
+        if (UseContextualTerms && _primary is TinyAsrEngine tiny) tiny.ReplaceVocabulary(snapshot);
+    }
 
     internal async Task<string?> TryPreviewAsync(float[] samples, CancellationToken cancellationToken)
     {
@@ -63,6 +79,12 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
         : this(new GigaAmTranscriptionService(manager, inferenceThreads: 4),
             GigaAmTranscriptionService.CreateFormattingEngine(manager, 4))
     {
+    }
+
+    internal RussianSpeechQualityService(TinyAsrEngine engine)
+    {
+        _primary = engine;
+        _ticks = () => Environment.TickCount64;
     }
 
     internal RussianSpeechQualityService(IRussianDualHeadEngine engine)
@@ -194,8 +216,12 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
         }
     }
 
-    public async Task<TranscriptionResult> TranscribeSamplesAsync(
-        float[] samples, int sampleRate, CancellationToken cancellationToken)
+    public Task<TranscriptionResult> TranscribeSamplesAsync(
+        float[] samples, int sampleRate, CancellationToken cancellationToken) =>
+        TranscribeSamplesAsync(samples, sampleRate, cancellationToken, null);
+
+    internal async Task<TranscriptionResult> TranscribeSamplesAsync(
+        float[] samples, int sampleRate, CancellationToken cancellationToken, PreparedDecode? prepared)
     {
         if (sampleRate != 16_000)
             throw new ArgumentException("Ожидается 16000 Гц.", nameof(sampleRate));
@@ -221,10 +247,11 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
             var before = RecognitionDiagnostics.Capture();
             foreach (var chunk in chunks)
             {
-                var text = await DecodeChunkAsync(chunk.Samples, format, cancellationToken, timings)
+                var text = await DecodeChunkAsync(chunk.Samples, format, cancellationToken, timings,
+                        prepared: chunks.Count == 1 ? prepared : null)
                     .ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(text))
-                    decoded.Add(new DecodedAudioChunk(text, chunk.ParagraphBreakBefore));
+                    decoded.Add(chunk.WithText(text));
             }
             var after = RecognitionDiagnostics.Capture();
             WriteBreakdown(samples.Length / (double)sampleRate, chunks.Count, queueMs, warmMs, planMs, timings, before, after);
@@ -253,7 +280,7 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
                 var decoded = new List<DecodedAudioChunk>();
                 // A dual-head decode owns the slice until its awaited call finishes.
                 // Independent legacy engines can have different completion lifetimes.
-                var chunks = _primary is IRussianDualHeadEngine
+                var chunks = _primary is IRussianDualHeadEngine or TinyAsrEngine
                     ? AudioSampleReader.ReadBorrowedChunks(audioPath, cancellationToken, MaxChunkSeconds)
                     : AudioSampleReader.ReadChunks(audioPath, cancellationToken, MaxChunkSeconds);
                 foreach (var chunk in chunks)
@@ -262,7 +289,7 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
                     var value = await DecodeChunkAsync(QuietSpeechNormalizer.ApplyToChunk(chunk.Samples), format, cancellationToken)
                         .ConfigureAwait(false);
                     if (!string.IsNullOrWhiteSpace(value))
-                        decoded.Add(new DecodedAudioChunk(value, chunk.ParagraphBreakBefore));
+                        decoded.Add(chunk.WithText(value));
                 }
                 return TranscriptChunkJoiner.Join(decoded);
             }, cancellationToken).ConfigureAwait(false);
@@ -306,14 +333,28 @@ public sealed partial class RussianSpeechQualityService : ITranscriptionService,
 
     private async Task<string> DecodeChunkAsync(
         ReadOnlyMemory<float> audio, bool format, CancellationToken cancellationToken, DecodeTimings? timings = null,
-        bool isPreview = false)
+        bool isPreview = false, PreparedDecode? prepared = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var chunkStart = Stopwatch.GetTimestamp();
+        if (_primary is TinyAsrEngine tiny)
+        {
+            var result = await tiny.DecodeAsync(audio, format, UseContextualTerms, cancellationToken).ConfigureAwait(false);
+            if (timings is not null) timings.PrimaryMs += Stopwatch.GetElapsedTime(chunkStart).TotalMilliseconds;
+            cancellationToken.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return result;
+        }
         if (_primary is IRussianDualHeadEngine dualHead)
         {
             var terms = UseContextualTerms;
-            var result = await dualHead.DecodeAsync(audio, format, terms, cancellationToken).ConfigureAwait(false);
+            var reuse = prepared?.Matches(audio, format, terms) == true;
+            if (prepared is not null)
+                AppLog.Write(FormattableString.Invariant(
+                    $"Tail decode: reused={reuse} primary={prepared.InferenceMs:0.0}ms cpu={prepared.CpuMs:0.0}ms"));
+            var result = reuse
+                ? prepared!.Result
+                : await dualHead.DecodeAsync(audio, format, terms, cancellationToken).ConfigureAwait(false);
             if (timings is not null) timings.PrimaryMs += Stopwatch.GetElapsedTime(chunkStart).TotalMilliseconds;
             cancellationToken.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(_disposed, this);

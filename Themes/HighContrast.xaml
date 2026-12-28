@@ -25,4 +25,7 @@
     <SolidColorBrush x:Key="AppSuccessBrush" Color="{x:Static SystemColors.HighlightColor}" />
     <SolidColorBrush x:Key="AppWarningBrush" Color="{x:Static SystemColors.HighlightColor}" />
     <SolidColorBrush x:Key="AppDangerBrush" Color="{x:Static SystemColors.HighlightColor}" />
+    <Thickness x:Key="SettingsButtonStroke">1</Thickness>
+    <SolidColorBrush x:Key="SettingsRailBrush" Color="{x:Static SystemColors.WindowColor}" />
+    <SolidColorBrush x:Key="SettingsHeroBrush" Color="{x:Static SystemColors.WindowColor}" />
 </ResourceDictionary>

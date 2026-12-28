@@ -1,30 +1,88 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$StagingDirectory,
-    [switch]$Build
+    [switch]$Build,
+    [switch]$TinyAsr
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-[xml]$projectXml = Get-Content -LiteralPath (Join-Path $projectRoot 'Egoist.Voice.csproj') -Raw
+$versionSource = if ($TinyAsr) { 'scripts\TinyAsr.props' } else { 'Egoist.Voice.csproj' }
+[xml]$projectXml = Get-Content -LiteralPath (Join-Path $projectRoot $versionSource) -Raw
 $version = [string]$projectXml.Project.PropertyGroup.Version
 $fileVersion = [string]$projectXml.Project.PropertyGroup.FileVersion
 $artifactRoot = Join-Path $projectRoot 'artifacts'
-$stage = [IO.Path]::GetFullPath($StagingDirectory)
+$stage = (Get-Item -LiteralPath $StagingDirectory -Force).FullName
 if (!$stage.StartsWith($artifactRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Staging must be inside project artifacts.' }
+for ($parent = [IO.DirectoryInfo]::new($stage); $parent.FullName -ne $projectRoot; $parent = $parent.Parent) {
+    if (!$parent.Exists -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid staging directory.' }
+}
 $output = Split-Path -Parent $stage
 $manifestPath = Join-Path $output 'portable-stage.manifest.json'
-$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-$actual = @(Get-ChildItem -LiteralPath $stage -Recurse -File)
-if ($actual.Count -ne $manifest.fileCount) { throw 'Unexpected staging files.' }
-foreach ($node in @(Get-Item -LiteralPath $stage) + @(Get-ChildItem -LiteralPath $stage -Recurse -Force)) {
+if ((Get-Item -LiteralPath $manifestPath).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse manifest refused.' }
+$manifest = Get-Content -LiteralPath $manifestPath -Encoding UTF8 -Raw | ConvertFrom-Json
+$payload = @{}
+$total = 0L
+foreach ($node in Get-ChildItem -LiteralPath $stage -Recurse -Force) {
     if ($node.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse payload refused.' }
+    if ($node.PSIsContainer) { continue }
+    $payload.Add($node.FullName.Substring($stage.Length + 1).Replace('\','/'), $node)
+    $total += $node.Length
 }
+if (!$payload.Count -or $payload.Count -ne $manifest.fileCount -or $payload.Count -ne $manifest.files.Count -or
+    $total -ne $manifest.unpackedBytes) { throw 'Unexpected staging files or unpacked size.' }
+if ($TinyAsr) {
+    $pins = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'tinyasr-sources.json') -Raw | ConvertFrom-Json
+    $speech = $pins.models | Where-Object id -eq 'tinyasr-en-ru-uk'
+    if ($manifest.personalModel -isnot [bool] -or $manifest.personalModel -or 'x86-64' -cne $manifest.targetCpu -or
+        'TinyASR CPU Portable' -cne $manifest.flavor -or $version -ne $manifest.version -or $fileVersion -ne $manifest.fileVersion -or
+        $speech.sha256 -ne $manifest.speechSha256 -or $manifest.tinyAsrSha256 -isnot [string] -or
+        $manifest.tinyAsrSha256 -notmatch '^[0-9a-f]{64}$') {
+        throw 'Expected a public TinyASR x86-64 portable manifest matching TinyAsr.props.'
+    }
+    $opus = 'Models/Translation/opus-mt-ru-en'
+    if ($payload.Keys -match '^(Egoist\.Translation\..*|translation-client/.*|Data/.*)$') {
+        throw 'Unexpected legacy client or profile in TinyASR.'
+    }
+    foreach ($required in @('Egoist.Voice.exe', 'Egoist.Voice.dll', 'coreclr.dll', 'egoist-voice.portable', 'onnxruntime.dll',
+        'LICENSE', 'THIRD-PARTY-NOTICES.md', 'Models/Licenses/TinyASR-GPL-3.0.txt', 'Models/Licenses/Silero-VAD-MIT.txt',
+        'Models/Licenses/wordfreq-RU.md', "$opus/OPUS-MT-ru-en-NOTICE.txt")) {
+        if (!$payload.ContainsKey($required) -or !$payload[$required].Length) { throw "Required TinyASR file missing: $required" }
+    }
+    if ($payload['Egoist.Voice.exe'].VersionInfo.FileVersion -ne $fileVersion) { throw 'Wrong TinyASR executable version.' }
+    # Match OPUS-MT pins from Prepare-OfflineTranslation.ps1 without invoking its downloader.
+    $expectedHashes = @{
+        'tinyasr.dll' = $manifest.tinyAsrSha256
+        "$opus/tokenizer.json" = '981cd3d9fef6bb4dda8082afda716b65deb6717cb3ef35ac0b57002c09dec2bb'
+        "$opus/encoder_model_quantized.onnx" = 'c10df0466540534bb70c4402d539c349b8bfa9968184cad89f51408cf13e7eb7'
+        "$opus/decoder_model_merged_quantized.onnx" = '25e7ff97b201bce64ab9c39749761d657b70b8602bcbc1ce01c67f713e90ffdf'
+    }
+    foreach ($model in $pins.models) {
+        $path = "Models/Speech/$($model.id)/$($model.fileName)"
+        if (!$payload.ContainsKey($path) -or $payload[$path].Length -ne $model.sizeBytes) { throw "Invalid TinyASR model: $path" }
+        $expectedHashes[$path] = $model.sha256
+    }
+    foreach ($path in $expectedHashes.Keys) {
+        if (!$payload.ContainsKey($path)) { throw "Missing offline asset: $path" }
+    }
+} elseif ($payload.ContainsKey('tinyasr.dll') -or $manifest.PSObject.Properties['tinyAsrSha256'] -or $payload.Keys -match '\.tzf$') {
+    throw 'Use -TinyAsr for a public TinyASR build.'
+}
+$seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 $lines = foreach ($item in $manifest.files) {
-    if ($item.path -match '(^|/)(\.\.?|Data)(/|$)' -or $item.path -match '[":;\r\n{}]' -or [IO.Path]::IsPathRooted($item.path)) { throw 'Unsafe payload entry.' }
-    $source = [IO.Path]::GetFullPath((Join-Path $stage $item.path))
-    if (!$source.StartsWith($stage + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Payload escaped staging.' }
-    if ((Get-Item -LiteralPath $source).Length -ne $item.bytes -or (Get-FileHash -LiteralPath $source).Hash -ne $item.sha256) { throw ('Payload hash mismatch: ' + $item.path) }
+    if ($item.path -isnot [string] -or $item.path -match '(^|/)(\.\.?|Data)(/|$)|[":;\\\r\n{}]' -or
+        !$payload.ContainsKey($item.path) -or !$seen.Add($item.path)) { throw 'Unsafe or duplicate payload entry.' }
+    $file = $payload[$item.path]
+    $source = $file.FullName
+    if ($TinyAsr) {
+        if ($expectedHashes.ContainsKey($item.path)) {
+            if ($expectedHashes[$item.path] -ne $item.sha256) { throw "Unexpected TinyASR asset: $($item.path)" }
+        } elseif ($item.path -match '\.(tzf|onnx)$' -or
+            ($item.path -match '^Models/Speech/' -and !$expectedHashes.ContainsKey(($item.path -replace '\.verified\.json$', '')))) {
+            throw "Unrecognized model: $($item.path)"
+        }
+    }
+    if ($file.Length -ne $item.bytes -or (Get-FileHash -LiteralPath $source).Hash -ne $item.sha256) { throw ('Payload hash mismatch: ' + $item.path) }
     $relativeDirectory = [IO.Path]::GetDirectoryName($item.path.Replace('/','\'))
     $destination = '{app}' + $(if ($relativeDirectory) { '\' + $relativeDirectory } else { '' })
     'Source: "' + $source + '"; DestDir: "' + $destination + '"; Flags: ignoreversion'
@@ -33,7 +91,7 @@ $compiler = Join-Path $env:USERPROFILE '.nuget\packages\dotnet-innosetup\6.2.1\t
 if (!(Test-Path -LiteralPath $compiler)) { throw 'Restore the pinned dotnet tool manifest before building.' }
 $installer = Join-Path $output ('Slog-Setup-' + $version + '-win-x64.exe')
 if (!$Build) {
-    [pscustomobject]@{passed=$true;planOnly=$true;files=$actual.Count;unpackedBytes=$manifest.unpackedBytes;installer=$installer;compiler=$compiler} | ConvertTo-Json
+    [pscustomobject]@{passed=$true;planOnly=$true;files=$payload.Count;unpackedBytes=$total;installer=$installer;compiler=$compiler} | ConvertTo-Json
     exit 0
 }
 if (Test-Path -LiteralPath $installer) { throw 'Existing installer preserved; choose a new artifact directory.' }
@@ -45,7 +103,9 @@ if ($issBytes.Length -lt 3 -or $issBytes[0] -ne 0xEF -or $issBytes[1] -ne 0xBB -
     $issContent = [IO.File]::ReadAllText($issFile, [Text.Encoding]::UTF8)
     [IO.File]::WriteAllText($issFile, $issContent, [Text.UTF8Encoding]::new($true))
 }
-& $compiler ('/DPayloadInclude=' + $include) ('/DOutputDir=' + $output) ('/DAppVersion=' + $version) ('/DAppFileVersion=' + $fileVersion) $issFile > (Join-Path $output 'compact-installer-build.log')
+$compilerArguments = @("/DPayloadInclude=$include", "/DOutputDir=$output", "/DAppVersion=$version", "/DAppFileVersion=$fileVersion")
+if ($TinyAsr) { $compilerArguments += "/DTinySpeechSha256=$($speech.sha256)" }
+& $compiler @compilerArguments $issFile > (Join-Path $output 'compact-installer-build.log')
 if ($LASTEXITCODE -ne 0) { throw 'Inno compilation failed; see compact-installer-build.log.' }
 $size = (Get-Item -LiteralPath $installer).Length
 if ($size -gt 900000000) { throw 'Installer exceeds 900 MB.' }

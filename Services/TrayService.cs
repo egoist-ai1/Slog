@@ -22,6 +22,8 @@ public sealed class TrayService : IDisposable
     private readonly EgoistTrayRenderer _renderer;
     private readonly Action _quit;
     private readonly Forms.ContextMenuStrip _menu;
+    private readonly Forms.ContextMenuStrip? _translationMenu;
+    private readonly Forms.ToolStripMenuItem? _translationItem;
     private readonly Forms.ToolStripMenuItem _startStopItem;
     private readonly Forms.ToolStripMenuItem _pauseItem;
     private readonly Forms.ToolStripMenuItem _microphoneMenu;
@@ -122,9 +124,8 @@ public sealed class TrayService : IDisposable
         menu.Items.Add(CreateSeparator());
         RefreshSettingsChecks();
 
-        _modelStatus = CreateItem(modelManager.AreAllModelsReady
-            ? "GigaAM v4 · готово"
-            : "GigaAM v4 · подготовка…");
+        _modelStatus = CreateItem(VoiceRuntimeProfile.ModelName +
+            (_window.AreRecognitionModelsReady ? " · готово" : " · подготовка…"));
         _modelStatus.Enabled = false;
         menu.Items.Add(_modelStatus);
 
@@ -138,16 +139,31 @@ public sealed class TrayService : IDisposable
         menu.Items.Add(CreateSeparator());
         menu.Items.Add(CreateItem("Выход", (_, _) => quit()));
 
+        if (VoiceRuntimeProfile.ModelName == "TinyASR")
+        {
+            // Только быстрые действия. Старое меню с отдельной копией настроек
+            // остаётся отключённым, всё остальное открывается в центре управления.
+            _translationMenu = CreateDropDown<Forms.ContextMenuStrip>(renderer);
+            _translationItem = CreateItem(string.Empty, (_, _) => ToggleEnglishTranslation());
+            _translationMenu.Items.Add(_translationItem);
+            var recover = CreateItem("Скопировать невставленную фразу", (_, _) =>
+            {
+                if (!_window.CopyUnsent())
+                    NotifyActionable(TrayNotificationKind.RecoveryRequired, "Слог", "Не удалось скопировать фразу.");
+            });
+            _translationMenu.Items.Add(recover);
+            _translationMenu.Opening += (_, _) => recover.Visible = _window.CanCopyUnsent;
+            _translationMenu.Items.Add(CreateItem("Открыть настройки…", (_, _) => ShowSettingsWindow()));
+            _translationMenu.Opening += (_, _) => RefreshEnglishTranslation();
+        }
+
         _icon = LoadApplicationIcon();
         _pausedIcon = CreatePausedIcon(_icon);
         _notifyIcon = new Forms.NotifyIcon
         {
             Icon = _icon,
             Text = "Слог — локальная диктовка",
-            // The control center is now the only tray surface. Keeping the legacy WinForms menu
-            // attached would let Windows open it before MouseClick and recreate the illegible
-            // light-theme popup reported by users.
-            ContextMenuStrip = null,
+            ContextMenuStrip = _translationMenu,
             Visible = true
         };
         _notifyIcon.MouseClick += OnNotifyIconMouseClick;
@@ -155,12 +171,25 @@ public sealed class TrayService : IDisposable
         _menu.Opening += (_, _) =>
         {
             RefreshAudioControls();
+            if (_window.IsRecognitionReadyForDisplay)
+            {
+                _modelStatus.Text = VoiceRuntimeProfile.ModelName + " · готово";
+                _showDownload.Visible = _retryDownload.Visible = false;
+            }
+            else if (_window.RecognitionModelProgress is { ModelName: "TinyASR", Stage: ModelTransferStage.Failed })
+            {
+                _modelStatus.Text = "Не удалось запустить TinyASR";
+                _retryDownload.Visible = true;
+            }
+            else if (_lastModelProgress is null or { Stage: ModelTransferStage.Ready })
+                _modelStatus.Text = VoiceRuntimeProfile.ModelName + " · подготовка…";
             // Settings can also be changed in the WPF window. Refresh on every opening so the
             // checkmarks are a view of persisted truth rather than a cache of the last tray click.
             RefreshSettingsChecks();
         };
         _modelManager.ProgressChanged += OnModelProgressChanged;
         _window.ActivationBindingChanged += OnActivationBindingChanged;
+        _window.EnglishTranslationChanged += OnEnglishTranslationChanged;
         _window.AudioCaptureStateChanged += OnAudioCaptureStateChanged;
         _window.RecentRecordings.Changed += OnRecentRecordingsChanged;
         _themeService.ThemeChanged += OnThemeChanged;
@@ -298,10 +327,33 @@ public sealed class TrayService : IDisposable
 
     private async void OnNotifyIconMouseClick(object? sender, Forms.MouseEventArgs args)
     {
-        if (args.Button is Forms.MouseButtons.Left or Forms.MouseButtons.Right)
+        if (args.Button == Forms.MouseButtons.Left || args.Button == Forms.MouseButtons.Right && _translationMenu is null)
         {
             await _window.Dispatcher.InvokeAsync(ShowSettingsWindow);
         }
+    }
+
+    private void RefreshEnglishTranslation()
+    {
+        if (_translationItem is null) return;
+        _translationItem.Checked = _window.EnglishTranslationEnabled;
+        _translationItem.Text = _translationItem.Checked
+            ? "Перевод на английский · вкл." : "Перевод на английский · выкл.";
+        _translationItem.Enabled = _window.CanChangeEnglishTranslation;
+    }
+
+    private void ToggleEnglishTranslation()
+    {
+        if (_disposed || !_window.CanChangeEnglishTranslation) return;
+        if (!_window.TrySetEnglishTranslation(!_window.EnglishTranslationEnabled))
+            NotifyActionable(TrayNotificationKind.RecoveryRequired, "Слог", "Не удалось сохранить режим перевода.");
+    }
+
+    private void OnEnglishTranslationChanged(object? sender, EventArgs args)
+    {
+        RefreshEnglishTranslation();
+        _settingsWindow?.RefreshEnglishTranslation();
+        UpdateTrayTooltip(_window.CurrentAudioCaptureState);
     }
 
     private async void OnBalloonTipClicked(object? sender, EventArgs args)
@@ -539,6 +591,7 @@ public sealed class TrayService : IDisposable
     {
         EgoistTrayPalette.Apply(args.EffectiveTheme);
         ApplyDropDownTheme(_menu);
+        if (_translationMenu is not null) ApplyDropDownTheme(_translationMenu);
         RefreshSettingsChecks();
         // Значок «пауза» берёт акцент из палитры, поэтому после смены темы его нужно перерисовать.
         RebuildTrayIcons();
@@ -599,7 +652,8 @@ public sealed class TrayService : IDisposable
             return;
         }
         var status = state.IsUserPaused ? "пауза" : state.IsTransientlyUnavailable ? "микрофон недоступен" : state.IsAvailable ? "готов" : "нет микрофона";
-        _notifyIcon.Text = TruncateTooltip($"Слог — {status} · {ShortDeviceName(state.DeviceName)}");
+        var language = _translationMenu is null ? "" : _window.EnglishTranslationEnabled ? " · RU → EN" : " · RU";
+        _notifyIcon.Text = TruncateTooltip($"Слог — {status}{language} · {ShortDeviceName(state.DeviceName)}");
     }
 
     private static string ShortDeviceName(string value) => value.Length <= 25 ? value : value[..24] + "…";
@@ -644,13 +698,13 @@ public sealed class TrayService : IDisposable
         var wasFailed = _lastModelProgress?.Stage == ModelTransferStage.Failed;
         _lastModelProgress = progress;
         var failed = progress.Stage == ModelTransferStage.Failed;
-        var ready = progress.Stage == ModelTransferStage.Ready && _modelManager.AreAllModelsReady;
+        var ready = progress.Stage == ModelTransferStage.Ready && _window.IsRecognitionReadyForDisplay;
         _modelStatus.Text = failed
-            ? "GigaAM v4 · ошибка загрузки"
+            ? VoiceRuntimeProfile.ModelName + " · ошибка загрузки"
             : ready
-                ? "GigaAM v4 · готово"
+                ? VoiceRuntimeProfile.ModelName + " · готово"
                 : ModelProgressFormatter.Detail(progress);
-        _showDownload.Visible = !ready && !failed;
+        _showDownload.Visible = !_modelManager.AreAllModelsReady && !ready && !failed;
         _retryDownload.Visible = failed;
         UpdateTrayTooltip(_window.CurrentAudioCaptureState);
         if (failed && !wasFailed)
@@ -669,12 +723,14 @@ public sealed class TrayService : IDisposable
         _notifyIcon.Visible = false;
         _modelManager.ProgressChanged -= OnModelProgressChanged;
         _window.ActivationBindingChanged -= OnActivationBindingChanged;
+        _window.EnglishTranslationChanged -= OnEnglishTranslationChanged;
         _window.AudioCaptureStateChanged -= OnAudioCaptureStateChanged;
         _window.RecentRecordings.Changed -= OnRecentRecordingsChanged;
         _themeService.ThemeChanged -= OnThemeChanged;
         _notifyIcon.MouseClick -= OnNotifyIconMouseClick;
         _notifyIcon.BalloonTipClicked -= OnBalloonTipClicked;
         _settingsWindow?.CloseForExit();
+        _translationMenu?.Dispose();
         _menu.Dispose();
         _notifyIcon.Dispose();
         _pausedIcon.Dispose();

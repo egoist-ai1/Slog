@@ -132,7 +132,11 @@ public sealed class VoiceCommandProcessor
 
                 // The engine already closed the previous segment with a comma or a period. The user
                 // asked for a specific mark, so that boundary is replaced rather than added to.
-                TrimTrailingPunctuation(builder);
+                // Перед открывающей кавычкой или скобкой запятая и двоеточие
+                // относятся к предыдущей фразе. Сохраняем их и при отдельной команде.
+                if (command.Replacement is not (" «" or " (") || builder.Length == 0 ||
+                    builder[^1] is not (',' or ':'))
+                    TrimTrailingPunctuation(builder);
                 builder.Append(command.Replacement);
                 suppressLeadingSpace = command.Glue.HasFlag(VoiceCommandGlue.NoSpaceAfter);
             }

@@ -4,6 +4,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <DefineConstants Condition="'$(VoiceFlavor)' == 'Compact'">$(DefineConstants);COMPACT_PORTABLE</DefineConstants>
+    <DefineConstants Condition="'$(TinyAsr)' == 'true'">$(DefineConstants);TINY_ASR</DefineConstants>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
@@ -25,9 +26,9 @@
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
     <AssemblyName>Egoist.Voice</AssemblyName>
     <RootNamespace>Egoist.Voice</RootNamespace>
-    <Version>3.8.7</Version>
-    <AssemblyVersion>3.8.7.0</AssemblyVersion>
-    <FileVersion>3.8.7.0</FileVersion>
+    <Version>3.11.0</Version>
+    <AssemblyVersion>3.11.0.0</AssemblyVersion>
+    <FileVersion>3.11.0.0</FileVersion>
     <Company>EGOIST</Company>
     <Product>Egoist Voice</Product>
     <Description>Быстрая локальная русская диктовка для Windows</Description>
@@ -42,6 +43,15 @@
     <SatelliteResourceLanguages>ru;en</SatelliteResourceLanguages>
   </PropertyGroup>
 
+  <Import Project="scripts/TinyAsr.props" Condition="'$(TinyAsr)' == 'true'" />
+  <Target Name="ValidateTinyProfile" BeforeTargets="PrepareForBuild" Condition="'$(TinyAsr)' == 'true'">
+    <Error Condition="'$(VoiceFlavor)' != 'Compact'" Text="TinyASR requires VoiceFlavor=Compact." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(TinyAsrSha256)', '^[0-9A-Fa-f]{64}$'))" Text="Build TinyASR via scripts/Build-TinyPortable.ps1 to bind the native library." />
+  </Target>
+  <ItemGroup Condition="'$(TinyAsr)' == 'true'">
+    <AssemblyMetadata Include="TinyAsrSha256" Value="$(TinyAsrSha256)" />
+    <AssemblyMetadata Include="TinyAsrModelSha256" Value="$(TinyAsrModelSha256)" Condition="'$(TinyAsrModelSha256)' != ''" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="vendor\sherpa-managed-utf8\1.13.4\Egoist.Sherpa.Onnx.Utf8.csproj" />
     <Content Include="vendor\sherpa-managed-utf8\1.13.4\LICENSE" Link="licenses\sherpa-managed-utf8-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
@@ -56,7 +66,7 @@
     <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.win-x64" Version="1.13.4" ExcludeAssets="runtime;native" />
   </ItemGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(TinyAsr)' != 'true'">
     <!--
       EV-2206 deliberately consumes a hash-pinned net8 client artifact. Voice
       remains independently buildable and never references the Translator
@@ -96,7 +106,7 @@
 
   <ItemGroup>
     <Content Include="vendor\sherpa-native-asr\1.13.4\sherpa-onnx-c-api.dll" Link="sherpa-onnx-c-api.dll" Condition="'$(VoiceFlavor)' != 'Compact'" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(NuGetPackageRoot)org.k2fsa.sherpa.onnx.runtime.win-x64/1.13.4/runtimes/win-x64/native/onnxruntime.dll" Link="onnxruntime.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(NuGetPackageRoot)org.k2fsa.sherpa.onnx.runtime.win-x64/1.13.4/runtimes/win-x64/native/onnxruntime.dll" Condition="'$(TinyAsr)' != 'true' Or '$(OfflineTranslation)' == 'true'" Link="onnxruntime.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="vendor\sherpa-native-asr\1.13.4\manifest.json" Link="licenses\native-asr\manifest.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="vendor\sherpa-native-asr\1.13.4\licenses\*" Link="licenses\native-asr\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

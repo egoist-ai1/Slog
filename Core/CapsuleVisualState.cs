@@ -16,4 +16,5 @@ internal sealed record CapsuleVisualState(
     CapsuleVisualStateKind Kind,
     string? Label = null,
     double? Progress = null,
-    bool CanCancel = false);
+    bool CanCancel = false,
+    bool ShowPasteShortcut = false);

@@ -16,13 +16,6 @@
         <ResourceDictionary.MergedDictionaries>
             <ResourceDictionary Source="MotionTokens.xaml" />
         </ResourceDictionary.MergedDictionaries>
-        <!--
-            Fluent motion uses opposite curves for the two directions: something arriving
-            decelerates into place, something leaving accelerates away. The exit animation
-            previously had no easing at all, which is why dismissal read as a cut rather than
-            a movement.
-        -->
-
         <!-- One staggered processing rhythm; the orbit is reserved for model transfer. -->
         <Storyboard x:Key="SpinStoryboard" RepeatBehavior="Forever">
             <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SpinnerOrbitRotate"
@@ -32,54 +25,26 @@
                 <SplineDoubleKeyFrame KeyTime="0:0:1.1" Value="360" KeySpline="0.4,0.0 0.2,1.0" />
             </DoubleAnimationUsingKeyFrames>
         </Storyboard>
-        <Storyboard x:Key="ProcessingStoryboard" RepeatBehavior="Forever">
-            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot1" Storyboard.TargetProperty="Opacity">
-                <SplineDoubleKeyFrame KeyTime="0:0:0" Value="0.25" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.22" Value="1.0" KeySpline="0.4,0.0 0.2,1.0" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.48" Value="0.25" KeySpline="0.4,0.0 0.2,1.0" />
-            </DoubleAnimationUsingKeyFrames>
-            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot1Scale" Storyboard.TargetProperty="ScaleY">
-                <SplineDoubleKeyFrame KeyTime="0:0:0" Value="0.85" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.22" Value="1.25" KeySpline="0.4,0.0 0.2,1.0" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.48" Value="0.85" KeySpline="0.4,0.0 0.2,1.0" />
-            </DoubleAnimationUsingKeyFrames>
-            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot1Scale" Storyboard.TargetProperty="ScaleX">
-                <SplineDoubleKeyFrame KeyTime="0:0:0" Value="0.85" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.22" Value="1.25" KeySpline="0.4,0.0 0.2,1.0" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.48" Value="0.85" KeySpline="0.4,0.0 0.2,1.0" />
-            </DoubleAnimationUsingKeyFrames>
-
-            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot2" Storyboard.TargetProperty="Opacity">
-                <SplineDoubleKeyFrame KeyTime="0:0:0.16" Value="0.25" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.38" Value="1.0" KeySpline="0.4,0.0 0.2,1.0" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.64" Value="0.25" KeySpline="0.4,0.0 0.2,1.0" />
-            </DoubleAnimationUsingKeyFrames>
-            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot2Scale" Storyboard.TargetProperty="ScaleY">
-                <SplineDoubleKeyFrame KeyTime="0:0:0.16" Value="0.85" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.38" Value="1.25" KeySpline="0.4,0.0 0.2,1.0" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.64" Value="0.85" KeySpline="0.4,0.0 0.2,1.0" />
-            </DoubleAnimationUsingKeyFrames>
-            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot2Scale" Storyboard.TargetProperty="ScaleX">
-                <SplineDoubleKeyFrame KeyTime="0:0:0.16" Value="0.85" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.38" Value="1.25" KeySpline="0.4,0.0 0.2,1.0" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.64" Value="0.85" KeySpline="0.4,0.0 0.2,1.0" />
-            </DoubleAnimationUsingKeyFrames>
-
-            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot3" Storyboard.TargetProperty="Opacity">
-                <SplineDoubleKeyFrame KeyTime="0:0:0.32" Value="0.25" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.54" Value="1.0" KeySpline="0.4,0.0 0.2,1.0" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.80" Value="0.25" KeySpline="0.4,0.0 0.2,1.0" />
-            </DoubleAnimationUsingKeyFrames>
-            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot3Scale" Storyboard.TargetProperty="ScaleY">
-                <SplineDoubleKeyFrame KeyTime="0:0:0.32" Value="0.85" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.54" Value="1.25" KeySpline="0.4,0.0 0.2,1.0" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.80" Value="0.85" KeySpline="0.4,0.0 0.2,1.0" />
-            </DoubleAnimationUsingKeyFrames>
-            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ProcessingDot3Scale" Storyboard.TargetProperty="ScaleX">
-                <SplineDoubleKeyFrame KeyTime="0:0:0.32" Value="0.85" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.54" Value="1.25" KeySpline="0.4,0.0 0.2,1.0" />
-                <SplineDoubleKeyFrame KeyTime="0:0:0.80" Value="0.85" KeySpline="0.4,0.0 0.2,1.0" />
-            </DoubleAnimationUsingKeyFrames>
+        <!-- One pulse travels across the three dots. The last returns to rest before the next cycle. -->
+        <Storyboard x:Key="ProcessingStoryboard" RepeatBehavior="Forever" Duration="0:0:0.8">
+            <ParallelTimeline BeginTime="0:0:0" AutoReverse="True">
+                <DoubleAnimation Storyboard.TargetName="ProcessingDot1" Storyboard.TargetProperty="Opacity"
+                                 From="0.64" To="1" Duration="{StaticResource MotionRing}" EasingFunction="{StaticResource MotionEaseInOut}" />
+                <DoubleAnimation Storyboard.TargetName="ProcessingDot1Scale" Storyboard.TargetProperty="ScaleY"
+                                 From="1" To="2.6" Duration="{StaticResource MotionRing}" EasingFunction="{StaticResource MotionEaseInOut}" />
+            </ParallelTimeline>
+            <ParallelTimeline BeginTime="0:0:0.12" AutoReverse="True">
+                <DoubleAnimation Storyboard.TargetName="ProcessingDot2" Storyboard.TargetProperty="Opacity"
+                                 From="0.64" To="1" Duration="{StaticResource MotionRing}" EasingFunction="{StaticResource MotionEaseInOut}" />
+                <DoubleAnimation Storyboard.TargetName="ProcessingDot2Scale" Storyboard.TargetProperty="ScaleY"
+                                 From="1" To="2.6" Duration="{StaticResource MotionRing}" EasingFunction="{StaticResource MotionEaseInOut}" />
+            </ParallelTimeline>
+            <ParallelTimeline BeginTime="0:0:0.24" AutoReverse="True">
+                <DoubleAnimation Storyboard.TargetName="ProcessingDot3" Storyboard.TargetProperty="Opacity"
+                                 From="0.64" To="1" Duration="{StaticResource MotionRing}" EasingFunction="{StaticResource MotionEaseInOut}" />
+                <DoubleAnimation Storyboard.TargetName="ProcessingDot3Scale" Storyboard.TargetProperty="ScaleY"
+                                 From="1" To="2.6" Duration="{StaticResource MotionRing}" EasingFunction="{StaticResource MotionEaseInOut}" />
+            </ParallelTimeline>
         </Storyboard>
 
         <Storyboard x:Key="DownloadStoryboard" RepeatBehavior="Forever" AutoReverse="True">
@@ -93,39 +58,31 @@
 
         <Storyboard x:Key="SuccessStoryboard">
             <DoubleAnimation Storyboard.TargetName="CheckScale" Storyboard.TargetProperty="ScaleX"
-                             From="0.45" To="1" Duration="{StaticResource MotionDisc}">
-                <DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.25" /></DoubleAnimation.EasingFunction>
+                             From="0.70" To="1" Duration="{StaticResource MotionDisc}">
+                <DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.18" /></DoubleAnimation.EasingFunction>
             </DoubleAnimation>
             <DoubleAnimation Storyboard.TargetName="CheckScale" Storyboard.TargetProperty="ScaleY"
-                             From="0.45" To="1" Duration="{StaticResource MotionDisc}">
-                <DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.25" /></DoubleAnimation.EasingFunction>
+                             From="0.70" To="1" Duration="{StaticResource MotionDisc}">
+                <DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.18" /></DoubleAnimation.EasingFunction>
             </DoubleAnimation>
         </Storyboard>
 
-        <!-- Появление: прозрачность 0→1 за 90 мс, масштаб 0,94→1, сдвиг по Y 6→0, ease-out. -->
+        <!-- Сначала отклик, затем мягкая остановка. Кнопка остаётся на одной оси. -->
         <Storyboard x:Key="EnterStoryboard">
-            <DoubleAnimation Storyboard.TargetName="ShellScale" Storyboard.TargetProperty="ScaleX"
-                             From="0.94" To="1" Duration="{StaticResource MotionEnter}" EasingFunction="{StaticResource MotionEaseOut}" />
-            <DoubleAnimation Storyboard.TargetName="ShellScale" Storyboard.TargetProperty="ScaleY"
-                             From="0.94" To="1" Duration="{StaticResource MotionEnter}" EasingFunction="{StaticResource MotionEaseOut}" />
             <DoubleAnimation Storyboard.TargetName="ShellTranslate" Storyboard.TargetProperty="Y"
-                             From="6" To="0" Duration="{StaticResource MotionEnter}" EasingFunction="{StaticResource MotionEaseOut}" />
+                             From="4" To="0" Duration="{StaticResource MotionContent}" EasingFunction="{StaticResource MotionEaseOut}" />
             <DoubleAnimation Storyboard.TargetName="CapsuleShell" Storyboard.TargetProperty="Opacity"
                              From="0" To="1" Duration="{StaticResource MotionEnter}" EasingFunction="{StaticResource MotionEaseOut}" />
         </Storyboard>
 
-        <!-- «Уменьшить движение»: только прозрачность, 80 мс. -->
+        <!-- При отключённом движении сразу показываем итог. Completed сохраняет логику скрытия. -->
         <Storyboard x:Key="EnterReducedStoryboard">
             <DoubleAnimation Storyboard.TargetName="CapsuleShell" Storyboard.TargetProperty="Opacity"
-                             From="0" To="1" Duration="{StaticResource MotionReduced}" />
+                             To="1" Duration="0:0:0" />
         </Storyboard>
 
-        <!-- Уход: 140 мс, масштаб 0,96, сдвиг по Y +4, ease-in. -->
+        <!-- Уход не меняет ширину и размер надписи. -->
         <Storyboard x:Key="ExitStoryboard">
-            <DoubleAnimation Storyboard.TargetName="ShellScale" Storyboard.TargetProperty="ScaleX"
-                             To="0.96" Duration="{StaticResource MotionExit}" EasingFunction="{StaticResource MotionEaseIn}" />
-            <DoubleAnimation Storyboard.TargetName="ShellScale" Storyboard.TargetProperty="ScaleY"
-                             To="0.96" Duration="{StaticResource MotionExit}" EasingFunction="{StaticResource MotionEaseIn}" />
             <DoubleAnimation Storyboard.TargetName="ShellTranslate" Storyboard.TargetProperty="Y"
                              To="4" Duration="{StaticResource MotionExit}" EasingFunction="{StaticResource MotionEaseIn}" />
             <DoubleAnimation Storyboard.TargetName="CapsuleShell" Storyboard.TargetProperty="Opacity"
@@ -134,7 +91,7 @@
 
         <Storyboard x:Key="ExitReducedStoryboard">
             <DoubleAnimation Storyboard.TargetName="CapsuleShell" Storyboard.TargetProperty="Opacity"
-                             To="0" Duration="{StaticResource MotionReduced}" />
+                             To="0" Duration="0:0:0" />
         </Storyboard>
 
         <!-- «Можно говорить»: одно кольцо расходится от диска, 280 мс. -->
@@ -153,32 +110,32 @@
                              From="0" To="59.7" Duration="0:0:0.6" />
         </Storyboard>
 
+        <!-- Only the status glyph moves. The error message remains readable. -->
         <Storyboard x:Key="ErrorStoryboard">
-            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ShellTranslate" Storyboard.TargetProperty="X">
+            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="StateShake" Storyboard.TargetProperty="X">
                 <EasingDoubleKeyFrame Value="0" KeyTime="0:0:0" />
-                <EasingDoubleKeyFrame Value="-3" KeyTime="0:0:0.05" />
-                <EasingDoubleKeyFrame Value="3" KeyTime="0:0:0.11" />
-                <EasingDoubleKeyFrame Value="-1.5" KeyTime="0:0:0.17" />
-                <EasingDoubleKeyFrame Value="0" KeyTime="0:0:0.22" />
+                <EasingDoubleKeyFrame Value="-2" KeyTime="0:0:0.06" EasingFunction="{StaticResource MotionEaseOut}" />
+                <EasingDoubleKeyFrame Value="1.5" KeyTime="0:0:0.14" EasingFunction="{StaticResource MotionEaseInOut}" />
+                <EasingDoubleKeyFrame Value="0" KeyTime="0:0:0.22" EasingFunction="{StaticResource MotionEaseInOut}" />
             </DoubleAnimationUsingKeyFrames>
         </Storyboard>
 
         <Storyboard x:Key="StateTransitionStoryboard">
             <DoubleAnimation Storyboard.TargetName="CenterContent" Storyboard.TargetProperty="Opacity"
-                             From="0.45" To="1" Duration="{StaticResource MotionContent}"
+                             From="0.76" To="1" Duration="{StaticResource MotionContent}"
                              EasingFunction="{StaticResource MotionEaseOut}" />
             <DoubleAnimation Storyboard.TargetName="StateContentTranslate" Storyboard.TargetProperty="X"
-                             From="3" To="0" Duration="{StaticResource MotionDisc}"
+                             From="2" To="0" Duration="{StaticResource MotionDisc}"
                              EasingFunction="{StaticResource MotionEaseOut}" />
             <DoubleAnimation Storyboard.TargetName="StateDisc" Storyboard.TargetProperty="Opacity"
-                             From="0.55" To="1" Duration="{StaticResource MotionDisc}"
+                             From="0.78" To="1" Duration="{StaticResource MotionDisc}"
                              EasingFunction="{StaticResource MotionEaseOut}" />
             <DoubleAnimationUsingKeyFrames Storyboard.TargetName="StateDiscScale" Storyboard.TargetProperty="ScaleX">
-                <SplineDoubleKeyFrame KeyTime="0:0:0" Value="0.90" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0" Value="0.94" />
                 <SplineDoubleKeyFrame KeyTime="0:0:0.18" Value="1" KeySpline="{StaticResource MotionDecelerateSpline}" />
             </DoubleAnimationUsingKeyFrames>
             <DoubleAnimationUsingKeyFrames Storyboard.TargetName="StateDiscScale" Storyboard.TargetProperty="ScaleY">
-                <SplineDoubleKeyFrame KeyTime="0:0:0" Value="0.90" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0" Value="0.94" />
                 <SplineDoubleKeyFrame KeyTime="0:0:0.18" Value="1" KeySpline="{StaticResource MotionDecelerateSpline}" />
             </DoubleAnimationUsingKeyFrames>
         </Storyboard>
@@ -190,7 +147,7 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
             <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
-            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontSize" Value="14" />
             <Setter Property="Padding" Value="4,4" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -198,7 +155,7 @@
                         <Border Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="10" Padding="{TemplateBinding Padding}">
+                                CornerRadius="12" Padding="{TemplateBinding Padding}">
                             <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
                         </Border>
                     </ControlTemplate>
@@ -210,8 +167,8 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
             <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="Height" Value="32" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="MinHeight" Value="36" />
             <Setter Property="Padding" Value="8,0,10,0" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -244,6 +201,7 @@
                             <Trigger Property="IsHighlighted" Value="True">
                                 <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource AppControlHoverBrush}" />
                                 <Setter Property="Foreground" Value="{DynamicResource AppSelectionTextBrush}" />
+                                <Setter TargetName="CheckMark" Property="Stroke" Value="{DynamicResource AppSelectionIconBrush}" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
@@ -341,7 +299,7 @@
                     </ContextMenu>
                 </controls:PixelPerfectCapsuleBorder.ContextMenu>
 
-                <Grid Margin="8,0">
+                <Grid Margin="6,0">
 
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -374,6 +332,10 @@
                                     </TransformGroup>
                                 </Border.RenderTransform>
                                 <Grid>
+                                    <TextBlock x:Name="TranslationLanguage" Visibility="Collapsed" Text="EN"
+                                               FontSize="12" FontWeight="SemiBold" Foreground="#141416"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               AutomationProperties.Name="Перевод на английский" />
                                     <Canvas x:Name="MicIcon" Width="18" Height="18"
                                             HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <Path Stroke="#D7FF3C" StrokeThickness="1.5"
@@ -425,9 +387,10 @@
                             <Grid.RenderTransform>
                                 <TranslateTransform x:Name="StateContentTranslate" />
                             </Grid.RenderTransform>
-                            <Grid VerticalAlignment="Center">
+                            <!-- Время открывается справа от волны. Уровень звука сохраняет масштаб. -->
+                            <Grid VerticalAlignment="Center" HorizontalAlignment="Left">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="60" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <controls:CapsuleWaveform x:Name="Waveform" Grid.Column="0"
@@ -436,28 +399,37 @@
                                                           AutomationProperties.Name="Индикатор уровня звука" />
                                 <TextBlock x:Name="RecordingTimerText" Grid.Column="1" Visibility="Collapsed"
                                            FontSize="12" Foreground="#B5B3AD" VerticalAlignment="Center"
-                                           Margin="8,0,0,0" Typography.NumeralAlignment="Tabular" />
+                                           Margin="8,0,0,0" Width="36" TextAlignment="Center"
+                                           Typography.NumeralAlignment="Tabular" />
                             </Grid>
-                            <!-- Active Thinking / Recognition with cascading micro-dots and status label -->
+                            <!-- При переводе индикатор помещается под подписью. -->
                             <StackPanel x:Name="StatusContent" Orientation="Horizontal"
                                         HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <TextBlock x:Name="StateLabel" Visibility="Collapsed"
                                            FontSize="13" FontWeight="SemiBold" Foreground="#F5F5F2"
                                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                            MaxWidth="196" />
+                                <Border x:Name="PasteShortcut" Visibility="Collapsed" Margin="8,0,0,0"
+                                        Padding="7,2" CornerRadius="6" VerticalAlignment="Center"
+                                        Background="#D7FF3C" IsHitTestVisible="False">
+                                    <TextBlock x:Name="PasteKeys" Text="Ctrl+V" FontWeight="SemiBold"
+                                               FontSize="12" Foreground="#141416" />
+                                </Border>
                                 <Grid x:Name="ProcessingDots" Visibility="Collapsed"
-                                      HorizontalAlignment="Center" VerticalAlignment="Center">
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      RenderTransformOrigin="0.5,0.5">
+                                    <Grid.RenderTransform><ScaleTransform x:Name="ProcessingScale" /></Grid.RenderTransform>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <Ellipse x:Name="ProcessingDot1" Width="3.5" Height="3.5" Margin="1.5,0"
-                                                 Fill="#A8FF00" Opacity="0.25" RenderTransformOrigin="0.5,0.5">
+                                                 Fill="#A8FF00" Opacity="0.64" RenderTransformOrigin="0.5,0.5">
                                             <Ellipse.RenderTransform><ScaleTransform x:Name="ProcessingDot1Scale" /></Ellipse.RenderTransform>
                                         </Ellipse>
                                         <Ellipse x:Name="ProcessingDot2" Width="3.5" Height="3.5" Margin="1.5,0"
-                                                 Fill="#A8FF00" Opacity="0.25" RenderTransformOrigin="0.5,0.5">
+                                                 Fill="#A8FF00" Opacity="0.64" RenderTransformOrigin="0.5,0.5">
                                             <Ellipse.RenderTransform><ScaleTransform x:Name="ProcessingDot2Scale" /></Ellipse.RenderTransform>
                                         </Ellipse>
                                         <Ellipse x:Name="ProcessingDot3" Width="3.5" Height="3.5" Margin="1.5,0"
-                                                 Fill="#A8FF00" Opacity="0.25" RenderTransformOrigin="0.5,0.5">
+                                                 Fill="#A8FF00" Opacity="0.64" RenderTransformOrigin="0.5,0.5">
                                             <Ellipse.RenderTransform><ScaleTransform x:Name="ProcessingDot3Scale" /></Ellipse.RenderTransform>
                                         </Ellipse>
                                     </StackPanel>
@@ -480,26 +452,27 @@
                             </ProgressBar>
                         </Grid>
 
-                        <!-- Minimalist tactile cancel button with vector cross -->
                         <Button x:Name="CloseButton" Grid.Column="4" Click="CloseButton_OnClick"
-                                Width="24" Height="24" Background="Transparent" BorderThickness="0"
+                                Width="24" Height="24" Background="#26262A" BorderThickness="0"
                                 HorizontalAlignment="Center" VerticalAlignment="Center"
                                 Foreground="{DynamicResource AppTextMutedBrush}" Focusable="False" Cursor="Hand" ToolTip="Отменить диктовку · Esc"
                                 AutomationProperties.Name="Отменить диктовку">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
-                                    <Border x:Name="ButtonBorder" CornerRadius="12" Background="Transparent" SnapsToDevicePixels="True">
-                                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Width="10" Height="10"
+                                    <Border x:Name="ButtonBorder" CornerRadius="12" Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+                                        <Path x:Name="CancelCross" Data="M 1,1 L 9,9 M 9,1 L 1,9" Width="10" Height="10"
                                               Stroke="{TemplateBinding Foreground}" StrokeThickness="1.4"
                                               StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="ButtonBorder" Property="Background" Value="#24B5B3AD" />
+                                            <Setter TargetName="ButtonBorder" Property="Background" Value="#3A3A3D" />
+                                            <Setter TargetName="CancelCross" Property="Stroke" Value="#F5F5F2" />
                                         </Trigger>
                                         <Trigger Property="IsPressed" Value="True">
-                                            <Setter TargetName="ButtonBorder" Property="Background" Value="#42B5B3AD" />
+                                            <Setter TargetName="ButtonBorder" Property="Background" Value="#464649" />
+                                            <Setter TargetName="CancelCross" Property="Stroke" Value="#F5F5F2" />
                                         </Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>

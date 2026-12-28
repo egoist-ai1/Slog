@@ -75,7 +75,9 @@ public static class AudioTranscriptComposer
                 result.Append(primary.AsSpan(word.Start, word.Length));
             }
 
-            if (otherIndex >= 0)
+            // Конец второй гипотезы не подтверждает границу внутри дословной фразы.
+            // Если после него остались слова, сохраняем их без навязанной паузы.
+            if (otherIndex >= 0 && (otherIndex + 1 < formattedWords.Length || index + 1 == words.Length))
             {
                 var other = formattedWords[otherIndex];
                 var afterEnd = otherIndex + 1 < formattedWords.Length

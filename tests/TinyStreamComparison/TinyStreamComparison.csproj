@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Egoist.Voice.Tests</AssemblyName>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Egoist.Voice" HintPath="$(VoiceStage)\Egoist.Voice.dll" />
+    <Reference Include="$(VoiceStage)\NAudio*.dll" />
+    <Reference Include="$(VoiceStage)\Microsoft.ML.OnnxRuntime.dll"
+               Condition="Exists('$(VoiceStage)\Microsoft.ML.OnnxRuntime.dll')" />
+    <None Include="$(VoiceStage)\onnxruntime.dll" Link="onnxruntime.dll" CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('$(VoiceStage)\onnxruntime.dll')" />
+    <None Include="$(VoiceStage)\tinyasr.dll" Link="tinyasr.dll" CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('$(VoiceStage)\tinyasr.dll')" />
+  </ItemGroup>
+</Project>

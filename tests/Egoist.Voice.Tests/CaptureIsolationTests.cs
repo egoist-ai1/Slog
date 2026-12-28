@@ -20,8 +20,11 @@ public sealed class CaptureIsolationTests
         endpoint.Push(Enumerable.Repeat(0.2f, 1920).ToArray());
         using var cancellation = new CancellationTokenSource();
         var stop = service.StopAsync(now, cancellation.Token);
+        var early = service.WaitForSettledSpeechAsync(now, stop, default, guardLateOnset: true);
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stop);
+        Assert.False(await early.WaitAsync(TimeSpan.FromSeconds(1)));
+        Assert.Null(service.TryCopySettledSpeech(now));
         Assert.Equal(0, published);
 
         service.Start(now);

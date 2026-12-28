@@ -16,7 +16,14 @@ namespace Egoist.Voice;
 public partial class App : System.Windows.Application
 {
     private const string MutexName = "Local\\Egoist.Voice.SingleInstance";
+    private int _diagnosticExitCode;
+    private bool _preparingEncoder;
+#if TINY_ASR
+    // Общий mutex не даёт захватить одну кнопку дважды. Закрытие адресовано только этому профилю.
+    private const string ShutdownEventName = "Local\\Egoist.Voice.TinyASR.Shutdown";
+#else
     private const string ShutdownEventName = "Local\\Egoist.Voice.Shutdown";
+#endif
     private Mutex? _singleInstance;
     private EventWaitHandle? _shutdownEvent;
     private RegisteredWaitHandle? _shutdownRegistration;
@@ -33,6 +40,24 @@ public partial class App : System.Windows.Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        if (e.Args.Length > 0 && e.Args[0].Equals("--prepare-asr-cache", StringComparison.OrdinalIgnoreCase))
+        {
+            _preparingEncoder = true;
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            try
+            {
+                if (e.Args.Length != 1) throw new ArgumentException("Unexpected cache preparation arguments.");
+                await Task.Run(GigaAmV4EncoderCache.Prepare);
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine($"Could not prepare the local encoder ({error.GetType().Name}).");
+                _diagnosticExitCode = 1;
+            }
+            finally { Shutdown(_diagnosticExitCode); }
+            return;
+        }
 
         // Core has no reference to the service layer, so the logging hook is wired here rather
         // than taken as a dependency.
@@ -291,6 +316,7 @@ public partial class App : System.Windows.Application
         {
             qualityService.FormatSpeechPunctuation = settings.FormatSpeechPunctuation;
             qualityService.UseContextualTerms = settings.ContextualTerms;
+            qualityService.SetTinyVocabulary(settings);
         }
         if (!isolatedVisualPreview) StartEarlyWarmUp(transcription);
         _themeService = new AppThemeService();
@@ -333,157 +359,9 @@ public partial class App : System.Windows.Application
         _startupModelManager = null;
         _startupTranscription = null;
         _startupRecentRecordings = null;
-        if (e.Args.Length >= 2 && e.Args[0].Equals("--render-settings-preview", StringComparison.OrdinalIgnoreCase))
+        if (isolatedVisualPreview)
         {
-            ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            var settingsWindow = new SettingsWindow(window, settingsService, quit: () => { });
-            settingsWindow.DiagnosticPreview = true;
-            settingsWindow.ShowActivated = false;
-            settingsWindow.ShowInTaskbar = false;
-            settingsWindow.WindowStartupLocation = WindowStartupLocation.Manual;
-            settingsWindow.Left = -20000;
-            settingsWindow.Top = -20000;
-            settingsWindow.Show();
-            _ = Dispatcher.InvokeAsync(async () =>
-            {
-                var renderMode = e.Args.Length >= 3 ? e.Args[2] : "default";
-                if (renderMode.Contains("light", StringComparison.OrdinalIgnoreCase))
-                {
-                    _themeService.ApplyDiagnostic(EffectiveAppTheme.Light, reducedMotion: false);
-                }
-                else if (renderMode.Contains("contrast", StringComparison.OrdinalIgnoreCase))
-                {
-                    _themeService.ApplyDiagnostic(EffectiveAppTheme.HighContrast, reducedMotion: true);
-                }
-                else if (renderMode.Contains("dark", StringComparison.OrdinalIgnoreCase))
-                {
-                    _themeService.ApplyDiagnostic(EffectiveAppTheme.Dark, reducedMotion: false);
-                }
-                if (renderMode.StartsWith("text", StringComparison.OrdinalIgnoreCase))
-                {
-                    settingsWindow.ShowTextPreview(renderMode.Contains("filled", StringComparison.OrdinalIgnoreCase));
-                    if (renderMode.Contains("result", StringComparison.OrdinalIgnoreCase)) settingsWindow.ScrollTextResultForPreview();
-                }
-                else if (renderMode.Contains("appearance", StringComparison.OrdinalIgnoreCase))
-                {
-                    settingsWindow.ShowAppearanceAndActivate();
-                    await Task.Delay(80);
-                }
-                else if (renderMode.Contains("feedback", StringComparison.OrdinalIgnoreCase))
-                {
-                    settingsWindow.ShowFeedbackAndActivate();
-                    await Task.Delay(80);
-                }
-                else if (renderMode.Contains("general", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (renderMode.Contains("problems", StringComparison.OrdinalIgnoreCase))
-                        settingsWindow.ShowReadinessProblemsPreview();
-                    else
-                        settingsWindow.ShowGeneralAndActivate();
-                    await Task.Delay(80);
-                }
-                else if (renderMode.Contains("models", StringComparison.OrdinalIgnoreCase))
-                {
-                    settingsWindow.ShowModelsAndActivate();
-                    await Task.Delay(80);
-                }
-                else if (renderMode.Contains("recognition", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (renderMode.Contains("formatting-unavailable", StringComparison.OrdinalIgnoreCase))
-                    {
-                        settingsWindow.ShowRecognitionFormattingUnavailablePreview();
-                    }
-                    else if (renderMode.Contains("model-error", StringComparison.OrdinalIgnoreCase))
-                    {
-                        settingsWindow.ShowRecognitionModelFailurePreview();
-                    }
-                    else if (renderMode.Contains("engine-error", StringComparison.OrdinalIgnoreCase))
-                    {
-                        settingsWindow.ShowTranslationEngineRepairPreview();
-                    }
-                    else
-                    {
-                        settingsWindow.ShowRecognitionAndActivate();
-                    }
-                    await Task.Delay(80);
-                }
-                if (renderMode.StartsWith("history", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (renderMode.Contains("filled", StringComparison.OrdinalIgnoreCase))
-                    {
-                        settingsWindow.ShowFilledHistoryPreview();
-                    }
-                    else
-                    {
-                        settingsWindow.ShowHistoryAndActivate();
-                    }
-                    await Task.Delay(80);
-                }
-                if (renderMode.Equals("min", StringComparison.OrdinalIgnoreCase) ||
-                    renderMode.EndsWith("min", StringComparison.OrdinalIgnoreCase))
-                {
-                    settingsWindow.Width = settingsWindow.MinWidth;
-                    settingsWindow.Height = settingsWindow.MinHeight;
-                    settingsWindow.UpdateLayout();
-                    await Task.Delay(80);
-                }
-                await Task.Delay(200);
-                var renderOpenDropdown = renderMode.StartsWith("open", StringComparison.OrdinalIgnoreCase);
-                if (renderOpenDropdown)
-                {
-                    settingsWindow.Left = 100;
-                    settingsWindow.Top = 100;
-                    settingsWindow.Topmost = true;
-                    settingsWindow.ShowAndActivate();
-                    settingsWindow.OpenMicrophoneDropdownForPreview();
-                    await Task.Delay(180);
-                    settingsWindow.RenderScreenPreview(e.Args[1]);
-                    settingsWindow.Topmost = false;
-                }
-                else
-                {
-                    settingsWindow.RenderPreview(e.Args[1]);
-                }
-                settingsWindow.CloseForExit();
-                RequestShutdown();
-            }, DispatcherPriority.ContextIdle);
-            return;
-        }
-
-        if (e.Args.Length >= 3 && e.Args[0].Equals("--render-state-preview", StringComparison.OrdinalIgnoreCase))
-        {
-            if (e.Args.Length >= 4)
-            {
-                var stateTheme = e.Args[3].Equals("light", StringComparison.OrdinalIgnoreCase)
-                    ? EffectiveAppTheme.Light
-                    : e.Args[3].Equals("contrast", StringComparison.OrdinalIgnoreCase)
-                        ? EffectiveAppTheme.HighContrast
-                        : EffectiveAppTheme.Dark;
-                _themeService.ApplyDiagnostic(
-                    stateTheme,
-                    reducedMotion: stateTheme == EffectiveAppTheme.HighContrast);
-            }
-            window.Show();
-            window.ShowStatePreview(e.Args[1]);
-            _ = RenderStatePreviewAsync(window, e.Args[2]);
-            return;
-        }
-
-        if (e.Args.Length >= 2 &&
-            (e.Args[0].Equals("--render-preview", StringComparison.OrdinalIgnoreCase) ||
-             e.Args[0].Equals("--background-render-preview", StringComparison.OrdinalIgnoreCase)))
-        {
-            if (e.Args[0].Equals("--render-preview", StringComparison.OrdinalIgnoreCase))
-            {
-                window.Show();
-            }
-            window.ShowListeningPreview();
-            _ = Dispatcher.InvokeAsync(() =>
-            {
-                window.RenderPreview(e.Args[1]);
-                window.Close();
-                RequestShutdown();
-            }, DispatcherPriority.ApplicationIdle);
+            await RenderDiagnosticAsync(e.Args, window, settingsService, _themeService);
             return;
         }
 
@@ -498,8 +376,10 @@ public partial class App : System.Windows.Application
         window.RequestExit = RequestShutdown;
         window.InitializeHotkey();
         var background = e.Args.Contains("--background", StringComparer.OrdinalIgnoreCase);
-        var autostartWanted = settings.Autostart;
-        _ = Task.Run(() => AutostartService.EnsureEnabled(autostartWanted, Environment.ProcessPath));
+        // In the installed TinyASR profile the installer and the settings window
+        // already own the Run value. A missing entry is an explicit opt-out.
+        if (!VoiceRuntimeProfile.IsPortable && VoiceRuntimeProfile.ManagesWindowsStartup)
+            _ = Task.Run(() => AutostartService.EnsureEnabled(settings.Autostart, Environment.ProcessPath));
         if (!background)
         {
             window.ShowReadyBriefly();
@@ -562,7 +442,7 @@ public partial class App : System.Windows.Application
             }
         }
         catch (Exception exception) { AppLog.Write("Application shutdown cleanup failed", exception); }
-        base.Shutdown();
+        base.Shutdown(_diagnosticExitCode);
     }
 
     private static void SignalRunningInstanceToShutdown()
@@ -576,14 +456,6 @@ public partial class App : System.Windows.Application
         {
             // No running instance.
         }
-    }
-
-    private async Task RenderStatePreviewAsync(MainWindow window, string outputPath)
-    {
-        await Task.Delay(320);
-        window.RenderPreview(outputPath);
-        window.Close();
-        RequestShutdown();
     }
 
     private static bool WaitForRunningInstanceToExit(TimeSpan timeout)
@@ -1305,6 +1177,11 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (_preparingEncoder)
+        {
+            base.OnExit(e);
+            return;
+        }
         AppLog.Write($"Exit code={e.ApplicationExitCode}");
         _tray?.Dispose();
         (MainWindow as IDisposable)?.Dispose();

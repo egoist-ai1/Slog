@@ -155,6 +155,18 @@ public sealed class GigaAmFileStreamingTests
     }
 
     [Fact]
+    public void Streaming_keeps_a_repeated_last_word_after_a_short_pause_without_starting_a_paragraph()
+    {
+        var samples = Enumerable.Repeat(0.2f, 7200).ToArray();
+        Array.Clear(samples, 3200, 60);
+        Array.Clear(samples, 6500, 68);
+        var chunks = AudioSampleReader.ReadChunks(new ArrayProvider(samples)).ToArray();
+        Assert.Equal(3, chunks.Length);
+        Assert.All(chunks, chunk => Assert.False(chunk.ParagraphBreakBefore));
+        Assert.Equal("да да да", TranscriptChunkJoiner.Join(chunks.Select(chunk => chunk.WithText("да")).ToList()));
+    }
+
+    [Fact]
     public void Streaming_preserves_pause_boundaries_and_overlap()
     {
         var samples = Enumerable.Repeat(0.2f, 5000).ToArray();

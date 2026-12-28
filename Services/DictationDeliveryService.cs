@@ -2,6 +2,8 @@ using System.Diagnostics;
 
 namespace Egoist.Voice.Services;
 
+internal enum ManualPasteCause { Copied, FocusChanged, UserInput, ReadOnly, FieldLimit, CheckResult }
+
 public enum DictationDeliveryStatus
 {
     Inserted,
@@ -27,6 +29,8 @@ public sealed record DictationDeliveryResult(
     // Только отказ проверки до первой попытки отправки. Ошибка SendInput
     // не даёт права повторять вставку, даже если подтверждение затем сорвалось.
     internal bool MayReconfirm { get; init; }
+    internal bool MayHaveWritten { get; init; }
+    internal ManualPasteCause ManualCause { get; init; }
 }
 
 public sealed class DictationDeliveryService(
@@ -111,7 +115,8 @@ public sealed class DictationDeliveryService(
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             AppLog.Write("Live phrase insertion failed", exception);
-            return new DictationDeliveryResult(DictationDeliveryStatus.ClipboardFallback, exception.Message);
+            return new DictationDeliveryResult(DictationDeliveryStatus.ClipboardFallback, exception.Message)
+                { MayHaveWritten = true };
         }
     }
 
@@ -195,6 +200,7 @@ public sealed class DictationDeliveryService(
         nint approvedWindow = 0;
         uint? approvedInput = null;
         int? approvedActions = null;
+        var retriedTimeout = false;
 
         async Task<DictationField> ConfirmAsync(CancellationToken checkToken)
         {
@@ -213,17 +219,23 @@ public sealed class DictationDeliveryService(
         {
             var started = Stopwatch.GetTimestamp();
             var current = await ConfirmAsync(cancellationToken).ConfigureAwait(false);
-            // Chromium при перерисовке может на один кадр вернуть Group
-            // вместо Edit. Группа никогда не становится целью вставки.
-            var transientGroup = current.Access == FieldAccess.ReadOnly &&
-                current.ControlTypeId == System.Windows.Automation.ControlType.Group.Id &&
-                origin.ControlTypeId == System.Windows.Automation.ControlType.Edit.Id &&
-                origin.RuntimeId is { Length: > 0 } && origin.FocusSampleTick is not null && origin.ObservedAt > 0;
+            // Только до отправки и только для исходного MSAA-редактора.
+            // В ManualAsync после частичной вставки этот путь недоступен.
+            if (!retriedTimeout && manualReason is null && current.ProbeTimedOut &&
+                origin.AccessibleEditor is not null && origin.Access == FieldAccess.Writable &&
+                stillFocused?.Invoke() == true && InputStillSafe())
+            {
+                retriedTimeout = true;
+                current = await ConfirmAsync(cancellationToken).ConfigureAwait(false);
+                if (current.Access != FieldAccess.Sensitive && (!stillFocused() || !InputStillSafe()))
+                    return default;
+            }
+            var transientContainer = current.IsTransientContainerFor(origin);
             // У нативного поля под нагрузкой может истечь первый тайм-аут
             // чтения лимита. Повторяем только проверку, никогда саму вставку.
             var missingCapacity = current.Access == FieldAccess.Writable && origin.RuntimeId is null &&
                 current.RemainingCharacters == DictationField.CapacityUnavailable && origin.IsSameField(current);
-            if ((!transientGroup && !missingCapacity) || manualReason is not null ||
+            if ((!transientContainer && !missingCapacity) || manualReason is not null ||
                 origin.Access != FieldAccess.Writable || origin.ProviderProcess == 0 ||
                 current.ProviderProcess != origin.ProviderProcess || origin.Focus == 0 ||
                 current.Focus != origin.Focus || stillFocused?.Invoke() != true)
@@ -236,13 +248,16 @@ public sealed class DictationDeliveryService(
             deadline.CancelAfter(remaining);
             try
             {
-                await Task.Delay(16, deadline.Token).ConfigureAwait(false);
-                if (!stillFocused() || !InputStillSafe()) return default;
-                // Пароль, исходный RuntimeId, HWND, провайдер и форма текста
-                // проверяются вызывающей стороной для свежего снимка.
-                var fresh = await ConfirmAsync(deadline.Token).WaitAsync(deadline.Token).ConfigureAwait(false);
-                if (fresh.Access == FieldAccess.Sensitive) return fresh;
-                return Stopwatch.GetElapsedTime(started) <= FieldProbeLimiter.NormalBudget ? fresh : default;
+                for (var attempt = 0; ; attempt++)
+                {
+                    await Task.Delay(attempt == 0 ? 16 : 32, deadline.Token).ConfigureAwait(false);
+                    if (!stillFocused() || !InputStillSafe()) return default;
+                    var fresh = await ConfirmAsync(deadline.Token).WaitAsync(deadline.Token).ConfigureAwait(false);
+                    if (fresh.Access == FieldAccess.Sensitive) return fresh;
+                    if (Stopwatch.GetElapsedTime(started) > FieldProbeLimiter.NormalBudget) return default;
+                    if (!transientContainer || attempt != 0 || !fresh.IsTransientContainerFor(origin) ||
+                        !current.IsSameField(fresh)) return fresh;
+                }
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
             {
@@ -334,7 +349,18 @@ public sealed class DictationDeliveryService(
                     if (!replaced) return new(DictationDeliveryStatus.ClipboardFailed);
                 }
                 AppLog.Write($"Manual paste: reason={reason} input={pointer?.FirstAction ?? FieldInputAction.None}");
-                return new(DictationDeliveryStatus.ClipboardFallback, error);
+                return new(DictationDeliveryStatus.ClipboardFallback, error)
+                {
+                    ManualCause = reason switch
+                    {
+                        "input" => ManualPasteCause.UserInput,
+                        "focus" or "identity" or "final-focus" or "final-identity" => ManualPasteCause.FocusChanged,
+                        "initial-readonly" or "readonly" or "final-readonly" => ManualPasteCause.ReadOnly,
+                        "capacity" or "final-field" => ManualPasteCause.FieldLimit,
+                        "partial" => ManualPasteCause.CheckResult,
+                        _ => ManualPasteCause.Copied
+                    }
+                };
             }
             try
             {
@@ -466,7 +492,9 @@ public sealed class DictationDeliveryService(
                 _restoreGeneration++;
             }
             AppLog.Write("Direct insertion failed; clipboard fallback is ready", exception);
-            return await ManualAsync("send", exception.Message).ConfigureAwait(false);
+            var manual = await ManualAsync(exception is PartialPasteException ? "partial" : "send", exception.Message)
+                .ConfigureAwait(false);
+            return manual with { MayHaveWritten = true };
         }
     }
 

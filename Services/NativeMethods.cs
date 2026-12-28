@@ -108,6 +108,10 @@ internal static class NativeMethods
         WorkArea(MonitorFromWindow(handle, MonitorDefaultToNearest)) is { } work
             ? CapsuleAnchor.From(work, rect.Bounds) : null;
 
+    internal static System.Windows.Rect PhysicalBounds(nint handle) =>
+        handle != 0 && GetWindowRect(handle, out var r) && r.Right > r.Left && r.Bottom > r.Top
+            ? new(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top) : System.Windows.Rect.Empty;
+
     internal static nint MonitorForBounds(System.Windows.Rect rect)
     {
         if (rect.IsEmpty || !(rect.Width > 0 && rect.Height > 0 && rect.Left >= int.MinValue &&

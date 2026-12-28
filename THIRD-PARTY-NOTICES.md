@@ -1,5 +1,18 @@
 # Сторонние компоненты
 
+## Слог 3.11.0 для Windows x64
+
+Готовая сборка с TinyASR распространяется на условиях [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html). Лицензия исходного кода Слога — MIT. Исходники программы, скрипты сборки и комплект исходников TinyASR находятся в [выпуске 3.11.0](https://github.com/egoist-ai1/Slog/releases/tag/v3.11.0).
+
+- [TinyASR](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b) и [модель en-ru-uk](https://huggingface.co/TelegramMessenger/TinyASR/tree/7a22af6ecb5b28aab96afb92be6b528b079a4d7d) распространяются по GPL-3.0-or-later. В Слоге 28 декабря 2026 года изменены потоковые гипотезы, обработка длинных фраз и выбор русских слов. Веса модели в публичной сборке не изменены. Текст лицензии — `Models/Licenses/TinyASR-GPL-3.0.txt`.
+- [Silero VAD](https://github.com/snakers4/silero-vad) — MIT. Текст лицензии — `Models/Licenses/Silero-VAD-MIT.txt`.
+- Таблица русских слов подготовлена из [wordfreq 3.1.1](https://pypi.org/project/wordfreq/3.1.1/) Робина Спира и соавторов. Данные и производная таблица — CC BY-SA 4.0. Обработка и авторы перечислены в `Models/Licenses/wordfreq-RU.md`.
+- [OPUS-MT ru-en](https://huggingface.co/Helsinki-NLP/opus-mt-ru-en) разработан в Хельсинкском университете. Используется [квантованный вариант Xenova](https://huggingface.co/Xenova/opus-mt-ru-en/tree/afe8c6c738ec81b6d033fd8f44f9678a639a7c67). Условия CC BY 4.0 и атрибуция приведены в `Models/Translation/opus-mt-ru-en/OPUS-MT-ru-en-NOTICE.txt`.
+
+Для этой сборки также применимы сведения о .NET, NAudio, ONNX Runtime и управляемых привязках sherpa-onnx ниже. Модели GigaAM, Whisper и Qwen, а также CUDA и Vulkan в неё не входят.
+
+## Другие конфигурации и общие зависимости
+
 Egoist Voice распространяется вместе с речевыми моделями и нативными библиотеками сторонних
 авторов. Ниже перечислено всё, что попадает в установщик или в сборку, с указанием лицензии.
 

@@ -133,6 +133,7 @@ public static class BuiltInVocabulary
         new(["антигравити", "анти гравити", "antigravity"], "Antigravity"),
         new(["мсипи", "эмсипи", "эм си пи"], "MCP"),
         new(["гигачат", "гига чат", "gigachat"], "GigaChat"),
+        new(["тайни аср", "тайни эй эс ар", "тайни эй эс эр", "тайни asr", "tiny asr"], "TinyASR"),
         new(["гига ам", "гигаам", "gigaam", "гига эм", "гигаэм", "гига-эм", "gigi m", "gigi em", "gigi-m", "gigim", "giga m", "giga em", "иссаги гм", "иссаги джи эм"], "GigaAM"),
         new(["виспер", "уиспер", "вишпер"], "Whisper"),
         new(["кьювен", "квен", "квэн", "qwen"], "Qwen"),

@@ -3,13 +3,16 @@ using System.Diagnostics;
 namespace Egoist.Voice.Services;
 
 internal enum FieldAccess { Unknown, Sensitive, ReadOnly, Writable }
-internal enum FieldProbeStage { Confirmation, Initial, Return }
+internal enum FieldProbeStage { Confirmation, Initial, Return, Click }
 
 // Зависший провайдер не должен занять все рабочие потоки. После тайм-аута
 // слот остаётся за вызовом до его фактического завершения.
 internal sealed class FieldProbeLimiter
 {
     internal static readonly TimeSpan NormalBudget = TimeSpan.FromMilliseconds(160);
+    // Один уже начатый поиск под указателем вместо параллельных попыток
+    // на перестраивающемся дереве. Подтверждение перед записью не удлиняем.
+    internal static readonly TimeSpan ClickBudget = TimeSpan.FromMilliseconds(320);
     private static readonly TimeSpan ColdStartBudget = TimeSpan.FromSeconds(1);
     private readonly Dictionary<uint, int> _inFlight = [];
 
@@ -34,7 +37,13 @@ internal sealed class FieldProbeLimiter
             _inFlight[process] = count + 1;
         }
 
-        var query = Task.Run(() =>
+        void ReleaseSlot()
+        {
+            lock (_inFlight)
+                if (--_inFlight[process] == 0) _inFlight.Remove(process);
+        }
+
+        DictationField Query()
         {
             try
             {
@@ -48,21 +57,46 @@ internal sealed class FieldProbeLimiter
                 recording?.NoteSample(field);
                 return field;
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                AppLog.Write($"Field probe unavailable: stage={stage}, reason=provider");
+                // Сообщение исключения COM может содержать текст редактора.
+                var cause = error switch
+                {
+                    System.Windows.Automation.ElementNotAvailableException => "stale",
+                    System.Runtime.InteropServices.COMException => "com",
+                    UnauthorizedAccessException => "denied",
+                    InvalidOperationException => "invalid-state",
+                    _ => "other"
+                };
+                AppLog.Write($"Field probe unavailable: stage={stage}, reason=provider, cause={cause}");
                 return default;
             }
             finally
             {
-                lock (_inFlight)
-                    if (--_inFlight[process] == 0) _inFlight.Remove(process);
+                ReleaseSlot();
             }
-        });
+        }
+
+        // Синхронный UIA-вызов может зависнуть, а очередь пула под нагрузкой
+        // израсходовать бюджет ещё до первого обращения к провайдеру.
+        // Отдельный фоновый поток занимает уже зарезервированный слот.
+        Task<DictationField> query;
+        try
+        {
+            query = Task.Factory.StartNew(Query, CancellationToken.None, TaskCreationOptions.LongRunning,
+                TaskScheduler.Default);
+        }
+        catch (TaskSchedulerException)
+        {
+            ReleaseSlot();
+            AppLog.Write($"Field probe unavailable: stage={stage}, reason=scheduler");
+            return default;
+        }
         var watch = initial && confirmInitial is not null;
         try
         {
-            var field = await query.WaitAsync(watch ? ColdStartBudget : NormalBudget, token).ConfigureAwait(watch);
+            var budget = watch ? ColdStartBudget : stage == FieldProbeStage.Click ? ClickBudget : NormalBudget;
+            var field = await query.WaitAsync(budget, token).ConfigureAwait(watch);
             if (initial && field.Access is FieldAccess.Writable or FieldAccess.ReadOnly)
             {
                 var delayed = Stopwatch.GetElapsedTime(started, field.ObservedAt) > NormalBudget;
@@ -77,7 +111,7 @@ internal sealed class FieldProbeLimiter
         catch (TimeoutException)
         {
             AppLog.Write($"Field probe unavailable: stage={stage}, reason=timeout");
-            return default;
+            return DictationField.TimedOut;
         }
     }
 }
@@ -91,7 +125,11 @@ internal readonly record struct DictationField(
     internal uint? FocusSampleTick { get; init; }
     internal bool ClickConfirmed { get; init; }
     internal nint Monitor { get; init; }
+    internal System.Windows.Rect HighlightBounds { get; init; }
     internal uint ProviderProcess { get; init; }
+    internal object? AccessibleEditor { get; init; }
+    internal bool ProbeTimedOut { get; private init; }
+    internal static DictationField TimedOut => new(FieldAccess.Unknown) { ProbeTimedOut = true };
     internal int ControlTypeId { get; init; }
     internal bool ProcessFromWindow { get; init; }
     // Отличаем неответивший EDIT от заполненного. Обе ситуации запрещают вставку.
@@ -103,10 +141,23 @@ internal readonly record struct DictationField(
         (!DigitsOnly || !prepared.AsSpan().ContainsAnyExceptInRange('0', '9'));
 
     internal bool IsSameField(DictationField other) =>
+        ReferenceEquals(AccessibleEditor, other.AccessibleEditor) &&
         ProviderProcess == other.ProviderProcess && ProcessFromWindow == other.ProcessFromWindow &&
         ControlTypeId == other.ControlTypeId && Focus == other.Focus &&
         (Focus != 0 || RuntimeId is { Length: > 0 }) &&
         RuntimeId.AsSpan().SequenceEqual(other.RuntimeId);
+
+    // Во время перерисовки Chromium UIA на несколько кадров показывает
+    // оболочку вместо редактора. Это повод дождаться его, но не цель вставки.
+    internal bool IsTransientContainerFor(DictationField origin) =>
+        Access == FieldAccess.ReadOnly && origin.Access == FieldAccess.Writable &&
+        (ControlTypeId == System.Windows.Automation.ControlType.Group.Id ||
+         ControlTypeId == System.Windows.Automation.ControlType.Document.Id) &&
+        (origin.ControlTypeId == System.Windows.Automation.ControlType.Edit.Id ||
+         origin.ControlTypeId == System.Windows.Automation.ControlType.Document.Id) &&
+        origin.RuntimeId is { Length: > 0 } && origin.FocusSampleTick.HasValue && origin.ObservedAt > 0 &&
+        origin.ProviderProcess != 0 && ProviderProcess == origin.ProviderProcess &&
+        origin.Focus != 0 && Focus == origin.Focus && !origin.IsSameField(this);
 
     internal string PrepareText(string text)
     {

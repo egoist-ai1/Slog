@@ -6,6 +6,7 @@ namespace Egoist.Voice;
 public partial class MainWindow
 {
     private Task? _modelWarmupTask;
+    private ModelTransferProgress? _tinyLoadProgress;
     private const string ModelPreparingLabel = "Готовлю модель";
 
     /// <summary>
@@ -41,6 +42,9 @@ public partial class MainWindow
 
     private async Task WarmUpAsync(bool showProgress)
     {
+        var tiny = _transcription is RussianSpeechQualityService { SupportsLivePreview: true };
+        if (tiny)
+            _tinyLoadProgress = new("TinyASR", 1, 1, ModelTransferStage.Loading, 0, 0, 0, 0);
         var progress = new Progress<ModelProgress>(value =>
         {
             if (_disposed) return;
@@ -59,6 +63,9 @@ public partial class MainWindow
         try
         {
             await _transcription.WarmUpAsync(progress, _lifetimeCancellation.Token);
+            if (tiny && _transcription is RussianSpeechQualityService { PrimaryAvailable: true })
+                AppLog.Write("TinyASR ready");
+            _tinyLoadProgress = null;
             ScheduleIdleWorkingSetCheck();
             if (!_disposed && showProgress && !_isRecording && !_isProcessing)
             {
@@ -74,6 +81,9 @@ public partial class MainWindow
         catch (Exception exception)
         {
             AppLog.Write("Model warm-up failed", exception);
+            if (tiny)
+                _tinyLoadProgress = new("TinyASR", 1, 1, ModelTransferStage.Failed, 0, 0, 0, 0,
+                    Error: "Восстановите комплект TinyASR целиком и повторите запуск.");
             if (!_disposed && showProgress && !_isRecording && !_isProcessing)
             {
                 ShowError("Модель не готова");

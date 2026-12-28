@@ -36,6 +36,12 @@ public sealed class AudioTranscriptComposerTests
     [InlineData("цена 42 и 7", "Цена 41, и 9.", "Цена 42, и 7.")]
     [InlineData("привет мир", "Привет?!. Мир:;", "Привет?!. Мир:;")]
     [InlineData("три два один", "Три три два один один!", "три два один!")]
+    [InlineData("проверь проект ещё", "Проверь проект.", "Проверь проект ещё")]
+    [InlineData("я не знаю", "Я не.", "Я не знаю")]
+    [InlineData("проверь проект и тесты", "Проверь проект!", "Проверь проект и тесты")]
+    [InlineData("он спросил что дальше", "Он спросил: что?", "Он спросил: что дальше")]
+    [InlineData("я не знаю", "Я не знаю.", "Я не знаю.")]
+    [InlineData("я не знаю", "Я не знаю, что сказать.", "Я не знаю,")]
     public void Alignment_projects_surface_but_never_secondary_words(
         string primary, string secondary, string expected)
     {

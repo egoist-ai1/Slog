@@ -222,8 +222,9 @@ internal sealed class ForegroundApplicationMonitor : IDisposable
         // game held earlier — which would either kill the trigger in an ordinary application or,
         // worse, fire it inside a game.
         var wasGame = _isGame;
-        Apply(_describe(processId));
-        ChromiumFieldWarmup.OnForeground(window, processId, _processName, leavingGame: wasGame);
+        var application = _describe(processId);
+        Apply(application);
+        ChromiumFieldWarmup.OnForeground(window, processId, application, leavingGame: wasGame);
     }
 
     private void Apply(ForegroundApplication application)

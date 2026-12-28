@@ -21,6 +21,10 @@ public sealed record DictationSettings
     [JsonPropertyName("preserveSpokenWords")] public bool PreserveSpokenWords { get; init; } = true;
     [JsonPropertyName("formatSpeechPunctuation")] public bool FormatSpeechPunctuation { get; init; } = true;
     [JsonPropertyName("contextualTerms")] public bool ContextualTerms { get; init; } = true;
+    [JsonPropertyName("inlineDictation")] public bool InlineDictation { get; init; } = true;
+    [JsonPropertyName("usePersonalHints")] public bool UsePersonalHints { get; init; } = VoiceRuntimeProfile.PersonalTiny;
+    [JsonPropertyName("rememberClickedField")] public bool RememberClickedField { get; init; } = true;
+    [JsonPropertyName("translateToEnglish")] public bool TranslateToEnglish { get; init; }
     [JsonPropertyName("structureDictation")] public bool StructureDictation { get; init; } = true;
     [JsonPropertyName("unloadFormatterOnIdle")] public bool UnloadFormatterOnIdle { get; init; }
     [JsonPropertyName("formatWithQwen")] public bool FormatWithQwen { get; init; }
@@ -88,7 +92,9 @@ public sealed class DictationSettingsService
     public string DictionaryPath => Path.Combine(_root, "dictionary.json");
     internal CorrectionStore Corrections => new(Path.Combine(_root, "corrections.json"));
 
-    public DictationSettings Load()
+    public DictationSettings Load() => ReadSettings() ?? DictationSettings.Default;
+
+    private DictationSettings? ReadSettings()
     {
         try
         {
@@ -96,17 +102,24 @@ public sealed class DictationSettingsService
             {
                 return DictationSettings.Default;
             }
-            return JsonSerializer.Deserialize<DictationSettings>(File.ReadAllText(SettingsPath), Json)
-                ?? DictationSettings.Default;
+            return JsonSerializer.Deserialize<DictationSettings>(File.ReadAllText(SettingsPath), Json);
         }
         catch (Exception exception)
         {
             AppLog.Write("Could not load dictation settings; using defaults", exception);
-            return DictationSettings.Default;
+            return null;
         }
     }
 
-    public void Save(DictationSettings settings)
+    internal bool TrySetEnglishTranslation(bool enabled)
+    {
+        // Если исходный файл не прочитан, не заменяем всё остальное значениями по умолчанию.
+        return ReadSettings() is { } current && TrySave(current with { TranslateToEnglish = enabled });
+    }
+
+    public void Save(DictationSettings settings) => TrySave(settings);
+
+    private bool TrySave(DictationSettings settings)
     {
         try
         {
@@ -114,10 +127,32 @@ public sealed class DictationSettingsService
             var temporary = SettingsPath + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(settings, Json));
             File.Move(temporary, SettingsPath, overwrite: true);
+            return true;
         }
         catch (Exception exception)
         {
             AppLog.Write("Could not save dictation settings", exception);
+            return false;
+        }
+    }
+
+    internal sealed record DictionarySnapshot(UserDictionary Dictionary, TinyVocabulary Bias);
+
+    internal DictionarySnapshot? ReadDictionarySnapshot()
+    {
+        try
+        {
+            var json = File.ReadAllText(DictionaryPath);
+            var terms = JsonSerializer.Deserialize<UserDictionaryFile>(json, Json)?.Terms;
+            if (terms is null || terms.Any(t => t is null || string.IsNullOrWhiteSpace(t.Written) ||
+                (t.Spoken?.Any(s => !string.IsNullOrWhiteSpace(s)) != true && string.IsNullOrWhiteSpace(t.Pattern))))
+                return null;
+            var rules = UserDictionary.FromTerms(BuiltInVocabulary.Terms.Concat(terms));
+            return new(rules, TinyVocabulary.FromTerms(terms));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            return null;
         }
     }
 

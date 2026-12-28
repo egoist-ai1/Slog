@@ -74,6 +74,9 @@ public sealed class AudioCaptureService : IAudioCaptureService
     private bool _lastIdleSilent;
     private volatile bool _emitIdleLevels = true;
     private TaskCompletionSource? _tailWait;
+    private TaskCompletionSource? _settledWait;
+    private long _settledRelease;
+    private bool _guardLateOnset;
 
     /// <summary>
     /// В простое (вне записи) можно отключить 50 Гц рассылку LevelChanged/TimbreChanged и проредить
@@ -301,6 +304,15 @@ public sealed class AudioCaptureService : IAudioCaptureService
     /// </summary>
     public void Start(long pressTimestamp) => StartCore(pressTimestamp);
 
+    // Читает фоновый потребитель. Колбэк WASAPI не знает о предпросмотре,
+    // а SamplesAvailable по-прежнему публикует только законченную запись.
+    internal float[]? ReadLiveSamples(long pressTimestamp, int offset)
+    {
+        lock (_sync)
+            return _disposed || _stopRequested || _sessionPressTimestamp != pressTimestamp
+                ? null : _buffer?.ReadLiveSamples(offset);
+    }
+
     internal float[]? ReadLiveWindow(long pressTimestamp, ref long previousOffset, out long windowStart)
     {
         WaveFormat format;
@@ -491,6 +503,48 @@ public sealed class AudioCaptureService : IAudioCaptureService
     /// </summary>
     public Task<AudioCaptureResult> StopAsync(long releaseTimestamp, CancellationToken cancellationToken) =>
         StopCoreAsync(releaseTimestamp, cancellationToken);
+
+    // Ровно одно уведомление на запись. Не опрашиваем микрофон таймером.
+    // В колбэке только проверяем готовность, копируем и декодируем вне него.
+    internal async Task<bool> WaitForSettledSpeechAsync(long release, Task stopping, CancellationToken token,
+        bool guardLateOnset = false)
+    {
+        TaskCompletionSource ready;
+        lock (_sync)
+        {
+            if (stopping.IsCompleted || _settledWait is not null || _buffer?.IsSessionActive != true ||
+                _stopRequested && release != _tailRelease) return false;
+            _settledRelease = release;
+            _guardLateOnset = guardLateOnset;
+            ready = _settledWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            CheckSettledLocked();
+        }
+        try
+        {
+            return await Task.WhenAny(stopping, ready.Task).WaitAsync(token).ConfigureAwait(false) == ready.Task;
+        }
+        finally
+        {
+            lock (_sync)
+                if (ReferenceEquals(_settledWait, ready)) _settledWait = null;
+        }
+    }
+
+    private void CheckSettledLocked()
+    {
+        if (_settledWait is not { Task.IsCompleted: false } ready || !_stopRequested ||
+            _settledRelease != _tailRelease || _tailWait is not { Task.IsCompleted: false }) return;
+        var elapsed = (_clock() - _tailRelease) / (double)System.Diagnostics.Stopwatch.Frequency;
+        if (elapsed is >= 0.180 and <= 0.820 && _buffer?.CanPrepareTail(_tailRelease, _guardLateOnset) == true)
+            ready.TrySetResult();
+    }
+
+    internal float[]? TryCopySettledSpeech(long releaseTimestamp, bool guardLateOnset = false)
+    {
+        lock (_sync)
+            return _stopRequested && _tailRelease == releaseTimestamp && _tailWait is { Task.IsCompleted: false }
+                ? _buffer?.TryCopySettledSpeech(releaseTimestamp, guardLateOnset) : null;
+    }
 
     private async Task<AudioCaptureResult> StopCoreAsync(long? releaseTimestamp, CancellationToken cancellationToken)
     {
@@ -912,10 +966,11 @@ public sealed class AudioCaptureService : IAudioCaptureService
     private void CheckTailLocked()
     {
         if (_tailWait is { Task.IsCompleted: false } wait && _buffer is { IsSessionActive: true } buffer
-            && buffer.IsTailComplete(_tailRelease, ReleaseTailMinimum, ReleaseTailSilence, ReleaseTailMaximum))
+            && buffer.TrySealTail(_tailRelease))
         {
             wait.TrySetResult();
         }
+        else if (_settledWait is not null) CheckSettledLocked();
     }
 
     private CaptureSessionBuffer? TakeRetainedBuffer(string deviceId, WaveFormat format)
@@ -1165,6 +1220,17 @@ public sealed class AudioCaptureService : IAudioCaptureService
         }
 
         var readableFormat = format.AsStandardWaveFormat();
+        // Live windows contain complete device frames. Reuse the capture decoder and its
+        // pooled mono blocks instead of allocating a second waveform before returning it.
+        if (format.BlockAlign > 0 && raw.Length % format.BlockAlign == 0 && readableFormat.Channels is 1 or 2 &&
+            (readableFormat.Encoding == WaveFormatEncoding.IeeeFloat && readableFormat.BitsPerSample == 32 ||
+             readableFormat.Encoding == WaveFormatEncoding.Pcm && readableFormat.BitsPerSample == 16))
+        {
+            using var converter = new StreamingCaptureConverter(readableFormat);
+            converter.Append(raw.Span);
+            return converter.Complete();
+        }
+
         if (!MemoryMarshal.TryGetArray(raw, out var segment))
         {
             segment = new ArraySegment<byte>(raw.ToArray());
@@ -1206,35 +1272,55 @@ public sealed class AudioCaptureService : IAudioCaptureService
         var directory = Path.Combine(
             Egoist.Voice.Core.VoiceRuntimeProfile.DataRoot, "Temp");
         Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, $"voice-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}.wav");
-        await Task.Run(() =>
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            using var writer = new WaveFileWriter(path, new WaveFormat(OutputSampleRate, 16, 1));
-            var buffer = ArrayPool<byte>.Shared.Rent(8192);
-            try
-            {
-                var sampleOffset = 0;
-                while (sampleOffset < samples.Length)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var count = Math.Min(buffer.Length / 2, samples.Length - sampleOffset);
-                    for (var index = 0; index < count; index++)
-                    {
-                        var pcm = (short)Math.Round(Math.Clamp(samples[sampleOffset + index], -1, 1) * short.MaxValue);
-                        buffer[index * 2] = (byte)pcm;
-                        buffer[(index * 2) + 1] = (byte)(pcm >> 8);
-                    }
-                    writer.Write(buffer, 0, count * 2);
-                    sampleOffset += count;
-                }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-            }
-        }, cancellationToken).ConfigureAwait(false);
+        var path = Path.Combine(directory, $"voice-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}.wav");
+        await Task.Run(() => WriteTake(path, samples, cancellationToken), cancellationToken).ConfigureAwait(false);
         return path;
+    }
+
+    internal static void WriteTake(string path, float[] samples, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        // Own the path only after CreateNew succeeds. A failed or cancelled write must
+        // never leave a partial recording behind or erase an existing take.
+        var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using (stream)
+                WriteWave(stream, samples, cancellationToken);
+        }
+        catch
+        {
+            try { File.Delete(path); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                AppLog.Write($"Could not remove incomplete recording ({error.GetType().Name}).");
+            }
+            throw;
+        }
+    }
+
+    internal static void WriteWave(Stream stream, ReadOnlySpan<float> samples, CancellationToken cancellationToken)
+    {
+        using var writer = new WaveFileWriter(stream, new WaveFormat(OutputSampleRate, 16, 1));
+        var buffer = ArrayPool<byte>.Shared.Rent(8192);
+        try
+        {
+            while (!samples.IsEmpty)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var count = Math.Min(buffer.Length / sizeof(short), samples.Length);
+                var pcm = MemoryMarshal.Cast<byte, short>(buffer.AsSpan(0, count * sizeof(short)));
+                for (var index = 0; index < count; index++)
+                    pcm[index] = (short)Math.Round(Math.Clamp(samples[index], -1, 1) * short.MaxValue);
+                writer.Write(buffer, 0, count * sizeof(short));
+                samples = samples[count..];
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
     }
 
     internal static string? DescribeRejection(SpeechRejection rejection) => rejection switch

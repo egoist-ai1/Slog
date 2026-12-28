@@ -156,12 +156,12 @@ public partial class MainWindow
         EnforceRecordingDurationLimit();
     }
 
-    /// <summary>Нажатие принято, захват открывается: компактный диск без текста.</summary>
+    /// <summary>Нажатие принято. Отмена доступна уже при открытии микрофона.</summary>
     private void SetArmingState()
     {
         _isFinishingTail = false;
         TailArc.Visibility = Visibility.Collapsed;
-        ApplyVisualStateLayout(new CapsuleVisualState(CapsuleVisualStateKind.Arming));
+        ApplyVisualStateLayout(new CapsuleVisualState(CapsuleVisualStateKind.Arming, CanCancel: true));
         StopWaveformAnimation();
         SetStateDisc(System.Windows.Media.Brushes.Transparent);
         SetStateBorder(IdleBorderBrush);
@@ -256,9 +256,19 @@ public partial class MainWindow
     private static readonly TimeSpan SuccessHoldDelay = TimeSpan.FromMilliseconds(560);
     private static readonly TimeSpan ErrorHoldDelay = TimeSpan.FromSeconds(2.5);
 
-    private void ShowClipboardFallback()
+    private void ShowClipboardFallback(ManualPasteCause cause = ManualPasteCause.Copied)
     {
-        ApplyVisualStateLayout(new CapsuleVisualState(CapsuleVisualStateKind.Clipboard, "Ctrl+V"));
+        var label = cause switch
+        {
+            ManualPasteCause.FocusChanged => "Поле изменилось",
+            ManualPasteCause.UserInput => "Ввод продолжен",
+            ManualPasteCause.ReadOnly => "Только чтение",
+            ManualPasteCause.FieldLimit => "Ограничение поля",
+            ManualPasteCause.CheckResult => "Проверьте вставку",
+            _ => "Скопировано"
+        };
+        ApplyVisualStateLayout(new CapsuleVisualState(CapsuleVisualStateKind.Clipboard, label,
+            ShowPasteShortcut: cause != ManualPasteCause.CheckResult));
         StopWaveformAnimation();
         SetStateDisc(SuccessDiscBrush);
         SetStateBorder(IdleBorderBrush);
@@ -356,7 +366,10 @@ public partial class MainWindow
     {
         if (!IsReducedMotion && CanRenderCapsuleMotion)
         {
-            ((Storyboard)Resources[resourceKey]).Begin(this, true);
+            var animation = (Storyboard)Resources[resourceKey];
+            if (resourceKey == "ProcessingStoryboard" && !animation.IsFrozen)
+                Timeline.SetDesiredFrameRate(animation, Math.Min(_motionFrameRate, 60));
+            animation.Begin(this, true);
         }
     }
 
@@ -383,17 +396,21 @@ public partial class MainWindow
     /// land on it by navigation. A polite live region is therefore the only channel: the state is
     /// announced where the user already is, without moving them.
     /// </remarks>
-    private void AnnounceState(CapsuleVisualState state)
+    private void AnnounceState(CapsuleVisualState state, bool english)
     {
         var announcement = state.Kind switch
         {
+            CapsuleVisualStateKind.Listening when english => "Запись идёт. Перевод на английский",
             CapsuleVisualStateKind.Listening => "Запись идёт",
             CapsuleVisualStateKind.Arming => "Подготовка записи",
+            CapsuleVisualStateKind.Recognizing when english && state.Label == "Перевожу" => "Перевожу на английский",
             CapsuleVisualStateKind.Recognizing => state.Progress is null
                 ? state.Label ?? "Распознавание"
                 : $"{state.Label} {state.Progress:0} процентов",
             CapsuleVisualStateKind.Success => state.Label is null or "Вставлено" ? "Текст вставлен" : state.Label,
-            CapsuleVisualStateKind.Clipboard => "Текст скопирован, нажмите Ctrl+V",
+            CapsuleVisualStateKind.Clipboard => state.ShowPasteShortcut
+                ? $"{state.Label}. Текст в буфере. Выберите поле и нажмите Ctrl+V"
+                : "Проверьте, появился ли текст. Копия осталась в буфере",
             CapsuleVisualStateKind.Error => $"Ошибка: {state.Label}",
             CapsuleVisualStateKind.Downloading => state.Label ?? "Загрузка модели",
             _ => "Готово"
@@ -420,11 +437,18 @@ public partial class MainWindow
 
     private void ApplyVisualStateLayout(CapsuleVisualState state)
     {
-        if (_lastVisualLayout == state) return;
+        // Язык записи закрепляется при старте. В предпросмотре нет активной записи.
+        var english = state.Kind is CapsuleVisualStateKind.Listening or CapsuleVisualStateKind.Recognizing &&
+            (_activeTakes.Count > 0 ? _activeTakes[^1].Translation is not null : _currentTextSettings.TranslateToEnglish);
+        var languageVisibility = english ? Visibility.Visible : Visibility.Collapsed;
+        var languageChanged = TranslationLanguage.Visibility != languageVisibility;
+        if (_lastVisualLayout == state && !languageChanged) return;
         _lastVisualLayout = state;
         var stateChanged = _lastVisualStateKind != state.Kind;
         _lastVisualStateKind = state.Kind;
-        MicIcon.Visibility = state.Kind is CapsuleVisualStateKind.Ready or CapsuleVisualStateKind.Arming or CapsuleVisualStateKind.Listening or CapsuleVisualStateKind.Recognizing
+        TranslationLanguage.Visibility = languageVisibility;
+        MicIcon.Visibility = !english && state.Kind is (CapsuleVisualStateKind.Ready or CapsuleVisualStateKind.Arming
+            or CapsuleVisualStateKind.Listening or CapsuleVisualStateKind.Recognizing)
             ? Visibility.Visible : Visibility.Collapsed;
         CheckIcon.Visibility = state.Kind == CapsuleVisualStateKind.Success
             ? Visibility.Visible : Visibility.Collapsed;
@@ -440,17 +464,24 @@ public partial class MainWindow
             !string.Equals(recLabel, "Распознаю", StringComparison.Ordinal);
         var labelText = state.Kind switch
         {
-            CapsuleVisualStateKind.Clipboard when string.Equals(state.Label, "Ctrl+V", StringComparison.Ordinal) => "Скопировано · Ctrl+V",
             CapsuleVisualStateKind.Ready or CapsuleVisualStateKind.Success or CapsuleVisualStateKind.Clipboard
                 or CapsuleVisualStateKind.Error or CapsuleVisualStateKind.Downloading => state.Label,
             CapsuleVisualStateKind.Recognizing when hasCustomRecognizingLabel => state.Label,
             _ => null
         };
         var showLabel = !string.IsNullOrWhiteSpace(labelText);
+        var translating = showDots && labelText == "Перевожу";
+        StatusContent.Orientation = translating
+            ? System.Windows.Controls.Orientation.Vertical : System.Windows.Controls.Orientation.Horizontal;
+        ProcessingScale.ScaleX = translating ? 0.8 : 1;
+        ProcessingScale.ScaleY = translating ? 0.55 : 1;
+        StateLabel.FontSize = translating ? 12 : 13;
         StateLabel.Text = labelText ?? string.Empty;
+        PasteShortcut.Visibility = state.ShowPasteShortcut ? Visibility.Visible : Visibility.Collapsed;
         StateLabel.Visibility = showLabel ? Visibility.Visible : Visibility.Collapsed;
         ProcessingDots.Visibility = showDots ? Visibility.Visible : Visibility.Collapsed;
-        ProcessingDots.Margin = showLabel && showDots ? new Thickness(7, 1, 0, 0) : new Thickness(0);
+        ProcessingDots.Margin = translating ? new Thickness(0, 3, 0, 3)
+            : showLabel && showDots ? new Thickness(7, 1, 0, 0) : new Thickness(0);
         Waveform.Visibility = state.Kind == CapsuleVisualStateKind.Listening
             ? Visibility.Visible : Visibility.Collapsed;
         if (state.Kind != CapsuleVisualStateKind.Listening)
@@ -468,24 +499,27 @@ public partial class MainWindow
             ? label
             : "Перетащить (Двойной клик — настройки, правый клик — меню)";
         SetCancelActionVisible(state.CanCancel);
-        AnnounceState(state);
+        AnnounceState(state, english);
 
-        var thinking = showDots && !showLabel;
-        StateGlyph.Visibility = thinking ? Visibility.Collapsed : Visibility.Visible;
+        var thinking = showDots && !showLabel && !english;
+        var glyphVisibility = thinking ? Visibility.Collapsed : Visibility.Visible;
+        var glyphChanged = StateGlyph.Visibility != glyphVisibility || languageChanged;
+        StateGlyph.Visibility = glyphVisibility;
         Grid.SetColumn(CenterContent, thinking ? 0 : 2);
         Grid.SetColumnSpan(CenterContent, thinking ? 3 : 1);
-        Grid.SetColumnSpan(StateGlyph, state.Kind == CapsuleVisualStateKind.Arming ? 5 : 1);
-        GapColumn.Width = new GridLength(state.Kind == CapsuleVisualStateKind.Arming ? 0 : 4);
         ActionDividerColumn.Width = new GridLength(state.CanCancel ? 4 : 0);
         ActionColumn.Width = new GridLength(state.CanCancel ? 24 : 0);
-        AnimateCapsuleWidth(WidthForState(state, showLabel, showDots),
-            opening: state.Kind == CapsuleVisualStateKind.Listening);
+        AnimateCapsuleWidth(WidthForState(state, showLabel, showDots, english, translating));
 
-        if (stateChanged) ApplyThemeToCapsule();
+        if (stateChanged || glyphChanged) ApplyThemeToCapsule();
 
         if (stateChanged && CanRenderCapsuleMotion && !IsReducedMotion)
         {
-            ((Storyboard)Resources["StateTransitionStoryboard"]).Begin(this, true);
+            // У точек уже есть своя анимация. Второе затухание превращало
+            // короткое распознавание в почти пустой кадр с одним крестиком.
+            var transition = (Storyboard)Resources["StateTransitionStoryboard"];
+            if (thinking) transition.Stop(this);
+            else transition.Begin(this, true);
         }
     }
 
@@ -526,11 +560,7 @@ public partial class MainWindow
         _isFinishingTail = false;
         TailArc.Visibility = Visibility.Collapsed;
 
-        CapsuleShell.Opacity = 1;
-        ShellScale.ScaleX = 1;
-        ShellScale.ScaleY = 1;
-        ShellTranslate.X = 0;
-        ShellTranslate.Y = 0;
+        RestoreShellRest();
         StateDiscScale.ScaleX = 1;
         StateDiscScale.ScaleY = 1;
         StateContentTranslate.X = 0;
@@ -541,9 +571,7 @@ public partial class MainWindow
         DownloadIcon.Opacity = 1;
         CheckScale.ScaleX = 1;
         CheckScale.ScaleY = 1;
-        ProcessingDot1.Opacity = 0.4;
-        ProcessingDot2.Opacity = 0.4;
-        ProcessingDot3.Opacity = 0.4;
+        ProcessingDot1.Opacity = ProcessingDot2.Opacity = ProcessingDot3.Opacity = 1;
         ProcessingDot1Scale.ScaleX = ProcessingDot1Scale.ScaleY = 1;
         ProcessingDot2Scale.ScaleX = ProcessingDot2Scale.ScaleY = 1;
         ProcessingDot3Scale.ScaleX = ProcessingDot3Scale.ScaleY = 1;
@@ -566,7 +594,9 @@ public partial class MainWindow
         BuildWaveform();
         var foreground = EffectiveTheme == EffectiveAppTheme.HighContrast
             ? System.Windows.SystemColors.WindowTextBrush : PrimaryTextBrush;
-        ProcessingDot1.Fill = ProcessingDot2.Fill = ProcessingDot3.Fill = foreground;
+        ProcessingDot1.Fill = ProcessingDot2.Fill = ProcessingDot3.Fill =
+            EffectiveTheme != EffectiveAppTheme.HighContrast && StateGlyph.Visibility == Visibility.Collapsed
+                ? AccentBrush : foreground;
         StartRing.Stroke = TailArc.Stroke = EffectiveTheme == EffectiveAppTheme.HighContrast
             ? System.Windows.SystemColors.WindowTextBrush : AccentBrush;
         SetStateDisc(_lastVisualStateKind switch
@@ -580,12 +610,16 @@ public partial class MainWindow
         {
             RootBorder.PhysicalStroke = 1.6;
             RootBorder.Background = System.Windows.SystemColors.WindowBrush;
+            CloseButton.Background = System.Windows.SystemColors.WindowBrush;
+            TranslationLanguage.Foreground = System.Windows.SystemColors.HighlightTextBrush;
             CloseButton.Foreground = System.Windows.SystemColors.WindowTextBrush;
             RootBorder.BorderBrush = System.Windows.SystemColors.WindowTextBrush;
             SetMicStroke(_lastVisualStateKind is CapsuleVisualStateKind.Listening or CapsuleVisualStateKind.Recognizing
                 ? System.Windows.SystemColors.HighlightTextBrush : System.Windows.SystemColors.WindowTextBrush);
             SetStroke(CheckIcon, System.Windows.SystemColors.WindowTextBrush);
             ClipboardIcon.Foreground = System.Windows.SystemColors.WindowTextBrush;
+            PasteShortcut.Background = System.Windows.SystemColors.HighlightBrush;
+            PasteKeys.Foreground = System.Windows.SystemColors.HighlightTextBrush;
             SpinnerOrbit.Stroke = System.Windows.SystemColors.WindowTextBrush;
             DownloadIcon.Foreground = System.Windows.SystemColors.WindowTextBrush;
             SetStroke(ErrorIcon, System.Windows.SystemColors.WindowTextBrush);
@@ -597,6 +631,8 @@ public partial class MainWindow
         else
         {
             RootBorder.Background = SurfaceBrush;
+            CloseButton.Background = CapsuleRimBrush;
+            TranslationLanguage.Foreground = CapsuleInkBrush;
             RootBorder.BorderBrush = _lastVisualStateKind switch
             {
                 CapsuleVisualStateKind.Listening or CapsuleVisualStateKind.Recognizing => ActiveBorderBrush,
@@ -609,6 +645,8 @@ public partial class MainWindow
             CloseButton.Foreground = CapsuleMutedBrush;
             SetStroke(CheckIcon, AccentBrush);
             ClipboardIcon.Foreground = PrimaryTextBrush;
+            PasteShortcut.Background = AccentBrush;
+            PasteKeys.Foreground = CapsuleInkBrush;
             SpinnerOrbit.Stroke = AccentBrush;
             DownloadIcon.Foreground = AccentBrush;
             SetStroke(ErrorIcon, ErrorBrush);
@@ -647,16 +685,20 @@ public partial class MainWindow
             : brush;
 
     private const double ListeningWidth = 128;
+    private const double ProcessingWidth = 76;
     private const double TimedWidth = 172;
 
-    private double WidthForState(CapsuleVisualState state, bool showLabel, bool showDots)
+    private double WidthForState(CapsuleVisualState state, bool showLabel, bool showDots, bool english, bool translating)
     {
-        if (state.Kind == CapsuleVisualStateKind.Arming) return 40;
+        if (state.Kind == CapsuleVisualStateKind.Arming) return IsVisible ? ListeningWidth : ProcessingWidth;
         if (state.Kind == CapsuleVisualStateKind.Listening) return ListeningWidth;
-        if (!showLabel && showDots) return 76;
+        if (!showLabel && showDots) return english ? ListeningWidth : ProcessingWidth;
         if (state.Progress.HasValue) return 256;
         StateLabel.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
-        var content = StateLabel.DesiredSize.Width + (showDots ? 28 : 0);
+        PasteShortcut.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        if (translating) return Math.Max(ListeningWidth, StateLabel.DesiredSize.Width + 68);
+        if (state.Kind == CapsuleVisualStateKind.Success && state.Label == "Вставлено") return ListeningWidth;
+        var content = StateLabel.DesiredSize.Width + PasteShortcut.DesiredSize.Width + (showDots ? 28 : 0);
         return Math.Clamp(Math.Ceiling(content + (state.CanCancel ? 76 : 52)), 96, 256);
     }
 
@@ -673,7 +715,7 @@ public partial class MainWindow
     /// <summary>Номер последней запущенной анимации ширины: Completed вытесненной анимации игнорируется.</summary>
     private int _capsuleWidthVersion;
 
-    private void AnimateCapsuleWidth(double targetWidth, bool opening = false)
+    private void AnimateCapsuleWidth(double targetWidth)
     {
         // Сравниваем с целью, а не с ActualWidth: ActualWidth отстаёт на такт и при нажатии во время
         // идущей анимации закрытия принимал старую ширину за «уже достигнуто».
@@ -696,35 +738,28 @@ public partial class MainWindow
         var currentWidth = CapsuleBody.Width;
         if (double.IsNaN(currentWidth) || currentWidth <= 0) currentWidth = CapsuleBody.ActualWidth;
 
-        if (opening && targetWidth > currentWidth)
-        {
-            // «Раскрытие под волну»: 160 мс, перелёт не больше 2 %.
-            var spring = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.HoldEnd };
-            spring.KeyFrames.Add(new LinearDoubleKeyFrame(currentWidth, KeyTime.FromTimeSpan(TimeSpan.Zero)));
-            spring.KeyFrames.Add(new EasingDoubleKeyFrame(targetWidth * 1.02,
-                KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(110)), Motion.EaseOut()));
-            spring.KeyFrames.Add(new EasingDoubleKeyFrame(targetWidth,
-                KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(160)), Motion.EaseInOut()));
-            Timeline.SetDesiredFrameRate(spring, _motionFrameRate);
-            spring.Completed += (_, _) => VerifyCapsuleWidth(version);
-            CapsuleBody.BeginAnimation(FrameworkElement.WidthProperty, spring, HandoffBehavior.SnapshotAndReplace);
-            return;
-        }
-
-        var animation = new DoubleAnimation
-        {
-            From = currentWidth,
-            To = targetWidth,
-            Duration = TimeSpan.FromMilliseconds(210),
-            EasingFunction = Motion.QuinticEaseOut(),
-            FillBehavior = FillBehavior.HoldEnd
-        };
+        var animation = CreateCapsuleWidthAnimation(currentWidth, targetWidth);
         Timeline.SetDesiredFrameRate(animation, _motionFrameRate);
         animation.Completed += (_, _) => VerifyCapsuleWidth(version);
         CapsuleBody.BeginAnimation(
             FrameworkElement.WidthProperty,
             animation,
             HandoffBehavior.SnapshotAndReplace);
+    }
+
+    internal static DoubleAnimationUsingKeyFrames CreateCapsuleWidthAnimation(double currentWidth, double targetWidth)
+    {
+        // Во время короткого финала сразу показываем точки и удерживаем текущую ширину.
+        // BeginTime с задержкой вернул бы базовую ширину WPF при прерывании раскрытия.
+        var hold = targetWidth == ProcessingWidth && currentWidth > targetWidth
+            ? Motion.Content.TimeSpan : TimeSpan.Zero;
+        var animation = new DoubleAnimationUsingKeyFrames();
+        animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(currentWidth, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        if (hold > TimeSpan.Zero)
+            animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(currentWidth, KeyTime.FromTimeSpan(hold)));
+        animation.KeyFrames.Add(new EasingDoubleKeyFrame(targetWidth,
+            KeyTime.FromTimeSpan(hold + Motion.Disc.TimeSpan), hold > TimeSpan.Zero ? Motion.EaseInOut() : Motion.EaseOut()));
+        return animation;
     }
 
     /// <summary>
@@ -750,15 +785,14 @@ public partial class MainWindow
         ShellTranslate.BeginAnimation(TranslateTransform.YProperty, null);
     }
 
-    /// <summary>Начальное состояние входа: прозрачно, масштаб 0,94, сдвиг 6 (как From в EnterStoryboard).</summary>
+    /// <summary>Начальное состояние входа совпадает с EnterStoryboard.</summary>
     private void PrepareShellForEnter()
     {
         ClearShellLocalAnimations();
-        CapsuleShell.Opacity = 0;
-        var reduced = IsReducedMotion;
-        ShellScale.ScaleX = ShellScale.ScaleY = reduced ? 1 : 0.94;
+        CapsuleShell.Opacity = IsReducedMotion ? 1 : 0;
+        ShellScale.ScaleX = ShellScale.ScaleY = 1;
         ShellTranslate.X = 0;
-        ShellTranslate.Y = reduced ? 0 : 6;
+        ShellTranslate.Y = IsReducedMotion ? 0 : 4;
     }
 
     /// <summary>Состояние покоя оболочки; вызывается, когда вход завершён или остановлен.</summary>

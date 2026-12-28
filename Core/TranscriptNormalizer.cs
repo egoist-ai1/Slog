@@ -229,7 +229,8 @@ public static partial class TranscriptNormalizer
 
         if (IsQuestionSentence(trimmed))
         {
-            if (trimmed[^1] is '.' or ',' or ';' or ':' or '!' or '?' or '…')
+            var ending = trimmed.AsSpan().TrimEnd("»)]}”\"".AsSpan()).TrimEnd();
+            if (ending.IsEmpty || ending[^1] is '.' or ',' or ';' or ':' or '!' or '?' or '…')
             {
                 return segment;
             }

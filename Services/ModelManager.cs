@@ -452,8 +452,10 @@ public sealed class ModelManager : IModelManager
         }
     }
 
-    private string GetModelPath(ModelDescriptor descriptor) => Path.Combine(
-        _modelsRoot,
+    private string GetModelPath(ModelDescriptor descriptor) => GetModelPath(_modelsRoot, descriptor);
+
+    internal static string GetModelPath(string root, ModelDescriptor descriptor) => Path.Combine(
+        root,
         descriptor.Kind.ToString(),
         descriptor.Id,
         descriptor.FileName);

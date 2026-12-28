@@ -17,6 +17,22 @@ public sealed class QuietSpeechNormalizerTests
 
     private static double PeakDb(float[] samples) => 20 * Math.Log10(samples.Max(Math.Abs));
 
+    [Theory]
+    [InlineData(-80, false)]
+    [InlineData(-38, true)]
+    [InlineData(-14, false)]
+    public void Early_gain_check_agrees_with_final_normalization_and_leaves_input_intact(int db, bool needed)
+    {
+        foreach (var length in new[] { 6399, 6400, 15999, 16000, 192000 })
+        {
+            var samples = Tone(db, length);
+            var original = samples.ToArray();
+            Assert.Equal(needed, QuietSpeechNormalizer.RequiresGain(samples, out _));
+            Assert.Equal(needed, !ReferenceEquals(samples, QuietSpeechNormalizer.Apply(samples)));
+            Assert.True(original.AsSpan().SequenceEqual(samples));
+        }
+    }
+
     [Fact]
     public void File_chunk_uses_only_the_requested_audio_and_does_not_copy_normal_speech()
     {

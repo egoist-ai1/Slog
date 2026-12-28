@@ -15,13 +15,19 @@ internal sealed class StreamingCaptureConverter : IDisposable
 {
     private const int DecodeFrames = 4096;
     private const int PooledBlockSize = 4096;
-    // Keep the first 250 ms live preview independent of final conversion.
+    // The first live preview still arrives before the first WDL block.
     private const int IntegerRatioBlockSamples = 4096;
+    private const int FollowingBlockSamples = 1024;
     private readonly int _floatChannels;
+    private readonly int _pcm16Channels;
     private readonly CaptureChunkProvider? _source;
     private readonly ISampleProvider? _decoder;
     private readonly float[] _decoded;
     private readonly float[] _output;
+    private int _outputSize;
+    private readonly bool _shortBlocks;
+    private readonly bool _previewOnly;
+    private int _discarded;
     private readonly List<(float[] Buffer, int Count)> _blocks = [];
     private float[]? _currentBlock;
     private int _currentBlockCount;
@@ -33,13 +39,19 @@ internal sealed class StreamingCaptureConverter : IDisposable
     private int _sampleCount;
     private bool _finished;
 
-    internal StreamingCaptureConverter(WaveFormat format)
+    internal StreamingCaptureConverter(WaveFormat format, bool previewOnly = false)
     {
+        _previewOnly = previewOnly;
         var readable = format.AsStandardWaveFormat();
         if (readable.Encoding == WaveFormatEncoding.IeeeFloat && readable.BitsPerSample == 32 &&
             readable.Channels is 1 or 2)
         {
             _floatChannels = readable.Channels;
+        }
+        else if (readable.Encoding == WaveFormatEncoding.Pcm && readable.BitsPerSample == 16 &&
+                 readable.Channels is 1 or 2)
+        {
+            _pcm16Channels = readable.Channels;
         }
         else
         {
@@ -48,15 +60,11 @@ internal sealed class StreamingCaptureConverter : IDisposable
             if (_decoder.WaveFormat.Channels > 1)
                 _decoder = new DownmixToMonoSampleProvider(_decoder);
         }
-        _decoded = _floatChannels == 1 ? [] : new float[DecodeFrames];
-        _output = [];
         if (format.SampleRate != AudioCaptureService.OutputSampleRate)
         {
-            // Integer downsampling has no fractional phase across blocks. Process
-            // 256 ms at a time instead of reserving a second of WDL input and
-            // deferring the whole conversion of short takes until release.
-            var exactRatio = format.SampleRate % AudioCaptureService.OutputSampleRate == 0;
-            _output = new float[exactRatio ? IntegerRatioBlockSamples : AudioCaptureService.ConversionBlockSamples];
+            // Integer downsampling has no fractional phase across blocks.
+            _shortBlocks = previewOnly || format.SampleRate % AudioCaptureService.OutputSampleRate == 0;
+            _outputSize = _shortBlocks ? IntegerRatioBlockSamples : AudioCaptureService.ConversionBlockSamples;
             _resampler = new WdlResampler();
             _resampler.SetMode(true, 2, false);
             _resampler.SetFilterParms();
@@ -64,9 +72,13 @@ internal sealed class StreamingCaptureConverter : IDisposable
             _resampler.SetRates(format.SampleRate, AudioCaptureService.OutputSampleRate);
             Prepare();
         }
+        _decoded = _floatChannels == 1 || (_source is null && _resampler is not null)
+            ? []
+            : ArrayPool<float>.Shared.Rent(DecodeFrames);
+        _output = _outputSize == 0 ? [] : ArrayPool<float>.Shared.Rent(_outputSize);
     }
 
-    internal long RetainedSampleBytes => (long)_sampleCount * sizeof(float);
+    internal long RetainedSampleBytes => (long)(_sampleCount - _discarded) * sizeof(float);
 
     internal void Append(ReadOnlySpan<byte> bytes)
     {
@@ -76,12 +88,17 @@ internal sealed class StreamingCaptureConverter : IDisposable
             AppendFloat(MemoryMarshal.Cast<byte, float>(bytes));
             return;
         }
+        if (_pcm16Channels != 0)
+        {
+            AppendPcm16(MemoryMarshal.Cast<byte, short>(bytes));
+            return;
+        }
         while (!bytes.IsEmpty)
         {
             var consumed = _source!.Load(bytes);
             bytes = bytes[consumed..];
             int read;
-            while ((read = _decoder!.Read(_decoded, 0, _decoded.Length)) > 0)
+            while ((read = _decoder!.Read(_decoded, 0, DecodeFrames)) > 0)
                 AppendMono(_decoded.AsSpan(0, read));
         }
     }
@@ -95,12 +112,47 @@ internal sealed class StreamingCaptureConverter : IDisposable
         }
         while (samples.Length >= 2)
         {
-            var frames = Math.Min(samples.Length / 2, _decoded.Length);
+            // Downmix directly into WDL's requested input block when resampling.
+            var frames = Math.Min(samples.Length / 2, _resampler is null ? DecodeFrames : _inputNeeded - _inputWritten);
+            var mono = _resampler is null
+                ? _decoded.AsSpan(0, frames)
+                : _input.AsSpan(_inputOffset + _inputWritten, frames);
             var stereo = samples[..(frames * 2)];
             for (var i = 0; i < frames; i++)
-                _decoded[i] = (float)(((double)stereo[i * 2] + stereo[i * 2 + 1]) * 0.5);
-            AppendMono(_decoded.AsSpan(0, frames));
+            {
+                // Match DownmixToMonoSampleProvider's initial sum, including signed zero.
+                var sum = 0d + stereo[i * 2] + stereo[i * 2 + 1];
+                mono[i] = (float)(sum * 0.5);
+            }
+            if (_resampler is null) Store(mono);
+            else AdvanceInput(frames);
             samples = samples[stereo.Length..];
+        }
+    }
+
+    private void AppendPcm16(ReadOnlySpan<short> samples)
+    {
+        // Like the NAudio decoder, discard an incomplete frame at the end of each callback.
+        while (samples.Length >= _pcm16Channels)
+        {
+            var frames = Math.Min(samples.Length / _pcm16Channels,
+                _resampler is null ? DecodeFrames : _inputNeeded - _inputWritten);
+            var mono = _resampler is null
+                ? _decoded.AsSpan(0, frames)
+                : _input.AsSpan(_inputOffset + _inputWritten, frames);
+            if (_pcm16Channels == 1)
+            {
+                for (var i = 0; i < frames; i++)
+                    mono[i] = samples[i] / 32768f;
+            }
+            else
+            {
+                for (var i = 0; i < frames; i++)
+                    mono[i] = (samples[i * 2] + samples[i * 2 + 1]) / 65536f;
+            }
+            if (_resampler is null) Store(mono);
+            else AdvanceInput(frames);
+            samples = samples[(frames * _pcm16Channels)..];
         }
     }
 
@@ -115,39 +167,131 @@ internal sealed class StreamingCaptureConverter : IDisposable
         {
             var count = Math.Min(samples.Length, _inputNeeded - _inputWritten);
             samples[..count].CopyTo(_input.AsSpan(_inputOffset + _inputWritten));
-            _inputWritten += count;
             samples = samples[count..];
-            if (_inputWritten == _inputNeeded)
-            {
-                Store(_output.AsSpan(0, _resampler.ResampleOut(
-                    _output, 0, _inputWritten, _output.Length, 1)));
-                Prepare();
-            }
+            AdvanceInput(count);
         }
+    }
+
+    private void AdvanceInput(int count)
+    {
+        _inputWritten += count;
+        if (_inputWritten != _inputNeeded) return;
+        Store(_output.AsSpan(0, _resampler!.ResampleOut(
+            _output, 0, _inputWritten, _outputSize, 1)));
+        Prepare();
     }
 
     private int _outputLimit = int.MaxValue;
 
     internal void LimitOutput(int samples) => _outputLimit = Math.Min(_outputLimit, samples);
 
+    // Только уже выданные WDL сэмплы, включая начало записи из кольца.
+    // Не сбрасываем фильтр, не отдаём наружу память пула и не перечитываем
+    // всю фразу под блокировкой захвата. За один раз копируем не более 512 мс.
+    internal float[]? ReadLiveSamples(int offset)
+    {
+        if (_finished || _outputLimit != int.MaxValue || (uint)offset >= (uint)_sampleCount) return null;
+        if (offset < _discarded) throw new InvalidOperationException("Предпросмотр отстал от записи.");
+        var result = new float[Math.Min(_sampleCount - offset, 2 * PooledBlockSize)];
+        offset -= _discarded;
+        var remaining = result.AsSpan();
+        while (!remaining.IsEmpty)
+        {
+            var index = offset / PooledBlockSize;
+            var start = offset % PooledBlockSize;
+            var block = index < _blocks.Count ? _blocks[index].Buffer : _currentBlock!;
+            var count = Math.Min(PooledBlockSize - start, remaining.Length);
+            block.AsSpan(start, count).CopyTo(remaining);
+            remaining = remaining[count..];
+            offset += count;
+        }
+        return result;
+    }
+
     internal float[] Complete()
     {
+        if (_previewOnly) throw new InvalidOperationException("Черновой звук нельзя использовать для вставки.");
         ObjectDisposedException.ThrowIf(_finished, this);
         if (_resampler is not null)
         {
             int read;
-            while ((read = _resampler.ResampleOut(_output, 0, _inputWritten, _output.Length, 1)) > 0)
+            while ((read = _resampler.ResampleOut(_output, 0, _inputWritten, _outputSize, 1)) > 0)
             {
                 Store(_output.AsSpan(0, read));
                 // A short flush exhausted the input. Preparing another empty block makes
                 // WDL resize and zero-pad its input twice just to return zero samples.
-                if (read < _output.Length) break;
+                if (read < _outputSize) break;
                 Prepare();
             }
         }
         // The existing ASR contract requires a contiguous float[]. Until it consumes blocks,
         // completion briefly owns both this result and the accumulated mono blocks.
         var result = new float[Math.Min(_sampleCount, _outputLimit)];
+        CopyOutput(result);
+        Dispose();
+        return result;
+    }
+
+    // Не сбрасываем фильтр WDL и не передаём наружу блоки пула. Пробуем
+    // только при очень тихом окончании. Лимит копии под блокировкой — 12 с.
+    internal float[]? TryCopyQuietPrefix(bool requireRecordedPadding = false)
+    {
+        if (!HasQuietPrefix(requireRecordedPadding, out var missingPadding)) return null;
+        var result = new float[_sampleCount + missingPadding];
+        CopyOutput(result);
+        return result;
+    }
+
+    internal bool HasQuietPrefix(bool requireRecordedPadding = false) =>
+        HasQuietPrefix(requireRecordedPadding, out _);
+
+    private bool HasQuietPrefix(bool requireRecordedPadding, out int missingPadding)
+    {
+        missingPadding = 0;
+        const int rate = AudioCaptureService.OutputSampleRate;
+        if (_finished || _sampleCount < rate / 2 || _sampleCount > rate * 12 ||
+            _outputLimit != int.MaxValue) return false;
+        if (_inputWritten > 0 && !Quiet(_input.AsSpan(_inputOffset, _inputWritten))) return false;
+        // Проверяем последние 60 мс до выделения копии. Если слышен даже
+        // небольшой остаточный фон, прогноз тишины редко совпадает побитно.
+        const int guard = rate * 60 / 1000;
+        // При затухании до цифрового нуля достаточно последнего полного
+        // пакета без сигнала и предшествующего фона ниже порога модели.
+        if (!requireRecordedPadding && QuietEnd(guard, 0f))
+        {
+            // 60 мс тишины уже в записи. Дополняем только недостающую
+            // часть защитного интервала. Финальная сверка остаётся побитовой.
+            missingPadding = GigaAmV4Inference.OuterSilencePadSamples - guard;
+            return true;
+        }
+        if (!QuietEnd(guard, 1f / 32768) &&
+            !(QuietEnd(rate / 50, 0f) && QuietEnd(guard, 3f / 32768))) return false;
+
+        // Даже тихое дрожание в пределах одного разряда PCM входит в
+        // защитный интервал модели. При ненулевом фоне ждём реальные
+        // сэмплы. На цифровой тишине сохраняем ранний старт выше.
+        return QuietEnd(GigaAmV4Inference.OuterSilencePadSamples,
+            float.BitDecrement(GigaAmV4Inference.OuterSilenceAmplitudeThreshold));
+
+        bool QuietEnd(int count, float limit)
+        {
+            var take = Math.Min(count, _currentBlockCount);
+            if (take > 0 && !Quiet(_currentBlock.AsSpan(_currentBlockCount - take, take), limit)) return false;
+            if (take == count) return true;
+            var (block, used) = _blocks[^1];
+            return Quiet(block.AsSpan(used - (count - take), count - take), limit);
+        }
+
+        static bool Quiet(ReadOnlySpan<float> samples, float limit = 1f / 32768)
+        {
+            foreach (var sample in samples)
+                if (!(Math.Abs(sample) <= limit)) return false;
+            return true;
+        }
+    }
+
+    private void CopyOutput(float[] result)
+    {
         var offset = 0;
         foreach (var (block, count) in _blocks)
         {
@@ -158,15 +302,16 @@ internal sealed class StreamingCaptureConverter : IDisposable
         }
         if (_currentBlock is not null && offset < result.Length)
         {
-            _currentBlock.AsSpan(0, result.Length - offset).CopyTo(result.AsSpan(offset));
+            _currentBlock.AsSpan(0, Math.Min(_currentBlockCount, result.Length - offset)).CopyTo(result.AsSpan(offset));
         }
-        Dispose();
-        return result;
     }
 
     private void Prepare()
     {
-        _inputNeeded = _resampler!.ResamplePrepare(_output.Length, 1, out _input, out _inputOffset);
+        // После первого блока не держим более 64 мс на входе WDL у микрофонов
+        // 48 кГц. Для дробной частоты сохраняем исходные границы конвертации.
+        if (_shortBlocks && _sampleCount > 0) _outputSize = FollowingBlockSamples;
+        _inputNeeded = _resampler!.ResamplePrepare(_outputSize, 1, out _input, out _inputOffset);
         _inputWritten = 0;
     }
 
@@ -177,14 +322,23 @@ internal sealed class StreamingCaptureConverter : IDisposable
         while (!samples.IsEmpty)
         {
             _currentBlock ??= ArrayPool<float>.Shared.Rent(PooledBlockSize);
-            var available = _currentBlock.Length - _currentBlockCount;
+            // Rent может вернуть массив длиннее запрошенного блока.
+            var available = PooledBlockSize - _currentBlockCount;
             var toCopy = Math.Min(available, samples.Length);
             samples[..toCopy].CopyTo(_currentBlock.AsSpan(_currentBlockCount, toCopy));
             _currentBlockCount += toCopy;
             samples = samples[toCopy..];
-            if (_currentBlockCount == _currentBlock.Length)
+            if (_currentBlockCount == PooledBlockSize)
             {
                 _blocks.Add((_currentBlock, _currentBlockCount));
+                // Черновик хранит только ~4 с, в том числе если поле не разрешает показ.
+                if (_previewOnly && _blocks.Count > 16)
+                {
+                    var (old, used) = _blocks[0];
+                    _blocks.RemoveAt(0);
+                    _discarded += used;
+                    ArrayPool<float>.Shared.Return(old, clearArray: true);
+                }
                 _currentBlock = null;
                 _currentBlockCount = 0;
             }
@@ -209,9 +363,10 @@ internal sealed class StreamingCaptureConverter : IDisposable
             _currentBlockCount = 0;
         }
         _sampleCount = 0;
+        _discarded = 0;
         Array.Clear(_input);
-        Array.Clear(_decoded);
-        Array.Clear(_output);
+        if (_decoded.Length != 0) ArrayPool<float>.Shared.Return(_decoded, clearArray: true);
+        if (_output.Length != 0) ArrayPool<float>.Shared.Return(_output, clearArray: true);
         _source?.Clear();
         _resampler?.Reset();
     }
